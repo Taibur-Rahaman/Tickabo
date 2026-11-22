@@ -1,4 +1,4 @@
-# BlackTicket
+# Tickabo
 
 Bangladesh-focused event ticketing platform. This repository is currently in the **documentation-first planning phase**. Production application code must not be started until the core specifications and blocking decisions are reviewed and approved.
 
