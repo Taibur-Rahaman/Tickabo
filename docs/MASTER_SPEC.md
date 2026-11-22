@@ -1,8 +1,8 @@
-# BlackTicket — Master Specification
+# Tickabo — Master Specification
 
 **Status:** Draft baseline for review  
 **Product:** Bangladesh-focused event ticketing platform  
-**Repository:** BlackTicket  
+**Repository:** Tickabo  
 **Development mode:** Documentation-first; production code is not authorized yet.
 
 ## Purpose
