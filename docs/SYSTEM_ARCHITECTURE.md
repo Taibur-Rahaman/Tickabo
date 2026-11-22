@@ -1,4 +1,4 @@
-# System Architecture — BlackTicket
+# System Architecture — Tickabo
 
 **Status:** Proposed v1 architecture; verify hosting capabilities before lock-in.
 
@@ -6,10 +6,12 @@
 
 Use a Laravel modular monolith backed by MySQL/MariaDB and a Progressive Web App (PWA) scanner, provided the actual Hostinger plan supports the required PHP version, Composer workflow, database version, HTTPS, persistent storage, scheduled tasks, and any needed queue/background processing.
 
-The current temporary hosting notes were:
-- Temporary domain: `goldenticketbd.coffeezone.shop`
-- Temporary path: `/home/u661931912/domains/coffeezone.shop/public_html/goldenticketbd`
-- Future domain idea: `goldenticketbd.com` (not confirmed purchased)
+Legacy deployment notes from the former project identity (Golden Ticket BD):
+- Previous temporary domain: `goldenticketbd.coffeezone.shop`
+- Previous path: `/home/u661931912/domains/coffeezone.shop/public_html/goldenticketbd`
+- Previous future-domain idea: `goldenticketbd.com` (not confirmed purchased)
+
+These are historical references only, not approved Tickabo domains or deployment targets. Select and configure Tickabo domains separately; keep all URLs in environment/configuration values.
 
 These are deployment notes only. Use configuration values such as `APP_URL`; do not hard-code domains in application code.
 
