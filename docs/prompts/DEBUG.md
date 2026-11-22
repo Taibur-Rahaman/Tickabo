@@ -1,6 +1,6 @@
 # Debugging Prompt
 
-You are debugging BlackTicket. Do not guess at the cause or make broad changes without evidence.
+You are debugging Tickabo. Do not guess at the cause or make broad changes without evidence.
 
 ## Required process
 
@@ -13,7 +13,7 @@ You are debugging BlackTicket. Do not guess at the cause or make broad changes w
 7. Run the relevant test suite and report exact commands/results.
 8. Review the diff for security, data integrity, and unrelated changes.
 
-## BlackTicket invariants
+## Tickabo invariants
 
 - Never make the frontend authoritative.
 - Do not bypass server-side authorization.
