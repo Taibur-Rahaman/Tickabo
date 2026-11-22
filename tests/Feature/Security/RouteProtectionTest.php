@@ -17,6 +17,9 @@ class RouteProtectionTest extends TestCase
     /** The ONLY API routes allowed without authentication. Each has its own server-side guard. */
     private const PUBLIC_ROUTES = [
         'auth.login',                    // rate limited
+        'auth.register',                 // rate limited, always creates a Customer
+        'auth.password.forgot',          // rate limited, identical response for any email
+        'auth.password.reset',           // rate limited, hashed single-use 60-minute token
         'events.public.show',            // published events only, read-only
         'payments.simulated.callback',   // HMAC-signed, rate limited
     ];

@@ -2,7 +2,11 @@
 
 use App\Modules\Events\Http\Controllers\OrganizerEventController;
 use App\Modules\Events\Http\Controllers\PublicEventController;
+use App\Modules\Identity\Http\Controllers\AccountController;
+use App\Modules\Identity\Http\Controllers\Admin\DeviceAdminController;
+use App\Modules\Identity\Http\Controllers\Admin\UserAdminController;
 use App\Modules\Identity\Http\Controllers\AuthController;
+use App\Modules\Identity\Http\Controllers\PasswordResetController;
 use App\Modules\Inventory\Http\Controllers\TicketTypeController;
 use App\Modules\Orders\Http\Controllers\OrderController;
 use App\Modules\Orders\Http\Controllers\PaymentCallbackController;
@@ -18,6 +22,9 @@ use Illuminate\Support\Facades\Route;
 
 // ---- Public (each has its own server-side protection) ----
 Route::post('auth/login', [AuthController::class, 'login'])->middleware('throttle:login')->name('auth.login');
+Route::post('auth/register', [AccountController::class, 'register'])->middleware('throttle:register')->name('auth.register');
+Route::post('auth/password/forgot', [PasswordResetController::class, 'forgot'])->middleware('throttle:password-forgot')->name('auth.password.forgot');
+Route::post('auth/password/reset', [PasswordResetController::class, 'reset'])->middleware('throttle:password-reset')->name('auth.password.reset');
 Route::get('events/{code}', [PublicEventController::class, 'show'])->middleware('throttle:60,1')->name('events.public.show');
 // Server-to-server payment provider callback: HMAC signature required, rate limited.
 Route::post('payments/simulated/callback', PaymentCallbackController::class)->middleware('throttle:payment-callback')->name('payments.simulated.callback');
@@ -25,6 +32,19 @@ Route::post('payments/simulated/callback', PaymentCallbackController::class)->mi
 // ---- Authenticated (Sanctum token + active account, re-checked on every request) ----
 Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::post('auth/logout', [AuthController::class, 'logout'])->name('auth.logout');
+    Route::post('auth/logout/all', [AuthController::class, 'logoutAll'])->name('auth.logout.all');
+    Route::get('auth/me', [AccountController::class, 'me'])->name('auth.me');
+    Route::post('auth/password/change', [AccountController::class, 'changePassword'])->middleware('throttle:password-change')->name('auth.password.change');
+
+    // Admin (Super Admin, or Admin with an explicit permission grant; Organizer may register own-organizer devices only)
+    Route::prefix('admin')->middleware('throttle:admin')->group(function () {
+        Route::get('users', [UserAdminController::class, 'index'])->name('admin.users.index');
+        Route::post('users/{user}/roles', [UserAdminController::class, 'changeRole'])->name('admin.users.roles');
+        Route::get('devices', [DeviceAdminController::class, 'index'])->name('admin.devices.index');
+        Route::post('devices', [DeviceAdminController::class, 'store'])->name('admin.devices.store');
+        Route::post('devices/{device}/approve', [DeviceAdminController::class, 'approve'])->name('admin.devices.approve');
+        Route::post('devices/{device}/revoke', [DeviceAdminController::class, 'revoke'])->name('admin.devices.revoke');
+    });
 
     // Customer
     Route::post('orders', [OrderController::class, 'store'])->middleware('throttle:orders')->name('orders.store');

@@ -86,3 +86,13 @@ The race tests start 20 (inventory) and 8 (scan) separate PHP processes against 
 ### Offline conflict rule as implemented (needs owner confirmation, OD-007)
 
 Every offline event is stored. An offline event can consume a ticket only if its Ed25519 device signature verifies, the server-signed snapshot verifies and belongs to that device/event/gate, the scan time falls inside the snapshot's window (24h max), and the staff ∩ device ∩ event ∩ gate assignment exists. If the ticket is already consumed, the event is kept as `already_used` / `conflict` / `needs_review` and audited. The first consumption recorded centrally stays authoritative; a device clock that claims an earlier time is stored as evidence (`device_claims_earlier`) but does not flip the winner on its own. In both cases the person already entered, so this only decides which record is labelled authoritative.
+
+## Task 2 — auth and RBAC endpoints
+
+Public (rate limited): `POST /api/auth/register` (always creates a Customer), `POST /api/auth/password/forgot`, `POST /api/auth/password/reset`.
+Authenticated: `GET /api/auth/me`, `POST /api/auth/password/change`, `POST /api/auth/logout/all`.
+Admin (Super Admin, or Admin with an explicit grant; Organizers may register devices for their own organizer only): `GET /api/admin/users`, `POST /api/admin/users/{user}/roles`, `GET|POST /api/admin/devices`, `POST /api/admin/devices/{device}/approve`, `POST /api/admin/devices/{device}/revoke`.
+
+Grantable Admin permissions: `admin.users.view`, `admin.roles.manage`, `devices.view`, `devices.register`, `devices.manage`, plus the event permissions. A Super Admin grants them via `POST /api/admin/users/{user}/roles` with `{"action":"assign","role":"admin","permissions":[...]}`.
+
+Password reset email is not sent yet. Tokens are created (hashed, 60-minute, single-use), and in `local`/`testing` the reset link is written to `storage/logs`. Real mail delivery is a later task. Set `PASSWORD_RESET_URL` to the front-end page that will accept `?token=&email=`; it defaults to `APP_URL/reset-password`.

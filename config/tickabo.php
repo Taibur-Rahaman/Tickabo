@@ -32,6 +32,11 @@ return [
         'max_events_per_batch' => (int) env('OFFLINE_MAX_EVENTS_PER_BATCH', 500),
     ],
 
+    'auth' => [
+        // Front-end page that will accept ?token=&email= (built later). Defaults to APP_URL + /reset-password.
+        'password_reset_url' => env('PASSWORD_RESET_URL'),
+    ],
+
     'scanner' => [
         'recent_scans_page_size' => (int) env('SCANNER_RECENT_SCANS_PAGE_SIZE', 50),
     ],
@@ -42,6 +47,10 @@ return [
         'sync_per_minute' => (int) env('RATE_LIMIT_SYNC_PER_MINUTE', 30),
         'payment_callback_per_minute' => (int) env('RATE_LIMIT_PAYMENT_CALLBACK_PER_MINUTE', 60),
         'orders_per_minute' => (int) env('RATE_LIMIT_ORDERS_PER_MINUTE', 10),
+        'register_per_minute' => (int) env('RATE_LIMIT_REGISTER_PER_MINUTE', 5),
+        'password_reset_per_minute' => (int) env('RATE_LIMIT_PASSWORD_RESET_PER_MINUTE', 3),
+        'password_change_per_minute' => (int) env('RATE_LIMIT_PASSWORD_CHANGE_PER_MINUTE', 5),
+        'admin_per_minute' => (int) env('RATE_LIMIT_ADMIN_PER_MINUTE', 60),
     ],
 
     /*
@@ -49,8 +58,12 @@ return [
     | permissions explicitly listed on their role assignment. Super Admin is handled in AccessControl.
     */
     'role_permissions' => [
+        // Admin permission keys that can be granted explicitly (Task 2):
+        //   admin.users.view, admin.roles.manage, devices.view, devices.register, devices.manage
         'admin' => [],
-        'organizer' => ['events.view', 'events.create', 'events.update', 'ticket_types.manage'],
+        // devices.view / devices.register apply only inside the organizer's own scope (OD-013, PM decision 2026-11-23).
+        // devices.manage (approve/revoke) is never an organizer default.
+        'organizer' => ['events.view', 'events.create', 'events.update', 'ticket_types.manage', 'devices.view', 'devices.register'],
         'staff' => ['tickets.validate'],
         'customer' => ['orders.create', 'orders.view_own'],
     ],

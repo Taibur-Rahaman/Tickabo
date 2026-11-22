@@ -48,4 +48,15 @@ final class AuthController
 
         return response()->json(['message' => 'Logged out.']);
     }
+
+    /** Revokes every API token and web session of the caller, including the one making this request. */
+    public function logoutAll(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $revoked = $user->tokens()->delete();
+        \Illuminate\Support\Facades\DB::table('sessions')->where('user_id', $user->id)->delete();
+        $this->audit->record('auth.logout_all', 'success', $user->id, 'user', $user->id, ['tokens_revoked' => $revoked]);
+
+        return response()->json(['message' => 'Logged out of all sessions.', 'tokens_revoked' => $revoked]);
+    }
 }

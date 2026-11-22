@@ -28,7 +28,7 @@ Use this file as the decision log. A status of **Approved** means the project ow
 | A7 | Refund/cancel v1 | No self-serve refund. Organizer/Admin only; ticket becomes refunded, validation blocked, audited. | OD-018 (partial) |
 | A8 | Transfer/resale, assigned seating | OFF in v1. General admission by ticket type. | OD-018, OD-022 |
 
-Still open after Task 1: OD-007 comparator wording (see README "Offline conflict rule as implemented"), OD-013 device enrollment UI, OD-017 publication workflow, OD-019 complimentary tickets, OD-020 staff shift workflow, OD-023/024/025, and the delivery-vs-hash-only question below.
+Still open after Task 1: OD-007 comparator wording (see README "Offline conflict rule as implemented"), OD-013 key provisioning UX and lost-device recovery, OD-017 publication workflow, OD-019 complimentary tickets, OD-020 staff shift workflow, OD-023/024/025, and the delivery-vs-hash-only question below.
 
 **New, raised by Task 1 (A2 vs A6):** with hash-only credentials the server cannot show the same QR twice. The account-page download must therefore either mint a new credential each time (`CredentialService::rotate`, which invalidates earlier downloads/emails) or keep an encrypted copy (which A6 rules out). Needs an owner decision before the delivery task.
 
@@ -42,7 +42,7 @@ Still open after Task 1: OD-007 comparator wording (see README "Offline conflict
 | OD-006 | Payment adapter details and failure/refund behavior | Adapter boundary is planned; exact provider and contract remain open | Product owner — Open |
 | OD-007 | Offline conflict authenticity/ordering comparator | Required before authoritative reconciliation behavior can be specified | Security/engineering — Blocking |
 | OD-012 | Offline snapshot freshness TTL | Determines how long disconnected validation is allowed | Product owner + security — Blocking |
-| OD-013 | Device enrollment, approval, key provisioning, revocation | Determines trust and recovery of scanner devices | Product owner + security — Blocking |
+| OD-013 | Device enrollment, approval, key provisioning, revocation | Determines trust and recovery of scanner devices | **Partly decided (PM, 2026-11-23):** an Organizer may request device registration for their own organizer only (device starts `pending`); approval and revocation are Admin (explicit `devices.manage` grant) / Super Admin only; a revoked device can never be re-approved, a new device must be registered. Still open: key provisioning UX and lost-device recovery. |
 | OD-014 | QR credential format, entropy, signing, rotation, lookup | Security-critical implementation detail | Security/engineering — Blocking |
 | OD-015 | Event ID/public code format | Display, URL, enumeration resistance, integrations | Product owner — Open |
 | OD-016 | Recent-scan protection window and override UX | Scanner behavior and staff workflow | Product owner — Open |

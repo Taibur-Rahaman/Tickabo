@@ -1,0 +1,21 @@
+[2026-11-22 22:08:57] production.ERROR: Command "tinker" is not defined. {"exception":"[object] (Symfony\\Component\\Console\\Exception\\CommandNotFoundException(code: 0): Command \"tinker\" is not defined. at /tmp/tickabo-task2/vendor/symfony/console/Application.php:760)
+[stacktrace]
+#0 /tmp/tickabo-task2/vendor/symfony/console/Application.php(299): Symfony\\Component\\Console\\Application->find()
+#1 /tmp/tickabo-task2/vendor/symfony/console/Application.php(196): Symfony\\Component\\Console\\Application->doRun()
+#2 /tmp/tickabo-task2/vendor/laravel/framework/src/Illuminate/Foundation/Console/Kernel.php(205): Symfony\\Component\\Console\\Application->run()
+#3 /tmp/tickabo-task2/vendor/laravel/framework/src/Illuminate/Foundation/Application.php(1243): Illuminate\\Foundation\\Console\\Kernel->handle()
+#4 /tmp/tickabo-task2/artisan(16): Illuminate\\Foundation\\Application->handleCommand()
+#5 {main}
+"} 
+[2026-11-22 22:10:01] testing.INFO: Password reset link (local/testing only; real email comes in a later task): /reset-password?token=4dc65a786f4a2a4996939b00a67b2b035028437ba45619630be37695f05e51c5&email=freida.feeney%40example.com  
+[2026-11-22 22:10:01] testing.INFO: Password reset link (local/testing only; real email comes in a later task): https://staging.example.test/reset-password?token=316eaa6cd5b8ad8a6901871451ca75040fb80164fe80573dd711dc6614ef0870&email=fae68%40example.net  
+[2026-11-22 22:10:02] testing.INFO: Password reset link (local/testing only; real email comes in a later task): /reset-password?token=1c4c77f3e98621c42e5a10c2a9ac8b0c6485553ac114b9d46dbe9300e03aa256&email=durward.schimmel%40example.org  
+[2026-11-22 22:10:02] testing.INFO: Password reset link (local/testing only; real email comes in a later task): /reset-password?token=973d95777f6f7a63ecd7b2ec37c187775713418be4c137109ba304e2391747fb&email=pattie71%40example.com  
+[2026-11-22 22:10:02] testing.INFO: Password reset link (local/testing only; real email comes in a later task): /reset-password?token=e8602976e673f984f02b306f74b4016d5b832088b44a887bcf67469edb45cef1&email=jmohr%40example.org  
+[2026-11-22 22:10:02] testing.INFO: Password reset link (local/testing only; real email comes in a later task): /reset-password?token=f6cfbc7e538861456c960af1eb1c89034e184f89cea9b76fe31c4dbe8e5d78d3&email=norene.beahan%40example.org  
+[2026-11-22 22:10:14] testing.INFO: Password reset link (local/testing only; real email comes in a later task): /reset-password?token=df2fc95a12a10bda669fe6ca5c25c5729a2cd25240c74f67b3ef081dbe420cfa&email=pfannerstill.juanita%40example.com  
+[2026-11-22 22:10:15] testing.INFO: Password reset link (local/testing only; real email comes in a later task): https://staging.example.test/reset-password?token=187d9b29462ec0294f6980c1d4fea4b97bfc551eacb3fa9d27269a56b0655fde&email=pbahringer%40example.net  
+[2026-11-22 22:10:15] testing.INFO: Password reset link (local/testing only; real email comes in a later task): /reset-password?token=9f0a37f754552c03a9f7bfe4f84ea1ddd040f62cc375145518b54241ed0c9f1c&email=brandi.daugherty%40example.org  
+[2026-11-22 22:10:15] testing.INFO: Password reset link (local/testing only; real email comes in a later task): /reset-password?token=dfe87bb4adcde7905f0c30488119cf1f7cb28e3099ebd0d1e52233d431614e4b&email=abshire.eladio%40example.org  
+[2026-11-22 22:10:16] testing.INFO: Password reset link (local/testing only; real email comes in a later task): /reset-password?token=de24f58cf7002da6eb4ef31e562ef0fc07e81c3587390dacaefc6434f0080303&email=johnnie.schiller%40example.com  
+[2026-11-22 22:10:16] testing.INFO: Password reset link (local/testing only; real email comes in a later task): /reset-password?token=c3eba0d4bb92960437b9efa98cebaa919592ca58e8decd7ce61be2cabe3969f4&email=merl.ledner%40example.net  

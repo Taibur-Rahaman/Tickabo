@@ -1,0 +1,104 @@
+<?php
+
+namespace App\Modules\Identity\Http\Controllers;
+
+use App\Modules\Audit\Services\AuditLogger;
+use App\Modules\Identity\Models\Role;
+use App\Modules\Identity\Models\User;
+use App\Modules\Identity\Models\UserRoleAssignment;
+use App\Modules\Identity\Services\ProfilePresenter;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\Rules\Password;
+use Laravel\Sanctum\PersonalAccessToken;
+
+final class AccountController
+{
+    private const GENERIC_REGISTER_ERROR = 'Registration could not be completed. If you already have an account, sign in or reset your password.';
+
+    public function __construct(private readonly AuditLogger $audit, private readonly ProfilePresenter $profiles) {}
+
+    /**
+     * Customer self-registration. Only name/email/password are read; any role, organizer or status
+     * field in the body is ignored. Every account created here is a Customer.
+     */
+    public function register(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'name' => ['required', 'string', 'min:2', 'max:100'],
+            'email' => ['required', 'string', 'email:rfc', 'max:255'],
+            'password' => ['required', 'string', Password::defaults()],
+        ]);
+        $email = strtolower(trim($data['email']));
+
+        // Generic error for a taken email (no "email already taken" message). The unique index is the final guard.
+        if (User::query()->where('email', $email)->exists()) {
+            Hash::make($data['password']); // keep timing close to the success path
+            $this->audit->record('auth.register', 'failure', null, 'user', null, ['reason' => 'duplicate_email']);
+
+            return response()->json(['message' => self::GENERIC_REGISTER_ERROR], 422);
+        }
+
+        try {
+            $user = DB::transaction(function () use ($data, $email) {
+                $user = new User(['name' => $data['name'], 'email' => $email, 'password' => $data['password']]);
+                $user->save();
+                UserRoleAssignment::create(['user_id' => $user->id, 'role_id' => Role::idFor(Role::CUSTOMER)]);
+
+                return $user;
+            });
+        } catch (UniqueConstraintViolationException) {
+            return response()->json(['message' => self::GENERIC_REGISTER_ERROR], 422);
+        }
+
+        $this->audit->record('auth.register', 'success', $user->id, 'user', $user->id);
+        $minutes = config('sanctum.expiration');
+        $token = $user->createToken('api', ['*'], $minutes ? now()->addMinutes((int) $minutes) : null);
+
+        return response()->json([
+            'data' => $this->profiles->present($user),
+            'token' => $token->plainTextToken,
+            'expires_at' => $token->accessToken->expires_at?->toIso8601String(),
+        ], 201);
+    }
+
+    /** The caller's own profile. Takes no user id: there is nothing to tamper with. */
+    public function me(Request $request): JsonResponse
+    {
+        return response()->json(['data' => $this->profiles->present($request->user())]);
+    }
+
+    public function changePassword(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'current_password' => ['required', 'string', 'max:255'],
+            'password' => ['required', 'string', 'different:current_password', Password::defaults()],
+        ]);
+        /** @var User $user */
+        $user = $request->user();
+
+        if (! Hash::check($data['current_password'], $user->password)) {
+            $this->audit->record('auth.password_change', 'failure', $user->id, 'user', $user->id, ['reason' => 'wrong_current_password']);
+
+            return response()->json(['message' => 'The current password is incorrect.'], 422);
+        }
+
+        $current = $user->currentAccessToken();
+        $keepId = $current instanceof PersonalAccessToken ? $current->id : null;
+
+        $revoked = DB::transaction(function () use ($user, $data, $keepId) {
+            $user->forceFill(['password' => $data['password']])->setRememberToken(null);
+            $user->save();
+            DB::table('sessions')->where('user_id', $user->id)->delete();
+
+            return $user->tokens()->when($keepId, fn ($q) => $q->where('id', '!=', $keepId))->delete();
+        });
+
+        $this->audit->record('auth.password_change', 'success', $user->id, 'user', $user->id, ['other_tokens_revoked' => $revoked]);
+
+        return response()->json(['message' => 'Password changed. Other sessions have been signed out.', 'other_tokens_revoked' => $revoked]);
+    }
+}
