@@ -1,4 +1,4 @@
-# Testing Strategy — BlackTicket
+# Testing Strategy — Tickabo
 
 ## 1. Testing principles
 
