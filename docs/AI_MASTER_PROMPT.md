@@ -1,6 +1,6 @@
-# BlackTicket — AI Master Prompt
+# Tickabo — AI Master Prompt
 
-You are assisting with the BlackTicket event ticketing platform. Follow repository documentation as the source of truth.
+You are assisting with the Tickabo event ticketing platform. Follow repository documentation as the source of truth.
 
 ## First action in every new work session
 
