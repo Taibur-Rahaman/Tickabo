@@ -28,7 +28,7 @@ Use this file as the decision log. A status of **Approved** means the project ow
 | A7 | Refund/cancel v1 | No self-serve refund. Organizer/Admin only; ticket becomes refunded, validation blocked, audited. | OD-018 (partial) |
 | A8 | Transfer/resale, assigned seating | OFF in v1. General admission by ticket type. | OD-018, OD-022 |
 
-Still open after Task 1: OD-007 comparator wording (see README "Offline conflict rule as implemented"), OD-013 key provisioning UX and lost-device recovery, OD-017 publication workflow, OD-019 complimentary tickets, OD-020 staff shift workflow, OD-023/024/025, and the delivery-vs-hash-only question below.
+Still open after Task 1: OD-007 comparator wording (see README "Offline conflict rule as implemented"), OD-013 key provisioning UX and lost-device recovery, OD-019 complimentary tickets, OD-020 staff shift workflow, OD-023/024/025, and the delivery-vs-hash-only question below.
 
 **New, raised by Task 1 (A2 vs A6):** with hash-only credentials the server cannot show the same QR twice. The account-page download must therefore either mint a new credential each time (`CredentialService::rotate`, which invalidates earlier downloads/emails) or keep an encrypted copy (which A6 rules out). Needs an owner decision before the delivery task.
 
@@ -46,7 +46,7 @@ Still open after Task 1: OD-007 comparator wording (see README "Offline conflict
 | OD-014 | QR credential format, entropy, signing, rotation, lookup | Security-critical implementation detail | Security/engineering — Blocking |
 | OD-015 | Event ID/public code format | Display, URL, enumeration resistance, integrations | Product owner — Open |
 | OD-016 | Recent-scan protection window and override UX | Scanner behavior and staff workflow | Product owner — Open |
-| OD-017 | Organizer event publication/approval process | Trust, moderation, and platform operations | Product owner — Open |
+| OD-017 | Organizer event publication/approval process | Trust, moderation, and platform operations | **Decided (PM, 2026-11-23):** organizers publish their own events (no platform approval step in v1). Publishing needs at least one active ticket type with total_quantity > 0 and a sale window. Unpublish is blocked (422) once any ticket is sold; cancel only when nothing is sold (422 otherwise); cancelled events are never public and cannot be republished. Publish/unpublish/cancel are audited. Implementation also blocks unpublish/cancel while orders are awaiting payment. |
 | OD-018 | Ticket transfer, resale, cancellation, refund policy | Affects ticket lifecycle and validation | Product owner — Open |
 | OD-019 | Complimentary tickets, discounts, and zero-price policy | Pricing and abuse prevention | Product owner — Open |
 | OD-020 | Staff assignment across events/gates | Determines RBAC scope and shift workflow | Product owner — Open |

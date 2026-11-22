@@ -96,3 +96,14 @@ Admin (Super Admin, or Admin with an explicit grant; Organizers may register dev
 Grantable Admin permissions: `admin.users.view`, `admin.roles.manage`, `devices.view`, `devices.register`, `devices.manage`, plus the event permissions. A Super Admin grants them via `POST /api/admin/users/{user}/roles` with `{"action":"assign","role":"admin","permissions":[...]}`.
 
 Password reset email is not sent yet. Tokens are created (hashed, 60-minute, single-use), and in `local`/`testing` the reset link is written to `storage/logs`. Real mail delivery is a later task. Set `PASSWORD_RESET_URL` to the front-end page that will accept `?token=&email=`; it defaults to `APP_URL/reset-password`.
+
+## Task 3 — events, ticket types, gates, inventory
+
+Public (rate limited): `GET /api/events` (published, not yet started, soonest first; `?q=`, `?from=`, `?to=`, `?per_page=`), `GET /api/events/{code}/ticket-types` (active types of published events, available count only).
+
+Organizer (own organizer only; another organizer's event answers 403 and is audited):
+`PATCH /api/organizer/events/{event}`, `POST .../publish`, `POST .../unpublish`, `POST .../cancel`,
+`GET .../ticket-types`, `PATCH .../ticket-types/{ticketType}`, `POST .../ticket-types/{ticketType}/deactivate`,
+`GET .../inventory`, `GET|POST .../gates`, `PATCH .../gates/{gate}`, `POST .../gates/{gate}/deactivate`, `DELETE .../gates/{gate}` (unused gates only).
+
+Times sent with an offset (e.g. `2027-01-10T19:00:00+06:00`) are stored in UTC and returned with `Z`. The event `timezone` is display-only (OD-023 open). Date-only `from`/`to` filters are whole UTC days.

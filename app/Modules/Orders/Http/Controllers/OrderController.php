@@ -3,6 +3,7 @@
 namespace App\Modules\Orders\Http\Controllers;
 
 use App\Modules\Inventory\Exceptions\InsufficientInventory;
+use App\Modules\Inventory\Exceptions\SaleConditionsChanged;
 use App\Modules\Orders\Models\Order;
 use App\Modules\Orders\Services\OrderService;
 use App\Modules\Tickets\Models\Ticket;
@@ -32,6 +33,8 @@ final class OrderController
             $order = $this->orders->create($request->user(), $lines);
         } catch (InsufficientInventory $e) {
             return response()->json(['message' => 'Not enough tickets available.', 'ticket_type_id' => $e->ticketTypeId, 'available' => $e->available], 409);
+        } catch (SaleConditionsChanged $e) {
+            return response()->json(['message' => $e->getMessage(), 'ticket_type_id' => $e->ticketTypeId], 409);
         }
 
         return response()->json(['data' => $this->present($order->fresh())], 201);

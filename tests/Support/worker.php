@@ -29,6 +29,10 @@ try {
         $user = User::query()->findOrFail($args['user_id']);
         $order = app(OrderService::class)->create($user, [$args['ticket_type_id'] => (int) $args['qty']]);
         echo json_encode(['ok' => true, 'order' => $order->public_code]);
+    } elseif ($op === 'cancel') {
+        $event = App\Modules\Events\Models\Event::query()->findOrFail($args['event_id']);
+        app(App\Modules\Events\Services\EventLifecycleService::class)->cancel($event, User::query()->findOrFail($args['user_id']), 'race test');
+        echo json_encode(['ok' => true, 'result' => 'cancelled']);
     } elseif ($op === 'scan') {
         $res = app(ScanService::class)->scan(
             User::query()->findOrFail($args['staff_id']),
@@ -39,6 +43,8 @@ try {
     }
 } catch (InsufficientInventory) {
     echo json_encode(['ok' => false, 'error' => 'sold_out']);
+} catch (App\Modules\Inventory\Exceptions\SaleConditionsChanged|Illuminate\Validation\ValidationException) {
+    echo json_encode(['ok' => false, 'error' => 'refused']);
 } catch (Throwable $e) {
     echo json_encode(['ok' => false, 'error' => get_class($e).': '.$e->getMessage()]);
 }

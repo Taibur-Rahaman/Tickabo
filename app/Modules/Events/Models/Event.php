@@ -14,6 +14,7 @@ class Event extends Model
 
     public const STATUS_DRAFT = 'draft';
     public const STATUS_PUBLISHED = 'published';
+    public const STATUS_CANCELLED = 'cancelled'; // terminal: never public, never republished
 
     protected $attributes = ['status' => self::STATUS_DRAFT, 'timezone' => 'Asia/Dhaka'];
 

@@ -1,5 +1,7 @@
 <?php
 
+use App\Modules\Events\Http\Controllers\EventLifecycleController;
+use App\Modules\Events\Http\Controllers\GateController;
 use App\Modules\Events\Http\Controllers\OrganizerEventController;
 use App\Modules\Events\Http\Controllers\PublicEventController;
 use App\Modules\Identity\Http\Controllers\AccountController;
@@ -7,6 +9,7 @@ use App\Modules\Identity\Http\Controllers\Admin\DeviceAdminController;
 use App\Modules\Identity\Http\Controllers\Admin\UserAdminController;
 use App\Modules\Identity\Http\Controllers\AuthController;
 use App\Modules\Identity\Http\Controllers\PasswordResetController;
+use App\Modules\Inventory\Http\Controllers\OrganizerTicketTypeController;
 use App\Modules\Inventory\Http\Controllers\TicketTypeController;
 use App\Modules\Orders\Http\Controllers\OrderController;
 use App\Modules\Orders\Http\Controllers\PaymentCallbackController;
@@ -25,7 +28,9 @@ Route::post('auth/login', [AuthController::class, 'login'])->middleware('throttl
 Route::post('auth/register', [AccountController::class, 'register'])->middleware('throttle:register')->name('auth.register');
 Route::post('auth/password/forgot', [PasswordResetController::class, 'forgot'])->middleware('throttle:password-forgot')->name('auth.password.forgot');
 Route::post('auth/password/reset', [PasswordResetController::class, 'reset'])->middleware('throttle:password-reset')->name('auth.password.reset');
+Route::get('events', [PublicEventController::class, 'index'])->middleware('throttle:60,1')->name('events.public.index');
 Route::get('events/{code}', [PublicEventController::class, 'show'])->middleware('throttle:60,1')->name('events.public.show');
+Route::get('events/{code}/ticket-types', [PublicEventController::class, 'ticketTypes'])->middleware('throttle:60,1')->name('events.public.ticket-types');
 // Server-to-server payment provider callback: HMAC signature required, rate limited.
 Route::post('payments/simulated/callback', PaymentCallbackController::class)->middleware('throttle:payment-callback')->name('payments.simulated.callback');
 
@@ -59,6 +64,21 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::post('events', [OrganizerEventController::class, 'store'])->name('organizer.events.store');
         Route::get('events/{event}', [OrganizerEventController::class, 'show'])->name('organizer.events.show');
         Route::post('events/{event}/ticket-types', [TicketTypeController::class, 'store'])->name('organizer.ticket-types.store');
+
+        // Task 3: lifecycle, ticket types, gates, inventory (own organizer only; 403 + audit otherwise)
+        Route::patch('events/{event}', [EventLifecycleController::class, 'update'])->name('organizer.events.update');
+        Route::post('events/{event}/publish', [EventLifecycleController::class, 'publish'])->name('organizer.events.publish');
+        Route::post('events/{event}/unpublish', [EventLifecycleController::class, 'unpublish'])->name('organizer.events.unpublish');
+        Route::post('events/{event}/cancel', [EventLifecycleController::class, 'cancel'])->name('organizer.events.cancel');
+        Route::get('events/{event}/ticket-types', [OrganizerTicketTypeController::class, 'index'])->name('organizer.ticket-types.index');
+        Route::patch('events/{event}/ticket-types/{ticketType}', [OrganizerTicketTypeController::class, 'update'])->name('organizer.ticket-types.update');
+        Route::post('events/{event}/ticket-types/{ticketType}/deactivate', [OrganizerTicketTypeController::class, 'deactivate'])->name('organizer.ticket-types.deactivate');
+        Route::get('events/{event}/inventory', [OrganizerTicketTypeController::class, 'inventory'])->name('organizer.inventory');
+        Route::get('events/{event}/gates', [GateController::class, 'index'])->name('organizer.gates.index');
+        Route::post('events/{event}/gates', [GateController::class, 'store'])->name('organizer.gates.store');
+        Route::patch('events/{event}/gates/{gate}', [GateController::class, 'update'])->name('organizer.gates.update');
+        Route::post('events/{event}/gates/{gate}/deactivate', [GateController::class, 'deactivate'])->name('organizer.gates.deactivate');
+        Route::delete('events/{event}/gates/{gate}', [GateController::class, 'destroy'])->name('organizer.gates.destroy');
     });
 
     // Scanner (staff ∩ device ∩ event ∩ gate)

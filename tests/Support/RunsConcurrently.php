@@ -22,7 +22,10 @@ trait RunsConcurrently
         $startAt = microtime(true) + 1.5; // give every process time to boot before the race
         $procs = [];
         foreach ($argsList as $i => $args) {
-            $cmd = [PHP_BINARY, base_path('tests/Support/worker.php'), $op, base64_encode(json_encode($args)), (string) $startAt];
+            // Task 3: an entry may carry its own '_op' so different operations can race each other.
+            $thisOp = $args['_op'] ?? $op;
+            unset($args['_op']);
+            $cmd = [PHP_BINARY, base_path('tests/Support/worker.php'), $thisOp, base64_encode(json_encode($args)), (string) $startAt];
             $procs[$i] = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes[$i], base_path());
         }
         $out = [];

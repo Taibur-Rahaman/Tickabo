@@ -9,10 +9,15 @@ class Gate extends Model
 {
     use HasUuids;
 
+    public const STATUS_ACTIVE = 'active';
+    public const STATUS_INACTIVE = 'inactive';
+
+    protected $attributes = ['status' => self::STATUS_ACTIVE];
+
     protected $fillable = ['event_id', 'name', 'status'];
 
     public function isActive(): bool
     {
-        return $this->status === 'active';
+        return $this->status === self::STATUS_ACTIVE;
     }
 }

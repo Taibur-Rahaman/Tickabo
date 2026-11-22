@@ -5,6 +5,7 @@ namespace App\Modules\Events\Http\Controllers;
 use App\Modules\Audit\Services\AuditLogger;
 use App\Modules\Events\Models\Event;
 use App\Modules\Identity\Services\AccessControl;
+use App\Support\Utc;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate as Authz;
@@ -50,8 +51,8 @@ final class OrganizerEventController
             'title' => $data['title'],
             'venue' => $data['venue'] ?? null,
             'timezone' => $data['timezone'] ?? 'Asia/Dhaka',
-            'starts_at' => $data['starts_at'],
-            'ends_at' => $data['ends_at'],
+            'starts_at' => Utc::parse($data['starts_at']),
+            'ends_at' => Utc::parse($data['ends_at']),
             'status' => Event::STATUS_DRAFT, // publication workflow is OD-017
             'created_by' => $request->user()->id,
         ]);

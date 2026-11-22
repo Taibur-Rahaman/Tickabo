@@ -65,7 +65,8 @@ final class OrderService
             ]);
             // Take the inventory row locks FIRST. Inserting order_items earlier would take a shared FK
             // lock on ticket_types and deadlock against competing buyers' FOR UPDATE.
-            $this->inventory->reserve($order->id, $lines, now()->addMinutes(config('tickabo.orders.reservation_ttl_minutes')));
+            $this->inventory->reserve($order->id, $lines, now()->addMinutes(config('tickabo.orders.reservation_ttl_minutes')),
+                $types->mapWithKeys(fn ($t) => [$t->id => $t->price_minor])->all());
             foreach ($lines as $id => $qty) {
                 OrderItem::create([
                     'order_id' => $order->id,

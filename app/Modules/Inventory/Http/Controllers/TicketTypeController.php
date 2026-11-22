@@ -5,6 +5,7 @@ namespace App\Modules\Inventory\Http\Controllers;
 use App\Modules\Audit\Services\AuditLogger;
 use App\Modules\Events\Models\Event;
 use App\Modules\Inventory\Models\TicketType;
+use App\Support\Utc;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate as Authz;
@@ -40,8 +41,8 @@ final class TicketTypeController
             'currency' => config('tickabo.currency'),
             'total_quantity' => $data['total_quantity'],
             'max_per_order' => $data['max_per_order'] ?? config('tickabo.orders.max_items_per_order'),
-            'sale_starts_at' => $data['sale_starts_at'] ?? null,
-            'sale_ends_at' => $data['sale_ends_at'] ?? null,
+            'sale_starts_at' => Utc::parse($data['sale_starts_at'] ?? null),
+            'sale_ends_at' => Utc::parse($data['sale_ends_at'] ?? null),
             'status' => 'on_sale',
         ]);
         $this->audit->record('ticket_type.created', 'success', $request->user()->id, 'ticket_type', $type->id, [

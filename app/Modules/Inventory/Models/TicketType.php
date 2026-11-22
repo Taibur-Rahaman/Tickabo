@@ -11,6 +11,9 @@ class TicketType extends Model
 {
     use HasUuids;
 
+    public const STATUS_ON_SALE = 'on_sale';
+    public const STATUS_INACTIVE = 'inactive'; // deactivated: not sold, not listed publicly
+
     protected $attributes = ['reserved_quantity' => 0, 'sold_quantity' => 0, 'currency' => 'BDT', 'max_per_order' => 10, 'status' => 'on_sale'];
 
     // reserved_quantity / sold_quantity are deliberately NOT fillable: only InventoryService moves them.

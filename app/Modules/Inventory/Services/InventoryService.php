@@ -2,7 +2,9 @@
 
 namespace App\Modules\Inventory\Services;
 
+use App\Modules\Events\Models\Event;
 use App\Modules\Inventory\Exceptions\InsufficientInventory;
+use App\Modules\Inventory\Exceptions\SaleConditionsChanged;
 use App\Modules\Inventory\Models\InventoryReservation;
 use App\Modules\Inventory\Models\TicketType;
 use DateTimeInterface;
@@ -24,7 +26,10 @@ final class InventoryService
     /**
      * @param  array<string,int>  $lines  ticket_type_id => quantity
      */
-    public function reserve(string $orderId, array $lines, DateTimeInterface $expiresAt): void
+    /**
+     * @param  array<string,int>  $expectedPrices  ticket_type_id => price_minor the customer was quoted (Task 3)
+     */
+    public function reserve(string $orderId, array $lines, DateTimeInterface $expiresAt, array $expectedPrices = []): void
     {
         $this->assertInTransaction();
         ksort($lines, SORT_STRING);
@@ -34,6 +39,14 @@ final class InventoryService
                 throw new LogicException('Quantity must be a positive integer.');
             }
             $type = TicketType::query()->lockForUpdate()->findOrFail($ticketTypeId);
+
+            // Task 3: ticket types can now be repriced/deactivated and events unpublished/cancelled while orders
+            // are in flight. Re-check on the LOCKED rows; a locking read on the event sees its latest committed status.
+            $eventStatus = Event::query()->whereKey($type->event_id)->sharedLock()->value('status');
+            if ($eventStatus !== Event::STATUS_PUBLISHED || ! $type->isOnSale()
+                || (isset($expectedPrices[$type->id]) && $expectedPrices[$type->id] !== $type->price_minor)) {
+                throw new SaleConditionsChanged($type->id);
+            }
 
             $affected = DB::table('ticket_types')
                 ->where('id', $type->id)
@@ -119,6 +132,33 @@ final class InventoryService
         }
 
         return $released;
+    }
+
+    /**
+     * Task 3. Sets total_quantity. Increase: always allowed. Decrease: only down to sold + reserved, checked
+     * atomically against concurrent buyers (row lock + conditional UPDATE + the DB CHECK constraint).
+     *
+     * @return bool false if the new total is below sold + reserved
+     */
+    public function setTotal(TicketType $type, int $newTotal): bool
+    {
+        $this->assertInTransaction();
+        TicketType::query()->lockForUpdate()->findOrFail($type->id);
+
+        return DB::table('ticket_types')->where('id', $type->id)
+            ->whereRaw('reserved_quantity + sold_quantity <= ?', [$newTotal])
+            ->update(['total_quantity' => $newTotal, 'updated_at' => now()]) === 1;
+    }
+
+    /** Task 3. Deactivates a ticket type only if nothing is sold or reserved, atomically. */
+    public function deactivate(TicketType $type): bool
+    {
+        $this->assertInTransaction();
+        TicketType::query()->lockForUpdate()->findOrFail($type->id);
+
+        return DB::table('ticket_types')->where('id', $type->id)
+            ->where('reserved_quantity', 0)->where('sold_quantity', 0)
+            ->update(['status' => TicketType::STATUS_INACTIVE, 'updated_at' => now()]) === 1;
     }
 
     private function assertInTransaction(): void
