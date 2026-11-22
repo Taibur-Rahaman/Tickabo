@@ -16,6 +16,9 @@ class Order extends Model
     public const STATUS_PAYMENT_FAILED = 'payment_failed';
     public const STATUS_EXPIRED = 'expired';
     public const STATUS_PAYMENT_REVIEW = 'payment_review';
+    // Task 4. orders.status is a plain string(20) column, so no migration is needed.
+    public const STATUS_CANCELLED = 'cancelled'; // customer cancelled while pending_payment
+    public const STATUS_REFUNDED = 'refunded';   // organizer/admin refund (A7)
 
     protected $fillable = ['user_id', 'event_id', 'status', 'currency', 'total_minor'];
 

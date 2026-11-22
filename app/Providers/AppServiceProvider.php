@@ -67,6 +67,7 @@ class AppServiceProvider extends ServiceProvider
         ]);
         // Limits guessing the current password with a stolen token.
         RateLimiter::for('password-change', fn (Request $r) => Limit::perMinute($limits['password_change_per_minute'])->by('pwchange:'.($r->user()?->id ?: $r->ip())));
+        RateLimiter::for('ticket-rotate', fn (Request $r) => Limit::perMinute($limits['ticket_rotate_per_minute'])->by('rotate:'.($r->user()?->id ?: $r->ip())));
         RateLimiter::for('admin', fn (Request $r) => Limit::perMinute($limits['admin_per_minute'])->by('admin:'.($r->user()?->id ?: $r->ip())));
 
         // Password rules for register / change / reset. The breached-password check (Have I Been Pwned,

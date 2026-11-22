@@ -61,6 +61,20 @@ final class OrderController
         ]]);
     }
 
+    /** Task 4: owner cancels while pending_payment. Paid orders: 422 (refunds are organizer/admin only, A7). */
+    public function cancel(Request $request, string $code): JsonResponse
+    {
+        abort_unless(PublicCode::isValid('OR', 10, $code), 404);
+        $order = Order::query()->where('public_code', $code)->firstOrFail();
+        Authz::authorize('view', $order); // another customer's order => 404
+
+        if (! $this->orders->cancelPending($order, $request->user())) {
+            return response()->json(['message' => 'Only an order that is still awaiting payment can be cancelled. Paid orders are refunded by the organizer.'], 422);
+        }
+
+        return response()->json(['data' => $this->present($order->fresh())]);
+    }
+
     private function present(Order $o): array
     {
         $payment = $o->payments()->latest()->first();

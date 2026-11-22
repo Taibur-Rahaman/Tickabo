@@ -24,6 +24,7 @@ final class RoleAssignmentService
         'admin.users.view', 'admin.roles.manage',
         'devices.view', 'devices.register', 'devices.manage',
         'events.view', 'events.create', 'events.update', 'ticket_types.manage', 'tickets.validate',
+        'orders.view', 'orders.refund',
     ];
 
     public function __construct(private readonly AccessControl $access, private readonly AuditLogger $audit) {}

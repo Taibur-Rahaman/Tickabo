@@ -12,8 +12,10 @@ use App\Modules\Identity\Http\Controllers\PasswordResetController;
 use App\Modules\Inventory\Http\Controllers\OrganizerTicketTypeController;
 use App\Modules\Inventory\Http\Controllers\TicketTypeController;
 use App\Modules\Orders\Http\Controllers\OrderController;
+use App\Modules\Orders\Http\Controllers\OrganizerOrderController;
 use App\Modules\Orders\Http\Controllers\PaymentCallbackController;
 use App\Modules\Orders\Http\Controllers\PaymentReturnController;
+use App\Modules\Tickets\Http\Controllers\CustomerTicketController;
 use App\Modules\Validation\Http\Controllers\ScannerController;
 use Illuminate\Support\Facades\Route;
 
@@ -49,12 +51,19 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::post('devices', [DeviceAdminController::class, 'store'])->name('admin.devices.store');
         Route::post('devices/{device}/approve', [DeviceAdminController::class, 'approve'])->name('admin.devices.approve');
         Route::post('devices/{device}/revoke', [DeviceAdminController::class, 'revoke'])->name('admin.devices.revoke');
+        Route::post('orders/{order}/refund', [OrganizerOrderController::class, 'adminRefund'])->name('admin.orders.refund');
     });
 
     // Customer
     Route::post('orders', [OrderController::class, 'store'])->middleware('throttle:orders')->name('orders.store');
     Route::get('orders', [OrderController::class, 'index'])->name('orders.index');
     Route::get('orders/{code}', [OrderController::class, 'show'])->name('orders.show');
+    Route::post('orders/{code}/cancel', [OrderController::class, 'cancel'])->name('orders.cancel');
+
+    // Task 4: the holder's own tickets (QR only here, only for the holder)
+    Route::get('tickets', [CustomerTicketController::class, 'index'])->name('tickets.index');
+    Route::get('tickets/{code}', [CustomerTicketController::class, 'show'])->name('tickets.show');
+    Route::post('tickets/{code}/rotate', [CustomerTicketController::class, 'rotate'])->middleware('throttle:ticket-rotate')->name('tickets.rotate');
     // Browser return page after payment: read-only, never issues tickets.
     Route::get('payments/return/{code}', PaymentReturnController::class)->name('payments.return');
 
@@ -79,6 +88,11 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::patch('events/{event}/gates/{gate}', [GateController::class, 'update'])->name('organizer.gates.update');
         Route::post('events/{event}/gates/{gate}/deactivate', [GateController::class, 'deactivate'])->name('organizer.gates.deactivate');
         Route::delete('events/{event}/gates/{gate}', [GateController::class, 'destroy'])->name('organizer.gates.destroy');
+
+        // Task 4: orders, sold tickets, refunds (own events only; never QR credentials)
+        Route::get('orders', [OrganizerOrderController::class, 'index'])->name('organizer.orders.index');
+        Route::get('events/{event}/tickets', [OrganizerOrderController::class, 'eventTickets'])->name('organizer.tickets.index');
+        Route::post('events/{event}/orders/{order}/refund', [OrganizerOrderController::class, 'refund'])->name('organizer.orders.refund');
     });
 
     // Scanner (staff ∩ device ∩ event ∩ gate)

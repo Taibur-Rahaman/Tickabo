@@ -95,6 +95,33 @@ final class OrderService
         return $order;
     }
 
+    /**
+     * Task 4. Customer cancels their own order while it is still pending_payment. Uses the same release path
+     * as expiry. A payment callback that arrives later finds the order cancelled and goes to payment_review
+     * (existing PaymentService behaviour), so no ticket is issued for a cancelled order.
+     *
+     * @return bool false if the order is no longer pending_payment
+     */
+    public function cancelPending(Order $order, User $customer): bool
+    {
+        $done = DB::transaction(function () use ($order) {
+            $locked = Order::query()->lockForUpdate()->findOrFail($order->id);
+            if ($locked->status !== Order::STATUS_PENDING_PAYMENT) {
+                return false;
+            }
+            $this->inventory->release($locked->id);
+            $locked->forceFill(['status' => Order::STATUS_CANCELLED])->save();
+
+            return true;
+        }, attempts: 3);
+
+        if ($done) {
+            $this->audit->record('order.cancelled', 'success', $customer->id, 'order', $order->id);
+        }
+
+        return $done;
+    }
+
     /** Releases inventory for unpaid orders whose reservation window has passed. Run by the scheduler. */
     public function expireStale(int $limit = 200): int
     {

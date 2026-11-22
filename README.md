@@ -107,3 +107,15 @@ Organizer (own organizer only; another organizer's event answers 403 and is audi
 `GET .../inventory`, `GET|POST .../gates`, `PATCH .../gates/{gate}`, `POST .../gates/{gate}/deactivate`, `DELETE .../gates/{gate}` (unused gates only).
 
 Times sent with an offset (e.g. `2027-01-10T19:00:00+06:00`) are stored in UTC and returned with `Z`. The event `timezone` is display-only (OD-023 open). Date-only `from`/`to` filters are whole UTC days.
+
+## Task 4 — customer tickets, order cancel, refunds
+
+Set `TICKET_QR_SECRET` (e.g. `openssl rand -hex 32`) in every environment before the first ticket is issued. QR credentials are `base64url(HMAC-SHA256(secret, ticket_id:version)[0..32])`; only their SHA-256 is stored. Changing the secret makes every outstanding QR unshowable, so set it once.
+
+Customer (own data only; another customer's ticket or order answers 404):
+`GET /api/tickets` (`?event=EV-…`, `?status=`), `GET /api/tickets/{code}` (includes `qr.value`, the string to encode in the QR image, only while the ticket is unused), `POST /api/tickets/{code}/rotate` (rate limited), `POST /api/orders/{code}/cancel` (pending_payment only).
+
+Organizer (own events; 403 + audit otherwise): `GET /api/organizer/orders` (`?event=`, `?status=`), `GET /api/organizer/events/{event}/tickets`, `POST /api/organizer/events/{event}/orders/{order}/refund` (`reason` required).
+Admin (Super Admin or platform-wide `orders.refund` grant): `POST /api/admin/orders/{order}/refund`.
+
+Refunds are simulated (no money moves in v1). A refunded ticket's QR is revoked, so it fails validation and cannot be rotated. Units of tickets that were never used are released back to sale; a ticket already used at the gate is refunded but its place stays counted.

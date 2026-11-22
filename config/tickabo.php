@@ -32,6 +32,11 @@ return [
         'max_events_per_batch' => (int) env('OFFLINE_MAX_EVENTS_PER_BATCH', 500),
     ],
 
+    'tickets' => [
+        // HMAC key for QR credentials (OD-014/A6). Generate per environment: `openssl rand -hex 32`. Never commit a real value.
+        'qr_secret' => env('TICKET_QR_SECRET'),
+    ],
+
     'auth' => [
         // Front-end page that will accept ?token=&email= (built later). Defaults to APP_URL + /reset-password.
         'password_reset_url' => env('PASSWORD_RESET_URL'),
@@ -51,6 +56,7 @@ return [
         'password_reset_per_minute' => (int) env('RATE_LIMIT_PASSWORD_RESET_PER_MINUTE', 3),
         'password_change_per_minute' => (int) env('RATE_LIMIT_PASSWORD_CHANGE_PER_MINUTE', 5),
         'admin_per_minute' => (int) env('RATE_LIMIT_ADMIN_PER_MINUTE', 60),
+        'ticket_rotate_per_minute' => (int) env('RATE_LIMIT_TICKET_ROTATE_PER_MINUTE', 5),
     ],
 
     /*
@@ -63,7 +69,8 @@ return [
         'admin' => [],
         // devices.view / devices.register apply only inside the organizer's own scope (OD-013, PM decision 2026-11-23).
         // devices.manage (approve/revoke) is never an organizer default.
-        'organizer' => ['events.view', 'events.create', 'events.update', 'ticket_types.manage', 'devices.view', 'devices.register'],
+        // orders.view / orders.refund (Task 4) apply only to the organizer's own events.
+        'organizer' => ['events.view', 'events.create', 'events.update', 'ticket_types.manage', 'devices.view', 'devices.register', 'orders.view', 'orders.refund'],
         'staff' => ['tickets.validate'],
         'customer' => ['orders.create', 'orders.view_own'],
     ],

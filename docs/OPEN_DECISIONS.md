@@ -8,7 +8,7 @@ Use this file as the decision log. A status of **Approved** means the project ow
 |---|---|---|---|
 | OD-001 | Application stack | Laravel modular monolith + PWA direction | Verify actual hosting capabilities before final architecture lock. |
 | OD-002 | Database | MySQL/MariaDB depending on hosting support | Confirm version, transaction behavior, and operational access. |
-| OD-008 | QR identity | Opaque credential; no PII; Ticket ID is not secret | Exact token construction and crypto details remain open. |
+| OD-008 | QR identity | Opaque credential; no PII; Ticket ID is not secret | Construction decided in OD-014 / A6 (Task 4). |
 | OD-009 | Offline trust | Approved device + fresh snapshot | Snapshot freshness TTL remains open. |
 | OD-010 | v1 offline sync | Local consume + central sync; peer/mesh deferred | No promise of coordination between disconnected devices. |
 | OD-011 | Conflict retention | Retain both conflicting offline events | Reconciliation rule must be explicitly documented; never silently delete the non-authoritative event. |
@@ -24,13 +24,13 @@ Use this file as the decision log. A status of **Approved** means the project ow
 | A3 | Recent scans | No 60-second window. Scanner lists ALL scans with time, ticket, gate, staff/device, result. First scan wins; later scans are rejected but listed. | OD-016 |
 | A4 | Offline snapshot TTL | 24 hours max. Older = online-only or manual staff approval. | OD-012 |
 | A5 | Event ID | Public `EV-XXXXXX` (random, non-sequential, not secret) + internal UUID. | OD-015 |
-| A6 | QR credential | Opaque random token, stored only as a hash, no PII, public Ticket ID is not the credential. | OD-014 (format) |
+| A6 | QR credential | Opaque, secret-keyed, deterministic token; stored only as SHA-256; no PII; public Ticket ID is not the credential. **Construction decided (PM, 2026-11-23, Task 4):** `raw = base64url(first 32 bytes of HMAC-SHA256(TICKET_QR_SECRET, ticket_id + ':' + version))` (43 chars). The server re-derives it to re-show the QR on the owner's account page; a version bump (rotate) cancels the old QR. Replaces the Task 1 random/plain-SHA-256 construction. | OD-014 |
 | A7 | Refund/cancel v1 | No self-serve refund. Organizer/Admin only; ticket becomes refunded, validation blocked, audited. | OD-018 (partial) |
 | A8 | Transfer/resale, assigned seating | OFF in v1. General admission by ticket type. | OD-018, OD-022 |
 
 Still open after Task 1: OD-007 comparator wording (see README "Offline conflict rule as implemented"), OD-013 key provisioning UX and lost-device recovery, OD-019 complimentary tickets, OD-020 staff shift workflow, OD-023/024/025, and the delivery-vs-hash-only question below.
 
-**New, raised by Task 1 (A2 vs A6):** with hash-only credentials the server cannot show the same QR twice. The account-page download must therefore either mint a new credential each time (`CredentialService::rotate`, which invalidates earlier downloads/emails) or keep an encrypted copy (which A6 rules out). Needs an owner decision before the delivery task.
+**Resolved in Task 4 (A2 vs A6):** the hash-only credential could not be shown twice. The QR is now HMAC-derived (A6 row above), so the account page re-derives the same QR from the stored ticket id and active version; nothing raw is stored. Offline snapshots and the scanner still use only the stored hash.
 
 ## Blocking decisions
 
@@ -43,7 +43,7 @@ Still open after Task 1: OD-007 comparator wording (see README "Offline conflict
 | OD-007 | Offline conflict authenticity/ordering comparator | Required before authoritative reconciliation behavior can be specified | Security/engineering — Blocking |
 | OD-012 | Offline snapshot freshness TTL | Determines how long disconnected validation is allowed | Product owner + security — Blocking |
 | OD-013 | Device enrollment, approval, key provisioning, revocation | Determines trust and recovery of scanner devices | **Partly decided (PM, 2026-11-23):** an Organizer may request device registration for their own organizer only (device starts `pending`); approval and revocation are Admin (explicit `devices.manage` grant) / Super Admin only; a revoked device can never be re-approved, a new device must be registered. Still open: key provisioning UX and lost-device recovery. |
-| OD-014 | QR credential format, entropy, signing, rotation, lookup | Security-critical implementation detail | Security/engineering — Blocking |
+| OD-014 | QR credential format, entropy, signing, rotation, lookup | Security-critical implementation detail | **Decided (PM, 2026-11-23):** HMAC-SHA256 keyed with `TICKET_QR_SECRET`, input `ticket_id:version`, 256-bit output base64url-encoded; SHA-256 hash stored and looked up; rotation = version bump. See A6. Open: secret rotation procedure (changing the secret invalidates every outstanding QR). |
 | OD-015 | Event ID/public code format | Display, URL, enumeration resistance, integrations | Product owner — Open |
 | OD-016 | Recent-scan protection window and override UX | Scanner behavior and staff workflow | Product owner — Open |
 | OD-017 | Organizer event publication/approval process | Trust, moderation, and platform operations | **Decided (PM, 2026-11-23):** organizers publish their own events (no platform approval step in v1). Publishing needs at least one active ticket type with total_quantity > 0 and a sale window. Unpublish is blocked (422) once any ticket is sold; cancel only when nothing is sold (422 otherwise); cancelled events are never public and cannot be republished. Publish/unpublish/cancel are audited. Implementation also blocks unpublish/cancel while orders are awaiting payment. |
