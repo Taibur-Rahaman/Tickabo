@@ -1,10 +1,10 @@
 # Task Prompt Template
 
-Use this prompt for one focused BlackTicket task.
+Use this prompt for one focused Tickabo task.
 
 ## Prompt
 
-You are working in the BlackTicket repository. First inspect `README.md`, `docs/MASTER_SPEC.md`, `docs/PLATFORM_PRD.md`, `docs/OPEN_DECISIONS.md`, and the domain specs relevant to this task.
+You are working in the Tickabo repository. First inspect `README.md`, `docs/MASTER_SPEC.md`, `docs/PLATFORM_PRD.md`, `docs/OPEN_DECISIONS.md`, and the domain specs relevant to this task.
 
 **Task:** [describe one bounded task]
 
