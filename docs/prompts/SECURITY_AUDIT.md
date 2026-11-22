@@ -1,6 +1,6 @@
 # Security Audit Prompt
 
-Review the BlackTicket repository for security weaknesses. Read the PRD, master specification, architecture, RBAC, ticket, validation, offline/sync, database, and open-decision documents before assessing implementation.
+Review the Tickabo repository for security weaknesses. Read the PRD, master specification, architecture, RBAC, ticket, validation, offline/sync, database, and open-decision documents before assessing implementation.
 
 ## Review areas
 
