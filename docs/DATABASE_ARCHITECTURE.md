@@ -1,4 +1,4 @@
-# Database Architecture — BlackTicket
+# Database Architecture — Tickabo
 
 **Status:** Logical schema specification v1 draft  
 **Engine:** MySQL/MariaDB with InnoDB, subject to hosting verification.
