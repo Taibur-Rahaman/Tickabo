@@ -15,6 +15,23 @@ Use this file as the decision log. A status of **Approved** means the project ow
 
 **Payment:** use an adapter boundary and choose the gateway later. This is the current planning direction; do not assume a specific provider is approved.
 
+## Owner-approved v1 decisions (2026-11-23)
+
+| # | Topic | Decision | Resolves |
+|---|---|---|---|
+| A1 | Payment v1 | SIMULATED only, behind the adapter boundary. Later suggestion: SSLCommerz (bKash/Nagad/cards). | OD-003/OD-006 for v1 |
+| A2 | Ticket delivery v1 | Account page download + email link. No SMS/WhatsApp. | OD-004 |
+| A3 | Recent scans | No 60-second window. Scanner lists ALL scans with time, ticket, gate, staff/device, result. First scan wins; later scans are rejected but listed. | OD-016 |
+| A4 | Offline snapshot TTL | 24 hours max. Older = online-only or manual staff approval. | OD-012 |
+| A5 | Event ID | Public `EV-XXXXXX` (random, non-sequential, not secret) + internal UUID. | OD-015 |
+| A6 | QR credential | Opaque random token, stored only as a hash, no PII, public Ticket ID is not the credential. | OD-014 (format) |
+| A7 | Refund/cancel v1 | No self-serve refund. Organizer/Admin only; ticket becomes refunded, validation blocked, audited. | OD-018 (partial) |
+| A8 | Transfer/resale, assigned seating | OFF in v1. General admission by ticket type. | OD-018, OD-022 |
+
+Still open after Task 1: OD-007 comparator wording (see README "Offline conflict rule as implemented"), OD-013 device enrollment UI, OD-017 publication workflow, OD-019 complimentary tickets, OD-020 staff shift workflow, OD-023/024/025, and the delivery-vs-hash-only question below.
+
+**New, raised by Task 1 (A2 vs A6):** with hash-only credentials the server cannot show the same QR twice. The account-page download must therefore either mint a new credential each time (`CredentialService::rotate`, which invalidates earlier downloads/emails) or keep an encrypted copy (which A6 rules out). Needs an owner decision before the delivery task.
+
 ## Blocking decisions
 
 | ID | Decision needed | Why it matters | Suggested owner/status |

@@ -1,0 +1,107 @@
+<?php
+
+namespace App\Modules\Validation\Services;
+
+use App\Modules\Events\Models\Event;
+use App\Modules\Events\Models\Gate;
+use App\Modules\Identity\Models\Device;
+use App\Modules\Identity\Models\User;
+use App\Modules\Tickets\Models\Ticket;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use RuntimeException;
+
+/**
+ * Signed offline snapshot for one device + event + gate, valid for at most 24h (owner decision #4).
+ * Signed with Ed25519 by the server; the scanner verifies with the public key, and every offline
+ * event later synced must reference a snapshot whose signature, device, scope and validity window check out.
+ *
+ * Contents: credential hashes + ticket code/type/status only. No names, emails, phones or raw credentials.
+ */
+final class SnapshotService
+{
+    public function issue(User $staff, Device $device, Event $event, Gate $gate): array
+    {
+        $issuedAt = now();
+        $expiresAt = $issuedAt->copy()->addHours(config('tickabo.offline.snapshot_ttl_hours'));
+
+        $tickets = DB::table('ticket_credentials as c')
+            ->join('tickets as t', 't.id', '=', 'c.ticket_id')
+            ->join('ticket_types as tt', 'tt.id', '=', 't.ticket_type_id')
+            ->where('t.event_id', $event->id)
+            ->where('c.status', 'active')
+            ->whereIn('t.status', [Ticket::STATUS_ISSUED, Ticket::STATUS_CONSUMED])
+            ->get(['c.credential_hash as h', 't.public_code as code', 'tt.name as type', 't.status as status'])
+            ->map(fn ($r) => ['h' => $r->h, 'code' => $r->code, 'type' => $r->type, 'used' => $r->status === Ticket::STATUS_CONSUMED])
+            ->all();
+
+        $payload = json_encode([
+            'v' => 1,
+            'snapshot_id' => (string) Str::uuid7(),
+            'device_id' => $device->id,
+            'event_id' => $event->id,
+            'gate_ids' => [$gate->id],
+            'issued_to' => $staff->id,
+            'issued_at' => $issuedAt->toIso8601ZuluString('millisecond'),
+            'expires_at' => $expiresAt->toIso8601ZuluString('millisecond'),
+            'tickets' => $tickets,
+        ], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+
+        $sk = $this->secretKey();
+
+        return [
+            'payload' => base64_encode($payload),
+            'signature' => base64_encode(sodium_crypto_sign_detached($payload, $sk)),
+            'public_key' => base64_encode(sodium_crypto_sign_publickey_from_secretkey($sk)),
+            'expires_at' => $expiresAt->toIso8601ZuluString(),
+        ];
+    }
+
+    /** @return array<string,mixed>|null decoded payload if the server signature is valid */
+    public function verify(string $payloadB64, string $signatureB64): ?array
+    {
+        $payload = base64_decode($payloadB64, true);
+        $sig = base64_decode($signatureB64, true);
+        if ($payload === false || $sig === false || strlen($sig) !== SODIUM_CRYPTO_SIGN_BYTES) {
+            return null;
+        }
+        $pk = sodium_crypto_sign_publickey_from_secretkey($this->secretKey());
+        if (! sodium_crypto_sign_verify_detached($sig, $payload, $pk)) {
+            return null;
+        }
+        $data = json_decode($payload, true);
+
+        return is_array($data) ? $data : null;
+    }
+
+    /** True when $at lies inside the snapshot's window and the window is no longer than the TTL cap. */
+    public function coversTime(array $snapshot, Carbon $at): bool
+    {
+        try {
+            $issued = Carbon::parse((string) ($snapshot['issued_at'] ?? ''));
+            $expires = Carbon::parse((string) ($snapshot['expires_at'] ?? ''));
+        } catch (\Throwable) {
+            return false;
+        }
+        if (empty($snapshot['issued_at']) || empty($snapshot['expires_at'])) {
+            return false;
+        }
+        $maxHours = config('tickabo.offline.snapshot_ttl_hours');
+
+        return $issued->lte($expires)
+            && $issued->diffInSeconds($expires) <= $maxHours * 3600
+            && $at->betweenIncluded($issued, $expires)
+            && $issued->lte(now()->addMinutes(5)); // a snapshot cannot be issued in the future
+    }
+
+    private function secretKey(): string
+    {
+        $key = base64_decode((string) config('tickabo.offline.snapshot_signing_secret_key'), true);
+        if ($key === false || strlen($key) !== SODIUM_CRYPTO_SIGN_SECRETKEYBYTES) {
+            throw new RuntimeException('OFFLINE_SNAPSHOT_SIGNING_SECRET_KEY is missing or invalid. Run: php artisan tickabo:snapshot-key');
+        }
+
+        return $key;
+    }
+}

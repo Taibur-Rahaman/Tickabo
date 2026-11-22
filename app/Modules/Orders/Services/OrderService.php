@@ -1,0 +1,120 @@
+<?php
+
+namespace App\Modules\Orders\Services;
+
+use App\Modules\Audit\Services\AuditLogger;
+use App\Modules\Events\Models\Event;
+use App\Modules\Identity\Models\User;
+use App\Modules\Inventory\Models\TicketType;
+use App\Modules\Inventory\Services\InventoryService;
+use App\Modules\Orders\Models\Order;
+use App\Modules\Orders\Models\OrderItem;
+use App\Modules\Orders\Models\Payment;
+use App\Modules\Orders\Payments\PaymentGateway;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+final class OrderService
+{
+    public function __construct(
+        private readonly InventoryService $inventory,
+        private readonly PaymentGateway $gateway,
+        private readonly AuditLogger $audit,
+    ) {}
+
+    /**
+     * Creates a pending order, reserves inventory and opens a payment attempt — all or nothing.
+     * Prices and totals come from the database, never from the request.
+     *
+     * @param  array<string,int>  $lines  ticket_type_id => quantity
+     */
+    public function create(User $customer, array $lines): Order
+    {
+        $types = TicketType::query()->whereIn('id', array_keys($lines))->get()->keyBy('id');
+        if ($types->count() !== count($lines)) {
+            throw ValidationException::withMessages(['items' => 'Unknown ticket type.']);
+        }
+        $eventIds = $types->pluck('event_id')->unique();
+        if ($eventIds->count() !== 1) {
+            throw ValidationException::withMessages(['items' => 'All items must belong to the same event.']);
+        }
+        $event = Event::query()->findOrFail($eventIds->first());
+        if (! $event->isPublished()) {
+            throw ValidationException::withMessages(['items' => 'Event is not on sale.']);
+        }
+        $currency = config('tickabo.currency');
+        $total = 0;
+        foreach ($lines as $id => $qty) {
+            $t = $types[$id];
+            if (! $t->isOnSale() || $t->currency !== $currency) {
+                throw ValidationException::withMessages(['items' => "Ticket type {$t->name} is not on sale."]);
+            }
+            if ($qty > $t->max_per_order) {
+                throw ValidationException::withMessages(['items' => "Maximum {$t->max_per_order} per order for {$t->name}."]);
+            }
+            $total += $t->price_minor * $qty; // integer arithmetic only
+        }
+
+        $order = DB::transaction(function () use ($customer, $event, $lines, $types, $total, $currency) {
+            $order = Order::create([
+                'user_id' => $customer->id,
+                'event_id' => $event->id,
+                'status' => Order::STATUS_PENDING_PAYMENT,
+                'currency' => $currency,
+                'total_minor' => $total,
+            ]);
+            // Take the inventory row locks FIRST. Inserting order_items earlier would take a shared FK
+            // lock on ticket_types and deadlock against competing buyers' FOR UPDATE.
+            $this->inventory->reserve($order->id, $lines, now()->addMinutes(config('tickabo.orders.reservation_ttl_minutes')));
+            foreach ($lines as $id => $qty) {
+                OrderItem::create([
+                    'order_id' => $order->id,
+                    'ticket_type_id' => $id,
+                    'quantity' => $qty,
+                    'unit_price_minor' => $types[$id]->price_minor,
+                    'line_total_minor' => $types[$id]->price_minor * $qty,
+                ]);
+            }
+
+            $init = $this->gateway->initiate($order);
+            Payment::create([
+                'order_id' => $order->id,
+                'provider' => $this->gateway->name(),
+                'provider_payment_ref' => $init->providerPaymentRef,
+                'amount_minor' => $total,
+                'currency' => $currency,
+                'status' => Payment::STATUS_PENDING,
+            ]);
+
+            return $order;
+        }, attempts: 3); // retried automatically if the database reports a deadlock
+
+        $this->audit->record('order.created', 'success', $customer->id, 'order', $order->id, ['total_minor' => $total, 'event_id' => $event->id]);
+
+        return $order;
+    }
+
+    /** Releases inventory for unpaid orders whose reservation window has passed. Run by the scheduler. */
+    public function expireStale(int $limit = 200): int
+    {
+        $orderIds = DB::table('inventory_reservations')
+            ->where('status', 'active')->where('expires_at', '<', now())
+            ->distinct()->limit($limit)->pluck('order_id');
+
+        $expired = 0;
+        foreach ($orderIds as $orderId) {
+            DB::transaction(function () use ($orderId, &$expired) {
+                $order = Order::query()->lockForUpdate()->find($orderId);
+                if (! $order || $order->status !== Order::STATUS_PENDING_PAYMENT) {
+                    return;
+                }
+                $this->inventory->release($order->id);
+                $order->forceFill(['status' => Order::STATUS_EXPIRED])->save();
+                $this->audit->record('order.expired', 'success', null, 'order', $order->id);
+                $expired++;
+            });
+        }
+
+        return $expired;
+    }
+}

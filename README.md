@@ -1,6 +1,6 @@
 # Tickabo
 
-Bangladesh-focused event ticketing platform. This repository is currently in the **documentation-first planning phase**. Production application code must not be started until the core specifications and blocking decisions are reviewed and approved.
+Bangladesh-focused event ticketing platform. Implementation has started with **Task 1 (foundation)** after the project owner approved the v1 decisions recorded in [OPEN_DECISIONS.md](docs/OPEN_DECISIONS.md) (2026-11-23). Later tasks still follow the documentation-first rules below.
 
 ## Documentation
 
@@ -27,6 +27,62 @@ Bangladesh-focused event ticketing platform. This repository is currently in the
 - QR credentials must be opaque and contain no personal information. Public ticket IDs are identifiers, not secrets.
 - Conflicting offline validation events must both be retained and audited; do not use last-write-wins or silently delete an event.
 - Payment gateway selection remains open; use an adapter boundary until the provider is chosen.
-- No production code until core specifications and blocking decisions are approved.
+- Implementation proceeds one approved task at a time (Task 1 done: see below).
 
 The product/domain name and future domain are not deployment approvals. All URLs must be configuration-driven, never hard-coded throughout the application.
+
+## Task 1 — what is built
+
+Laravel 13 (PHP ^8.3; select PHP 8.4 or 8.5 in Hostinger hPanel) modular monolith, API only. No Redis, no queue worker, no separate services.
+
+Modules live in `app/Modules/`:
+
+| Module | Owns |
+|---|---|
+| Identity | users, roles, scoped role assignments, organizers, devices, login, active-account and device middleware |
+| Events | events (`EV-XXXXXX` public code + internal UUID), gates, staff assignments, organizer-scoped policy |
+| Inventory | ticket types, reservations, the only code that moves reserved/sold counters |
+| Orders | orders, items, payments, `PaymentGateway` adapter, simulated gateway, payment application |
+| Tickets | tickets (`TK-…` public code), hashed credentials, issuance |
+| Validation | online scan, scan list, signed offline snapshots, offline sync and conflict handling |
+| Audit | append-only audit log |
+
+Invariants and where they are enforced:
+
+| Rule | Database | Code |
+|---|---|---|
+| reserved + sold <= total | `CHECK chk_ticket_types_inventory` (SQLite: trigger) | row lock + conditional UPDATE in `InventoryService` |
+| money is integer paisa | `BIGINT UNSIGNED` columns, `CHECK price_minor > 0`, `CHECK line_total = unit * qty` | validation rejects non-integers |
+| one entry per ticket | unique `validation_events.authoritative_ticket_id` | compare-and-set on `tickets.status` in `TicketConsumption` |
+| sync idempotent | unique `validation_events.client_event_id`, unique `(device_id, device_sequence)`, unique `(device_id, client_batch_id)` | duplicate returns stored outcome |
+| tickets issued once, only after verified payment | unique `(order_item_id, sequence)` | `PaymentService` is the only caller of `TicketIssuer`, and only accepts a gateway-verified event |
+| credential is opaque, hash-only | unique `ticket_credentials.credential_hash`, one active credential per ticket | 256-bit CSPRNG value, SHA-256 stored, never logged |
+
+### Run it
+
+```bash
+composer install
+cp .env.example .env
+php artisan key:generate
+# set DB_*, APP_URL, and:
+#   SIMULATED_PAYMENT_SECRET=$(openssl rand -hex 32)
+php artisan tickabo:snapshot-key        # paste the secret into OFFLINE_SNAPSHOT_SIGNING_SECRET_KEY
+php artisan migrate
+```
+
+Cron on Hostinger (every minute): `php /path/to/artisan schedule:run` (expires unpaid reservations).
+
+Simulated payment for an order: `php artisan tickabo:simulate-payment OR-XXXXXXXXXX success`
+
+### Tests
+
+```bash
+php artisan test                         # SQLite in memory; the 2 multi-process race tests are skipped
+DB_CONNECTION=mariadb DB_HOST=127.0.0.1 DB_DATABASE=tickabo_test DB_USERNAME=... DB_PASSWORD=... php artisan test
+```
+
+The race tests start 20 (inventory) and 8 (scan) separate PHP processes against MySQL/MariaDB at the same instant.
+
+### Offline conflict rule as implemented (needs owner confirmation, OD-007)
+
+Every offline event is stored. An offline event can consume a ticket only if its Ed25519 device signature verifies, the server-signed snapshot verifies and belongs to that device/event/gate, the scan time falls inside the snapshot's window (24h max), and the staff ∩ device ∩ event ∩ gate assignment exists. If the ticket is already consumed, the event is kept as `already_used` / `conflict` / `needs_review` and audited. The first consumption recorded centrally stays authoritative; a device clock that claims an earlier time is stored as evidence (`device_claims_earlier`) but does not flip the winner on its own. In both cases the person already entered, so this only decides which record is labelled authoritative.

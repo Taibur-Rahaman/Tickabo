@@ -1,0 +1,93 @@
+<?php
+
+namespace Tests\Feature\Security;
+
+use App\Modules\Audit\Models\AuditLog;
+use App\Modules\Audit\Services\AuditLogger;
+use App\Modules\Identity\Models\Role;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Route;
+use LogicException;
+use Tests\TestCase;
+
+class RouteProtectionTest extends TestCase
+{
+    use RefreshDatabase;
+
+    /** The ONLY API routes allowed without authentication. Each has its own server-side guard. */
+    private const PUBLIC_ROUTES = [
+        'auth.login',                    // rate limited
+        'events.public.show',            // published events only, read-only
+        'payments.simulated.callback',   // HMAC-signed, rate limited
+    ];
+
+    public function test_every_api_route_requires_authentication_unless_explicitly_public(): void
+    {
+        foreach (Route::getRoutes() as $route) {
+            if (! str_starts_with($route->uri(), 'api/')) {
+                continue;
+            }
+            $mw = $route->gatherMiddleware();
+            if (in_array($route->getName(), self::PUBLIC_ROUTES, true)) {
+                $this->assertNotEmpty(array_filter($mw, fn ($m) => str_starts_with($m, 'throttle')), "{$route->uri()} is public and must be rate limited");
+                continue;
+            }
+            $this->assertContains('auth:sanctum', $mw, "{$route->uri()} is missing auth:sanctum");
+            $this->assertContains('active', $mw, "{$route->uri()} is missing the active-account check");
+        }
+    }
+
+    public function test_scan_login_and_payment_endpoints_are_rate_limited(): void
+    {
+        $routes = collect(Route::getRoutes()->getRoutesByName());
+        foreach (['auth.login', 'scanner.scan', 'scanner.sync', 'payments.simulated.callback', 'orders.store'] as $name) {
+            $this->assertNotEmpty(array_filter($routes[$name]->gatherMiddleware(), fn ($m) => str_starts_with($m, 'throttle')), "{$name} is not rate limited");
+        }
+    }
+
+    public function test_login_brute_force_is_throttled(): void
+    {
+        config(['cache.default' => 'array']);
+        $user = $this->user(Role::CUSTOMER);
+        for ($i = 0; $i < 5; $i++) {
+            $this->postJson('/api/auth/login', ['email' => $user->email, 'password' => 'wrong'])->assertUnauthorized();
+        }
+        $this->postJson('/api/auth/login', ['email' => $user->email, 'password' => 'password'])->assertStatus(429);
+        $this->assertSame(5, AuditLog::query()->where('action', 'auth.login')->where('result', 'failure')->count());
+    }
+
+    public function test_login_issues_an_expiring_token(): void
+    {
+        $user = $this->user(Role::CUSTOMER);
+        $res = $this->postJson('/api/auth/login', ['email' => $user->email, 'password' => 'password'])->assertOk();
+        $this->assertNotNull($res->json('expires_at'));
+        $this->getJson('/api/orders', ['Authorization' => 'Bearer '.$res->json('token')])->assertOk();
+    }
+
+    public function test_audit_log_is_append_only_and_redacts_secrets(): void
+    {
+        $log = app(AuditLogger::class)->record('test.action', 'success', null, 'x', '1', ['password' => 'p', 'credential' => 'c', 'safe' => 'ok']);
+        $this->assertSame(['safe' => 'ok'], $log->fresh()->metadata);
+
+        try {
+            $log->update(['action' => 'changed']);
+            $this->fail('Audit log update should be refused');
+        } catch (LogicException) {
+        }
+        $this->expectException(LogicException::class);
+        $log->delete();
+    }
+
+    public function test_no_hard_coded_domains_in_application_code(): void
+    {
+        $files = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator(base_path('app')));
+        foreach ($files as $file) {
+            if ($file->getExtension() !== 'php') {
+                continue;
+            }
+            $src = file_get_contents($file->getPathname());
+            $this->assertDoesNotMatchRegularExpression('#https?://#', $src, $file->getPathname().' contains a hard-coded URL; use APP_URL / config');
+            $this->assertDoesNotMatchRegularExpression('#(goldenticketbd|coffeezone|tickabo\.(com|xyz|app))#i', $src, $file->getPathname().' contains a domain');
+        }
+    }
+}
