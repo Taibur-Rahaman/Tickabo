@@ -1,4 +1,4 @@
-# Authorization and RBAC — BlackTicket
+# Authorization and RBAC — Tickabo
 
 ## 1. Roles
 
