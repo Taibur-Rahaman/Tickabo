@@ -1,4 +1,4 @@
-# BlackTicket — Platform Product Requirements Document
+# Tickabo — Platform Product Requirements Document
 
 **Version:** 1.0 draft  
 **Status:** For review; not a final implementation contract  
@@ -7,13 +7,13 @@
 
 ## 1. Product overview
 
-BlackTicket is a digital event ticketing platform that helps attendees discover events and purchase tickets, organizers publish and manage their events, administrators supervise the platform, and gate staff validate entry tickets online or in a controlled offline mode.
+Tickabo is a digital event ticketing platform that helps attendees discover events and purchase tickets, organizers publish and manage their events, administrators supervise the platform, and gate staff validate entry tickets online or in a controlled offline mode.
 
 The platform must prioritize reliable ticket issuance, duplicate-entry prevention, safe payment handling, scoped permissions, and an auditable record of validation activity.
 
 ## 2. Problem statement
 
-Manual and fragmented ticketing workflows can make it difficult to control ticket inventory, verify purchases, detect copied QR codes, coordinate multiple gates, and continue entry operations during network interruptions. BlackTicket aims to provide one centrally managed ticketing workflow with a constrained offline mode and later reconciliation.
+Manual and fragmented ticketing workflows can make it difficult to control ticket inventory, verify purchases, detect copied QR codes, coordinate multiple gates, and continue entry operations during network interruptions. Tickabo aims to provide one centrally managed ticketing workflow with a constrained offline mode and later reconciliation.
 
 ## 3. Goals
 
