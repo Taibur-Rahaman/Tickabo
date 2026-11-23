@@ -87,6 +87,12 @@ final class AccessControl
         return array_values(array_unique($ids));
     }
 
+    /** True if the user holds an active assignment of this role in any scope (no permission implied). */
+    public function hasRole(User $user, string $roleKey): bool
+    {
+        return $user->isActive() && $this->assignments($user)->contains(fn ($a) => $a->role->key === $roleKey);
+    }
+
     public function forget(User $user): void
     {
         unset($this->memo[$user->getKey()]);

@@ -10,6 +10,7 @@ Bangladesh-focused event ticketing platform. Implementation has started with **T
 - [Open Decisions](docs/OPEN_DECISIONS.md) — unresolved decisions and blockers
 - [Database Architecture](docs/DATABASE_ARCHITECTURE.md) — logical schema and integrity constraints
 - [Authorization and RBAC](docs/AUTH_RBAC.md) — roles, scopes, and authorization rules
+- [Payment Gateways](docs/PAYMENT_GATEWAYS.md) — driver registry, plug-in contract, go-live checklist
 - [Ticket System Specification](docs/TICKET_SYSTEM_SPEC.md) — ticket identity, credential, lifecycle, and issuance
 - [Validation Engine Specification](docs/VALIDATION_ENGINE_SPEC.md) — online/offline scan and conflict-handling requirements
 - [Offline and Sync Specification](docs/OFFLINE_SYNC_SPEC.md) — v1 offline mode and central synchronization
@@ -26,7 +27,7 @@ Bangladesh-focused event ticketing platform. Implementation has started with **T
 - v1 offline model: local ticket consumption on an approved device, followed by central synchronization. Peer-to-peer/mesh synchronization is deferred.
 - QR credentials must be opaque and contain no personal information. Public ticket IDs are identifiers, not secrets.
 - Conflicting offline validation events must both be retained and audited; do not use last-write-wins or silently delete an event.
-- Payment gateway selection remains open; use an adapter boundary until the provider is chosen.
+- Payment gateway selection remains open. The driver registry (OD-026) is built and `simulated` is the only live driver; adding a gateway is a driver class + config block + `PAYMENT_DRIVER` (docs/PAYMENT_GATEWAYS.md).
 - Implementation proceeds one approved task at a time (Task 1 done: see below).
 
 The product/domain name and future domain are not deployment approvals. All URLs must be configuration-driven, never hard-coded throughout the application.
@@ -42,7 +43,7 @@ Modules live in `app/Modules/`:
 | Identity | users, roles, scoped role assignments, organizers, devices, login, active-account and device middleware |
 | Events | events (`EV-XXXXXX` public code + internal UUID), gates, staff assignments, organizer-scoped policy |
 | Inventory | ticket types, reservations, the only code that moves reserved/sold counters |
-| Orders | orders, items, payments, `PaymentGateway` adapter, simulated gateway, payment application |
+| Orders | orders, items, payments, `PaymentGatewayManager` driver registry, simulated driver, payment application |
 | Tickets | tickets (`TK-…` public code), hashed credentials, issuance |
 | Validation | online scan, scan list, signed offline snapshots, offline sync and conflict handling |
 | Audit | append-only audit log |
@@ -151,3 +152,8 @@ Requires `OFFLINE_SNAPSHOT_SIGNING_SECRET_KEY` to be set: its public half is pin
 - `php artisan tickabo:make-super-admin {email}` and `php artisan tickabo:make-organizer {name} --user-email=` create the first accounts. They're CLI only and idempotent; see `docs/AUTH_RBAC.md` §7.
 - `PATCH /api/admin/devices/{device}` with `{"public_key": "<base64 32 bytes>", "name": "..."}` sets a device key after registration (Super Admin or `devices.manage`).
 - `GET /api/scanner/assignments` returns the signed-in user's own active assignments. The scanner's Setup tab shows them as an Event › Gate picker, with manual ID entry kept as a fallback.
+
+## Task 8 — payment gateway module, activity history
+
+- Payments go through `PaymentGatewayManager` (OD-026). A gateway is a driver class + a `payments.drivers.<name>` config block + `PAYMENT_DRIVER=<name>`; unknown or mis-declared drivers fail loudly. `simulated` is still the only live driver. Callbacks: `POST /api/payments/{driver}/callback` (the simulated URL is unchanged). `POST /api/orders` now also returns `data.payment.redirect_url` (null for simulated); refund responses include `refund_mode` (`manual_record` for simulated). Guide: `docs/PAYMENT_GATEWAYS.md`.
+- Activity history (OD-027), read-only: `GET /api/organizer/activity`, `GET /api/organizer/events/{event}/activity`, `GET /api/admin/activity` (Super Admin or explicit `admin.activity.view`). Filters: `action` (comma list), `approvals=1`, `resource_type`, `event_id`, `actor_user_id`, `from`, `to`, `result`, `per_page` (≤100). See `docs/AUTH_RBAC.md` "Activity history".

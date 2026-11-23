@@ -11,6 +11,9 @@ class Order extends Model
 {
     use HasUuids;
 
+    /** OD-026: hosted-checkout URL from the payment driver, set at creation only. Never stored. */
+    public ?string $paymentRedirectUrl = null;
+
     public const STATUS_PENDING_PAYMENT = 'pending_payment';
     public const STATUS_PAID = 'paid';
     public const STATUS_PAYMENT_FAILED = 'payment_failed';

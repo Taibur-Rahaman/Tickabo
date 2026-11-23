@@ -8,7 +8,7 @@ use App\Modules\Events\Policies\EventPolicy;
 use App\Modules\Identity\Services\AccessControl;
 use App\Modules\Orders\Models\Order;
 use App\Modules\Orders\Payments\PaymentGateway;
-use App\Modules\Orders\Payments\SimulatedPaymentGateway;
+use App\Modules\Orders\Payments\PaymentGatewayManager;
 use App\Modules\Orders\Policies\OrderPolicy;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Model;
@@ -17,7 +17,6 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
-use InvalidArgumentException;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -27,12 +26,10 @@ class AppServiceProvider extends ServiceProvider
         $this->app->scoped(AccessControl::class);
         $this->app->scoped(AuditLogger::class, fn ($app) => new AuditLogger($app->bound('request') ? $app['request'] : null));
 
-        $this->app->singleton(PaymentGateway::class, function () {
-            return match (config('tickabo.payments.driver')) {
-                'simulated' => new SimulatedPaymentGateway(config('tickabo.payments.simulated.secret')),
-                default => throw new InvalidArgumentException('Unsupported PAYMENT_DRIVER. v1 supports only "simulated".'),
-            };
-        });
+        // OD-026: drivers come from a registry; the active one is chosen by PAYMENT_DRIVER. An unknown or
+        // mis-declared driver throws (UnknownPaymentDriver / InvalidPaymentDriver), never a silent fallback.
+        $this->app->singleton(PaymentGatewayManager::class);
+        $this->app->bind(PaymentGateway::class, fn ($app) => $app->make(PaymentGatewayManager::class)->active());
     }
 
     public function boot(): void

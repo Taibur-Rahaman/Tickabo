@@ -60,8 +60,26 @@ The effective rule is: **staff ∩ device ∩ event ∩ gate**. Any failed condi
 | Override validation | Explicit permission only | Explicit permission only | Not by default | Not by default; approval required | No |
 | View own orders/tickets | Support access audited | Support access audited | No | No | Yes |
 | Approve/revoke devices | Yes | Explicitly granted | Proposed workflow unresolved | No | No |
+| Activity history (audit, read-only) | Yes, platform-wide | `admin.activity.view` only (platform-wide) | Own organizers' resources (`activity.view`, default) | No | No |
 
 This matrix is a baseline; exact permission keys and administrative scopes require approval.
+
+### Activity history (Task 8, OD-027)
+
+Read-only views over `audit_logs`. There is no endpoint that edits, deletes or re-records an audit row, and a successful read writes nothing.
+
+**Organizer** (`activity.view`, an organizer default):
+- `GET /api/organizer/activity` lists rows whose resource belongs to one of the caller's organizers: the organizer itself, its events, and the ticket types, gates, staff assignments, orders, payments, tickets and validation events of those events, its devices, and sync batches from its devices.
+- Visibility is decided at query time from `(resource_type, resource_id)` only. Rows that do not resolve to one of the caller's organizers are hidden: user rows (logins, password changes, role changes), platform devices, rows with no resource id, and rows naming an unknown id. Filters are ANDed with that scope, so `event_id`, `actor_user_id` or `action` pointing at another organizer returns an empty page.
+- `GET /api/organizer/events/{event}/activity` lists rows about one event and the things inside it. Another organizer's event, an unknown id and a non-UUID all return 404 (the cross-organizer attempt is audited as `organizer.access_denied`).
+- Customers, staff and admins without an organizer role get 403 (audited). An organizer-role holder with no organizer in scope gets `200 {"data": [], "meta": …}`.
+- Rows show `actor: {id, name}` (never email), `actor_device_id`, `resource_type`, `resource_id`, the resolved `event_id`/`event_code`, `is_approval`, and metadata (redacted when written, and redacted again on read). IP addresses and correlation ids are not shown.
+
+**Admin**: `GET /api/admin/activity` requires Super Admin or an Admin with the explicit platform-wide grant `admin.activity.view` (in `ADMIN_GRANTABLE`; no other admin grant implies it). It sees every row, including user rows, and adds `organizer_id` per row plus an `organizer_id` filter. A refusal is audited as `admin.activity_list` (denied).
+
+Filters on all three: `action` (comma-separated, up to 20), `approvals=1`, `resource_type`, `event_id`, `actor_user_id`, `from`, `to` (a date-only `to` covers the whole UTC day), `result` (success|denied|failure|info), `per_page` (default 20, max 100), `page`. Newest first.
+
+Approval actions (`approvals=1`, `is_approval: true`): `device.approved`, `device.revoked`, `device.key_updated`, `staff.assigned`, `staff.revoked`, `event.published`, `event.unpublished`, `event.cancelled`, `order.refunded`, `validation.override_admit`. Everything else is general activity. See OD-027.
 
 ## 5. Required authorization tests
 
@@ -74,6 +92,7 @@ This matrix is a baseline; exact permission keys and administrative scopes requi
 - Unauthorized override attempts are denied and logged.
 - Revoked sessions/tokens/devices cannot continue privileged operations.
 - API errors do not leak whether a secret credential exists when that distinction would aid abuse.
+- Organizer A cannot see Organizer B's activity rows through the list, the per-event view (404) or any filter (`ActivityHistoryTest`).
 
 ## 6. Open workflow questions
 

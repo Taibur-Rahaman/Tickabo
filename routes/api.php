@@ -1,5 +1,6 @@
 <?php
 
+use App\Modules\Audit\Http\Controllers\ActivityController;
 use App\Modules\Events\Http\Controllers\EventLifecycleController;
 use App\Modules\Events\Http\Controllers\GateController;
 use App\Modules\Events\Http\Controllers\OrganizerEventController;
@@ -37,7 +38,9 @@ Route::get('events', [PublicEventController::class, 'index'])->middleware('throt
 Route::get('events/{code}', [PublicEventController::class, 'show'])->middleware('throttle:60,1')->name('events.public.show');
 Route::get('events/{code}/ticket-types', [PublicEventController::class, 'ticketTypes'])->middleware('throttle:60,1')->name('events.public.ticket-types');
 // Server-to-server payment provider callback: HMAC signature required, rate limited.
-Route::post('payments/simulated/callback', PaymentCallbackController::class)->middleware('throttle:payment-callback')->name('payments.simulated.callback');
+Route::post('payments/simulated/callback', PaymentCallbackController::class)->defaults('driver', 'simulated')->middleware('throttle:payment-callback')->name('payments.simulated.callback');
+// OD-026: one callback URL per registered driver (e.g. /api/payments/eps/callback), no route edits per gateway.
+Route::post('payments/{driver}/callback', PaymentCallbackController::class)->where('driver', '[a-z][a-z0-9_-]{0,29}')->middleware('throttle:payment-callback')->name('payments.callback');
 
 // ---- Authenticated (Sanctum token + active account, re-checked on every request) ----
 Route::middleware(['auth:sanctum', 'active'])->group(function () {
@@ -59,6 +62,8 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::get('staff-assignments', [StaffAssignmentController::class, 'adminIndex'])->name('admin.staff.index');
         Route::post('staff-assignments/{assignment}/revoke', [StaffAssignmentController::class, 'adminRevoke'])->name('admin.staff.revoke');
         Route::post('validation-events/{validationEvent}/override', [ValidationOpsController::class, 'override'])->name('admin.validation.override');
+        // Task 8 (OD-027): read-only activity history. No update/delete routes exist for audit rows.
+        Route::get('activity', [ActivityController::class, 'admin'])->name('admin.activity.index');
     });
 
     // Customer
@@ -107,6 +112,10 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::post('events/{event}/staff/{assignment}/revoke', [StaffAssignmentController::class, 'revoke'])->name('organizer.staff.revoke');
         Route::get('events/{event}/scans', [ValidationOpsController::class, 'scans'])->name('organizer.scans.index');
         Route::get('events/{event}/validation-stats', [ValidationOpsController::class, 'stats'])->name('organizer.validation-stats');
+
+        // Task 8 (OD-027): read-only activity history of own resources.
+        Route::get('activity', [ActivityController::class, 'organizer'])->name('organizer.activity.index');
+        Route::get('events/{event}/activity', [ActivityController::class, 'event'])->name('organizer.events.activity');
     });
 
     // Scanner (staff ∩ device ∩ event ∩ gate)

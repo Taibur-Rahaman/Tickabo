@@ -16,10 +16,25 @@ return [
     ],
 
     'payments' => [
-        // v1: 'simulated' is the only driver (owner decision #1). A real gateway plugs in behind PaymentGateway.
+        // Which driver NEW payments use (OD-026). v1: 'simulated' only (owner decision A1, no real money).
+        // Unknown names fail loudly; there is no silent fallback. How to add a gateway: docs/PAYMENT_GATEWAYS.md.
         'driver' => env('PAYMENT_DRIVER', 'simulated'),
+
+        // One block per driver. 'class' implements App\Modules\Orders\Payments\PaymentDriver; the whole block is
+        // passed to Class::fromConfig(). Secrets come from .env only.
+        'drivers' => [
+            'simulated' => [
+                'class' => \App\Modules\Orders\Payments\SimulatedPaymentGateway::class,
+                // HMAC secret used to sign simulated provider callbacks. Empty = callbacks rejected.
+                'secret' => env('SIMULATED_PAYMENT_SECRET'),
+            ],
+            // Example for later (do not enable without a real driver class):
+            // 'eps' => ['class' => \App\Modules\Orders\Payments\Drivers\EpsGateway::class,
+            //           'merchant_id' => env('EPS_MERCHANT_ID'), 'secret' => env('EPS_SECRET'), 'base_url' => env('EPS_BASE_URL')],
+        ],
+
+        // DEPRECATED (kept one release, OD-026): old location of the simulated secret. Read only as a fallback.
         'simulated' => [
-            // HMAC secret used to sign simulated provider callbacks. Must be set in .env; empty = callbacks rejected.
             'secret' => env('SIMULATED_PAYMENT_SECRET'),
         ],
     ],
@@ -65,13 +80,15 @@ return [
     */
     'role_permissions' => [
         // Admin permission keys that can be granted explicitly (Task 2):
-        //   admin.users.view, admin.roles.manage, devices.view, devices.register, devices.manage
+        //   admin.users.view, admin.roles.manage, devices.view, devices.register, devices.manage,
+        //   admin.activity.view (Task 8: platform-wide activity history)
         'admin' => [],
         // devices.view / devices.register apply only inside the organizer's own scope (OD-013, PM decision 2026-11-23).
         // devices.manage (approve/revoke) is never an organizer default.
         // orders.view / orders.refund (Task 4) and staff.manage (Task 5) apply only to the organizer's own events.
         // validation.override is never an organizer default: Super Admin or an explicit Admin grant only.
-        'organizer' => ['events.view', 'events.create', 'events.update', 'ticket_types.manage', 'devices.view', 'devices.register', 'orders.view', 'orders.refund', 'staff.manage'],
+        // activity.view (Task 8, OD-027): read-only history of the organizer's own resources.
+        'organizer' => ['events.view', 'events.create', 'events.update', 'ticket_types.manage', 'devices.view', 'devices.register', 'orders.view', 'orders.refund', 'staff.manage', 'activity.view'],
         'staff' => ['tickets.validate'],
         'customer' => ['orders.create', 'orders.view_own'],
     ],
