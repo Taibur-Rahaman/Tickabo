@@ -37,7 +37,13 @@ final class OrderController
             return response()->json(['message' => $e->getMessage(), 'ticket_type_id' => $e->ticketTypeId], 409);
         }
 
-        return response()->json(['data' => $this->present($order->fresh())], 201);
+        $data = $this->present($order->fresh());
+        if ($data['payment']) {
+            // OD-026: redirect gateways (EPS, SSLCommerz, ...) send the browser here. Null for simulated.
+            $data['payment']['redirect_url'] = $order->paymentRedirectUrl;
+        }
+
+        return response()->json(['data' => $data], 201);
     }
 
     public function index(Request $request): JsonResponse

@@ -10,7 +10,8 @@ use App\Modules\Inventory\Services\InventoryService;
 use App\Modules\Orders\Models\Order;
 use App\Modules\Orders\Models\OrderItem;
 use App\Modules\Orders\Models\Payment;
-use App\Modules\Orders\Payments\PaymentGateway;
+use App\Modules\Orders\Payments\PaymentDriver;
+use App\Modules\Orders\Payments\PaymentGatewayManager;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -18,7 +19,7 @@ final class OrderService
 {
     public function __construct(
         private readonly InventoryService $inventory,
-        private readonly PaymentGateway $gateway,
+        private readonly PaymentGatewayManager $gateways,
         private readonly AuditLogger $audit,
     ) {}
 
@@ -30,6 +31,9 @@ final class OrderService
      */
     public function create(User $customer, array $lines): Order
     {
+        // Resolved per order (not per service instance), so a PAYMENT_DRIVER change applies to the next order
+        // and a misconfigured driver fails here, loudly, before anything is reserved or written.
+        $gateway = $this->gateways->active();
         $types = TicketType::query()->whereIn('id', array_keys($lines))->get()->keyBy('id');
         if ($types->count() !== count($lines)) {
             throw ValidationException::withMessages(['items' => 'Unknown ticket type.']);
@@ -55,7 +59,7 @@ final class OrderService
             $total += $t->price_minor * $qty; // integer arithmetic only
         }
 
-        $order = DB::transaction(function () use ($customer, $event, $lines, $types, $total, $currency) {
+        $order = DB::transaction(function () use ($customer, $event, $lines, $types, $total, $currency, $gateway) {
             $order = Order::create([
                 'user_id' => $customer->id,
                 'event_id' => $event->id,
@@ -77,10 +81,19 @@ final class OrderService
                 ]);
             }
 
-            $init = $this->gateway->initiate($order);
+            $init = $gateway->initiate($order);
+            $provider = $gateway->name();
+            if ($provider === '' || $init->providerPaymentRef === '') {
+                throw new \LogicException('Payment driver returned an empty provider name or payment reference.');
+            }
+            if ($gateway instanceof PaymentDriver && $gateway->flow() === PaymentDriver::FLOW_REDIRECT && ! $init->redirectUrl) {
+                throw new \LogicException("Redirect payment driver '{$provider}' returned no redirect URL.");
+            }
+            // Transient (not stored): where to send the browser for redirect gateways. Null for simulated.
+            $order->paymentRedirectUrl = $init->redirectUrl;
             Payment::create([
                 'order_id' => $order->id,
-                'provider' => $this->gateway->name(),
+                'provider' => $provider,
                 'provider_payment_ref' => $init->providerPaymentRef,
                 'amount_minor' => $total,
                 'currency' => $currency,

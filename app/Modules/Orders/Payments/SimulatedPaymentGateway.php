@@ -13,16 +13,42 @@ use Illuminate\Support\Str;
  *
  * A "simulated provider" sends callbacks via: php artisan tickabo:simulate-payment OR-XXXXXXXXXX success
  */
-final class SimulatedPaymentGateway implements PaymentGateway
+final class SimulatedPaymentGateway implements PaymentDriver
 {
     public const SIGNATURE_HEADER = 'X-Simulated-Signature';
     private const MAX_SKEW_SECONDS = 600;
 
     public function __construct(private readonly ?string $secret) {}
 
+    /**
+     * Secret: payments.drivers.simulated.secret (SIMULATED_PAYMENT_SECRET). Falls back for one release to the
+     * deprecated payments.simulated.secret key, so an older config/tickabo.php or a cached config keeps working.
+     */
+    public static function fromConfig(array $config): static
+    {
+        return new static($config['secret'] ?? config('tickabo.payments.simulated.secret'));
+    }
+
     public function name(): string
     {
         return 'simulated';
+    }
+
+    /** v1 (A7): no money moves, so there is nothing to refund at a provider. Refunds are manual records. */
+    public function supportsRefunds(): bool
+    {
+        return false;
+    }
+
+    /** Callbacks are HMAC-authenticated with a server-held secret and amount/currency are re-checked server-side. */
+    public function supportsServerVerification(): bool
+    {
+        return true;
+    }
+
+    public function flow(): string
+    {
+        return self::FLOW_SIMULATED;
     }
 
     public function initiate(Order $order): PaymentInitiation

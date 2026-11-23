@@ -31,7 +31,7 @@ final class AuditLogger
             'result' => $result,
             'correlation_id' => $this->correlationId(),
             'ip_address' => $this->request?->ip(),
-            'metadata' => $this->redact($metadata) ?: null,
+            'metadata' => self::redact($metadata) ?: null,
         ]);
     }
 
@@ -50,7 +50,8 @@ final class AuditLogger
         return $id;
     }
 
-    private function redact(array $data): array
+    /** Also applied again on read by the activity history (defence in depth for rows written before a rule change). */
+    public static function redact(array $data): array
     {
         foreach ($data as $key => $value) {
             foreach (self::REDACT as $needle) {
@@ -60,7 +61,7 @@ final class AuditLogger
                 }
             }
             if (is_array($value)) {
-                $data[$key] = $this->redact($value);
+                $data[$key] = self::redact($value);
             }
         }
 

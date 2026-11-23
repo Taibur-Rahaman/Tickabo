@@ -24,6 +24,7 @@ class RouteProtectionTest extends TestCase
         'events.public.index',           // Task 3: published upcoming events only, read-only
         'events.public.ticket-types',    // Task 3: active types of published events, available count only
         'payments.simulated.callback',   // HMAC-signed, rate limited
+        'payments.callback',             // OD-026: per-driver callback; driver must verify signature + confirm server-side
     ];
 
     public function test_every_api_route_requires_authentication_unless_explicitly_public(): void

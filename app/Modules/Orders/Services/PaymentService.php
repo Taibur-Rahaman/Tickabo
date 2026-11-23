@@ -7,6 +7,9 @@ use App\Modules\Inventory\Exceptions\InsufficientInventory;
 use App\Modules\Inventory\Services\InventoryService;
 use App\Modules\Orders\Models\Order;
 use App\Modules\Orders\Models\Payment;
+use App\Modules\Orders\Payments\InvalidPaymentDriver;
+use App\Modules\Orders\Payments\PaymentGatewayManager;
+use App\Modules\Orders\Payments\UnknownPaymentDriver;
 use App\Modules\Orders\Payments\VerifiedPaymentEvent;
 use App\Modules\Tickets\Services\TicketIssuer;
 use Illuminate\Support\Facades\DB;
@@ -24,11 +27,27 @@ final class PaymentService
         private readonly InventoryService $inventory,
         private readonly TicketIssuer $issuer,
         private readonly AuditLogger $audit,
+        private readonly PaymentGatewayManager $gateways,
     ) {}
 
     /** @return string outcome: paid | failed | duplicate | ignored | review */
     public function apply(VerifiedPaymentEvent $e): string
     {
+        // OD-026: only a registered driver that confirms payments server-side may move an order to paid.
+        try {
+            $driver = $this->gateways->driver($e->provider);
+        } catch (UnknownPaymentDriver|InvalidPaymentDriver $ex) {
+            $driver = null;
+        }
+        if (! $driver || ! $driver->supportsServerVerification()) {
+            $this->audit->record('payment.callback_unverifiable', 'denied', null, 'payment', null, [
+                'provider' => substr($e->provider, 0, 30), 'provider_event_id' => $e->providerEventId,
+                'reason' => $driver ? 'driver_cannot_verify_server_side' : 'driver_not_registered',
+            ]);
+
+            return 'ignored';
+        }
+
         return DB::transaction(function () use ($e) {
             $payment = Payment::query()
                 ->where('provider', $e->provider)
