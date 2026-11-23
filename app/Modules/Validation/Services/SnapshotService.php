@@ -95,6 +95,19 @@ final class SnapshotService
             && $issued->lte(now()->addMinutes(5)); // a snapshot cannot be issued in the future
     }
 
+    /**
+     * Task 6: the PUBLIC verification key (base64), pinned into the scanner page so the PWA does not have to
+     * trust the key that arrives alongside a snapshot. Null when the signing key is not configured.
+     */
+    public function publicKey(): ?string
+    {
+        $key = base64_decode((string) config('tickabo.offline.snapshot_signing_secret_key'), true);
+
+        return $key !== false && strlen($key) === SODIUM_CRYPTO_SIGN_SECRETKEYBYTES
+            ? base64_encode(sodium_crypto_sign_publickey_from_secretkey($key))
+            : null;
+    }
+
     private function secretKey(): string
     {
         $key = base64_decode((string) config('tickabo.offline.snapshot_signing_secret_key'), true);

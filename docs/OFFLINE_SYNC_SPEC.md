@@ -68,3 +68,40 @@ Track pending queue count, oldest unsynced event age, last successful sync, reje
 - All conflict evidence is retained.
 - Server acknowledgement is required before queued events are considered fully synchronized.
 - User interface clearly shows offline status and pending sync count.
+## 10. Implemented wire contract (Tasks 1 and 6)
+
+This section is normative for any scanner client. `tests/Feature/Scanner/PwaWireContractTest.php` builds every value below the way the PWA does and must keep passing. Reference client: `public/scanner-assets/core.js`.
+
+**Device identity.** The device generates an Ed25519 keypair locally (WebCrypto, private key non-extractable, stored in IndexedDB). The raw 32-byte public key, standard base64, is given to an admin, who registers the device (`POST /api/admin/devices`, `public_key`). The private key never leaves the device. Every scanner request carries `X-Device-Id` and `X-Device-Token`, plus the staff bearer token.
+
+**Snapshot** (`GET /api/scanner/snapshot?event_id=&gate_id=`) returns `{payload, signature, public_key, expires_at}`.
+- `payload` is base64 of the exact signed bytes: JSON `{v:1, snapshot_id, device_id, event_id, gate_ids[], issued_to, issued_at, expires_at, tickets:[{h, code, type, used}]}`. `h` is SHA-256 (lowercase hex) of the QR credential. No names, emails or phones.
+- `signature` is the Ed25519 detached signature over the payload bytes, base64.
+- The client verifies `signature` against the server key PINNED in the scanner page (`<meta name="tickabo-snapshot-key">`), not just the `public_key` in the response, and requires the two to be equal.
+- Before use, it checks `device_id`, `event_id`, that `gate_id` is in `gate_ids`, `expires_at - issued_at <= 24h`, and that now is inside the window. Any failure means no offline scanning (online only). A browser without WebCrypto Ed25519 never scans offline.
+
+**Offline decision.** `h = sha256_hex(raw QR string)`. Not in the snapshot gives `invalid`. In it and `used`, or already used locally, gives `already_used`. Otherwise `accepted`, and the client marks `h` used locally before showing the verdict. Every scan, including invalid ones, is queued.
+
+**Event signature.** Ed25519 over the canonical string. It has exactly these 10 fields joined by `\n` (LF), with no trailing newline:
+
+```
+client_event_id
+device_id
+snapshot_id
+event_id
+gate_id
+staff_user_id
+credential_hash
+local_result
+device_sequence
+device_occurred_at
+```
+
+- `device_sequence` is a decimal integer, strictly increasing per device and never reused. The reference client uses `max(previous + 1, Date.now())`, so a wiped device still never repeats a number.
+- `device_occurred_at` is sent exactly as signed. The reference client uses `toISOString()`, e.g. `2026-11-23T05:00:00.123Z`.
+- `signature` is standard base64 of the 64-byte signature.
+
+**Sync** (`POST /api/scanner/sync`) body: `{client_batch_id, snapshot:{payload, signature}, events:[{client_event_id, event_id, gate_id, staff_user_id, credential_hash, local_result, device_sequence, device_occurred_at, signature}]}`. At most 500 events per batch, all signed against the same snapshot.
+- A client assigns `client_batch_id` and each `client_event_id` once and reuses them on every retry. The server deduplicates on them and answers `duplicate`.
+- Per-event `outcome` is one of `accepted`, `recorded`, `duplicate`, `conflict`, `rejected` (with `reason`) or `quarantined`. The client must show `conflict`, `rejected` and `quarantined` until a person acknowledges them.
+- A batch `status` of `quarantined` means the device is revoked, and the client stops scanning. Online endpoints answer `403 {device_status:"revoked"}` for the same case.

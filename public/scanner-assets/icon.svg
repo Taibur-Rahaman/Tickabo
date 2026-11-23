@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Tickabo Gate Scanner">
+  <title>Tickabo Gate Scanner</title>
+  <!-- Same mark as the Task 6 PNG icons (dark tile, green frame, QR squares, green check),
+       redrawn as SVG so it can travel through the text-only snapshot push. -->
+  <rect x="21" y="21" width="470" height="470" rx="75" fill="#0b0f14" stroke="#16a34a" stroke-width="21"/>
+  <rect x="96" y="96" width="117" height="117" rx="16" fill="#f5f7fa"/>
+  <rect x="299" y="96" width="117" height="117" rx="16" fill="#f5f7fa"/>
+  <rect x="96" y="299" width="117" height="117" rx="16" fill="#f5f7fa"/>
+  <path d="M310 372 L350 412 L420 322" fill="none" stroke="#16a34a" stroke-width="26" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

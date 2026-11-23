@@ -131,3 +131,17 @@ Admin: `GET /api/admin/staff-assignments` (`?event=`, `?user=`, `?status=`) and 
 Gate staff: `GET /api/scanner/tickets/{code}?event_id=&gate_id=` (device headers required) is a read-only lookup. It never consumes a ticket, creates no validation event, never returns the QR, and is audited.
 
 New migration: `validation_events.override_of` (nullable, unique, self-referencing).
+
+## Task 6 — PWA gate scanner
+
+Open `APP_URL/scanner` on the gate phone (HTTPS required for camera, service worker and WebCrypto) and install it from the browser menu or the Setup tab. Vanilla JS, no build step: assets live in `public/scanner-assets/` (see its README).
+
+Setup on the phone:
+1. Staff signs in.
+2. The device shows its public key. An admin registers the device with that key and gives the device ID and token, which are entered once.
+3. Enter the event ID and gate ID of the staff assignment. Organizers can share `APP_URL/scanner?event=<id>&gate=<id>` to prefill them.
+4. Download the snapshot.
+
+From then on the phone scans online when it can and falls back to the verified offline snapshot when it can't, queueing signed events that sync automatically.
+
+Requires `OFFLINE_SNAPSHOT_SIGNING_SECRET_KEY` to be set: its public half is pinned into the page. Offline scanning needs a browser with WebCrypto Ed25519 (current Chrome/Android, Safari 17+, Firefox 129+). Elsewhere the scanner works online only. Wire contract: `docs/OFFLINE_SYNC_SPEC.md` section 10.
