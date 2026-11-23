@@ -1,0 +1,113 @@
+<?php
+
+namespace App\Modules\Orders\Services;
+
+use App\Modules\Audit\Services\AuditLogger;
+use App\Modules\Inventory\Exceptions\InsufficientInventory;
+use App\Modules\Inventory\Services\InventoryService;
+use App\Modules\Orders\Models\Order;
+use App\Modules\Orders\Models\Payment;
+use App\Modules\Orders\Payments\VerifiedPaymentEvent;
+use App\Modules\Tickets\Services\TicketIssuer;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Applies VERIFIED payment events. This is the only path that marks an order paid and the only
+ * caller of TicketIssuer. It accepts a VerifiedPaymentEvent, which only a PaymentGateway can
+ * produce after authenticating the callback — a browser redirect cannot reach this code.
+ *
+ * Idempotent: duplicate or replayed callbacks are recognised under a row lock and change nothing.
+ */
+final class PaymentService
+{
+    public function __construct(
+        private readonly InventoryService $inventory,
+        private readonly TicketIssuer $issuer,
+        private readonly AuditLogger $audit,
+    ) {}
+
+    /** @return string outcome: paid | failed | duplicate | ignored | review */
+    public function apply(VerifiedPaymentEvent $e): string
+    {
+        return DB::transaction(function () use ($e) {
+            $payment = Payment::query()
+                ->where('provider', $e->provider)
+                ->where('provider_payment_ref', $e->providerPaymentRef)
+                ->lockForUpdate()
+                ->first();
+
+            if (! $payment) {
+                $this->audit->record('payment.callback_unknown_ref', 'failure', null, 'payment', null, ['provider' => $e->provider, 'provider_event_id' => $e->providerEventId]);
+
+                return 'ignored';
+            }
+
+            if ($payment->status === Payment::STATUS_SUCCEEDED) {
+                $this->audit->record('payment.callback_duplicate', 'info', null, 'payment', $payment->id, ['provider_event_id' => $e->providerEventId]);
+
+                return 'duplicate';
+            }
+            if ($payment->status === Payment::STATUS_FAILED) {
+                $this->audit->record('payment.callback_after_terminal', 'info', null, 'payment', $payment->id, ['provider_event_id' => $e->providerEventId, 'status' => $e->status]);
+
+                return 'ignored';
+            }
+
+            $order = Order::query()->lockForUpdate()->findOrFail($payment->order_id);
+
+            // Never trust the amount in the callback over our own record.
+            if ($e->amountMinor !== $payment->amount_minor || $e->currency !== $payment->currency) {
+                $order->forceFill(['status' => Order::STATUS_PAYMENT_REVIEW])->save();
+                $this->audit->record('payment.amount_mismatch', 'failure', null, 'payment', $payment->id, [
+                    'expected_minor' => $payment->amount_minor, 'received_minor' => $e->amountMinor, 'provider_event_id' => $e->providerEventId,
+                ]);
+
+                return 'review';
+            }
+
+            if ($e->status === VerifiedPaymentEvent::FAILED) {
+                $payment->forceFill(['status' => Payment::STATUS_FAILED, 'verified_at' => now(), 'last_provider_event_id' => $e->providerEventId])->save();
+                if ($order->status === Order::STATUS_PENDING_PAYMENT) {
+                    $this->inventory->release($order->id);
+                    $order->forceFill(['status' => Order::STATUS_PAYMENT_FAILED])->save();
+                }
+                $this->audit->record('payment.failed', 'success', null, 'payment', $payment->id, ['order_id' => $order->id]);
+
+                return 'failed';
+            }
+
+            // Verified success.
+            $payment->forceFill(['status' => Payment::STATUS_SUCCEEDED, 'verified_at' => now(), 'last_provider_event_id' => $e->providerEventId])->save();
+            $this->audit->record('payment.succeeded', 'success', null, 'payment', $payment->id, ['order_id' => $order->id, 'amount_minor' => $payment->amount_minor]);
+
+            if (! in_array($order->status, [Order::STATUS_PENDING_PAYMENT, Order::STATUS_EXPIRED], true)) {
+                $this->audit->record('order.unexpected_state_on_payment', 'failure', null, 'order', $order->id, ['status' => $order->status]);
+
+                return 'review';
+            }
+
+            try {
+                $issued = DB::transaction(function () use ($order) { // savepoint
+                    $this->inventory->commit($order->id);
+
+                    return $this->issuer->issueForOrder($order);
+                });
+            } catch (InsufficientInventory) {
+                // Paid after the hold expired and stock is gone: money taken, no ticket. Needs staff action (refund policy OD-018).
+                $order->forceFill(['status' => Order::STATUS_PAYMENT_REVIEW])->save();
+                $this->audit->record('order.paid_but_sold_out', 'failure', null, 'order', $order->id);
+
+                return 'review';
+            }
+
+            $order->forceFill(['status' => Order::STATUS_PAID, 'paid_at' => now()])->save();
+            $this->audit->record('tickets.issued', 'success', null, 'order', $order->id, [
+                'ticket_ids' => array_map(fn ($i) => $i['ticket']->id, $issued),
+            ]);
+            // Raw credentials in $issued are intentionally dropped here; delivery (account page / email link)
+            // is a later task and will obtain a credential through CredentialService.
+
+            return 'paid';
+        });
+    }
+}

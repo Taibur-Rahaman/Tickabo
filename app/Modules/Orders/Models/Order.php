@@ -1,0 +1,46 @@
+<?php
+
+namespace App\Modules\Orders\Models;
+
+use App\Support\PublicCode;
+use Illuminate\Database\Eloquent\Concerns\HasUuids;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+
+class Order extends Model
+{
+    use HasUuids;
+
+    public const STATUS_PENDING_PAYMENT = 'pending_payment';
+    public const STATUS_PAID = 'paid';
+    public const STATUS_PAYMENT_FAILED = 'payment_failed';
+    public const STATUS_EXPIRED = 'expired';
+    public const STATUS_PAYMENT_REVIEW = 'payment_review';
+    // Task 4. orders.status is a plain string(20) column, so no migration is needed.
+    public const STATUS_CANCELLED = 'cancelled'; // customer cancelled while pending_payment
+    public const STATUS_REFUNDED = 'refunded';   // organizer/admin refund (A7)
+
+    protected $fillable = ['user_id', 'event_id', 'status', 'currency', 'total_minor'];
+
+    protected function casts(): array
+    {
+        return ['total_minor' => 'integer', 'paid_at' => 'datetime'];
+    }
+
+    protected static function booted(): void
+    {
+        static::creating(function (Order $o) {
+            $o->public_code = PublicCode::unique('OR', 10, fn ($c) => static::query()->where('public_code', $c)->exists());
+        });
+    }
+
+    public function items(): HasMany
+    {
+        return $this->hasMany(OrderItem::class);
+    }
+
+    public function payments(): HasMany
+    {
+        return $this->hasMany(Payment::class);
+    }
+}

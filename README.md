@@ -1,6 +1,6 @@
 # Tickabo
 
-Bangladesh-focused event ticketing platform. This repository is currently in the **documentation-first planning phase**. Production application code must not be started until the core specifications and blocking decisions are reviewed and approved.
+Bangladesh-focused event ticketing platform. Implementation has started with **Task 1 (foundation)** after the project owner approved the v1 decisions recorded in [OPEN_DECISIONS.md](docs/OPEN_DECISIONS.md) (2026-11-23). Later tasks still follow the documentation-first rules below.
 
 ## Documentation
 
@@ -27,6 +27,121 @@ Bangladesh-focused event ticketing platform. This repository is currently in the
 - QR credentials must be opaque and contain no personal information. Public ticket IDs are identifiers, not secrets.
 - Conflicting offline validation events must both be retained and audited; do not use last-write-wins or silently delete an event.
 - Payment gateway selection remains open; use an adapter boundary until the provider is chosen.
-- No production code until core specifications and blocking decisions are approved.
+- Implementation proceeds one approved task at a time (Task 1 done: see below).
 
 The product/domain name and future domain are not deployment approvals. All URLs must be configuration-driven, never hard-coded throughout the application.
+
+## Task 1 — what is built
+
+Laravel 13 (PHP ^8.3; select PHP 8.4 or 8.5 in Hostinger hPanel) modular monolith, API only. No Redis, no queue worker, no separate services.
+
+Modules live in `app/Modules/`:
+
+| Module | Owns |
+|---|---|
+| Identity | users, roles, scoped role assignments, organizers, devices, login, active-account and device middleware |
+| Events | events (`EV-XXXXXX` public code + internal UUID), gates, staff assignments, organizer-scoped policy |
+| Inventory | ticket types, reservations, the only code that moves reserved/sold counters |
+| Orders | orders, items, payments, `PaymentGateway` adapter, simulated gateway, payment application |
+| Tickets | tickets (`TK-…` public code), hashed credentials, issuance |
+| Validation | online scan, scan list, signed offline snapshots, offline sync and conflict handling |
+| Audit | append-only audit log |
+
+Invariants and where they are enforced:
+
+| Rule | Database | Code |
+|---|---|---|
+| reserved + sold <= total | `CHECK chk_ticket_types_inventory` (SQLite: trigger) | row lock + conditional UPDATE in `InventoryService` |
+| money is integer paisa | `BIGINT UNSIGNED` columns, `CHECK price_minor > 0`, `CHECK line_total = unit * qty` | validation rejects non-integers |
+| one entry per ticket | unique `validation_events.authoritative_ticket_id` | compare-and-set on `tickets.status` in `TicketConsumption` |
+| sync idempotent | unique `validation_events.client_event_id`, unique `(device_id, device_sequence)`, unique `(device_id, client_batch_id)` | duplicate returns stored outcome |
+| tickets issued once, only after verified payment | unique `(order_item_id, sequence)` | `PaymentService` is the only caller of `TicketIssuer`, and only accepts a gateway-verified event |
+| credential is opaque, hash-only | unique `ticket_credentials.credential_hash`, one active credential per ticket | 256-bit CSPRNG value, SHA-256 stored, never logged |
+
+### Run it
+
+```bash
+composer install
+cp .env.example .env
+php artisan key:generate
+# set DB_*, APP_URL, and:
+#   SIMULATED_PAYMENT_SECRET=$(openssl rand -hex 32)
+php artisan tickabo:snapshot-key        # paste the secret into OFFLINE_SNAPSHOT_SIGNING_SECRET_KEY
+php artisan migrate
+```
+
+Cron on Hostinger (every minute): `php /path/to/artisan schedule:run` (expires unpaid reservations).
+
+Simulated payment for an order: `php artisan tickabo:simulate-payment OR-XXXXXXXXXX success`
+
+### Tests
+
+```bash
+php artisan test                         # SQLite in memory; the 2 multi-process race tests are skipped
+DB_CONNECTION=mariadb DB_HOST=127.0.0.1 DB_DATABASE=tickabo_test DB_USERNAME=... DB_PASSWORD=... php artisan test
+```
+
+The race tests start 20 (inventory) and 8 (scan) separate PHP processes against MySQL/MariaDB at the same instant.
+
+### Offline conflict rule as implemented (needs owner confirmation, OD-007)
+
+Every offline event is stored. An offline event can consume a ticket only if its Ed25519 device signature verifies, the server-signed snapshot verifies and belongs to that device/event/gate, the scan time falls inside the snapshot's window (24h max), and the staff ∩ device ∩ event ∩ gate assignment exists. If the ticket is already consumed, the event is kept as `already_used` / `conflict` / `needs_review` and audited. The first consumption recorded centrally stays authoritative; a device clock that claims an earlier time is stored as evidence (`device_claims_earlier`) but does not flip the winner on its own. In both cases the person already entered, so this only decides which record is labelled authoritative.
+
+## Task 2 — auth and RBAC endpoints
+
+Public (rate limited): `POST /api/auth/register` (always creates a Customer), `POST /api/auth/password/forgot`, `POST /api/auth/password/reset`.
+Authenticated: `GET /api/auth/me`, `POST /api/auth/password/change`, `POST /api/auth/logout/all`.
+Admin (Super Admin, or Admin with an explicit grant; Organizers may register devices for their own organizer only): `GET /api/admin/users`, `POST /api/admin/users/{user}/roles`, `GET|POST /api/admin/devices`, `POST /api/admin/devices/{device}/approve`, `POST /api/admin/devices/{device}/revoke`.
+
+Grantable Admin permissions: `admin.users.view`, `admin.roles.manage`, `devices.view`, `devices.register`, `devices.manage`, plus the event permissions. A Super Admin grants them via `POST /api/admin/users/{user}/roles` with `{"action":"assign","role":"admin","permissions":[...]}`.
+
+Password reset email is not sent yet. Tokens are created (hashed, 60-minute, single-use), and in `local`/`testing` the reset link is written to `storage/logs`. Real mail delivery is a later task. Set `PASSWORD_RESET_URL` to the front-end page that will accept `?token=&email=`; it defaults to `APP_URL/reset-password`.
+
+## Task 3 — events, ticket types, gates, inventory
+
+Public (rate limited): `GET /api/events` (published, not yet started, soonest first; `?q=`, `?from=`, `?to=`, `?per_page=`), `GET /api/events/{code}/ticket-types` (active types of published events, available count only).
+
+Organizer (own organizer only; another organizer's event answers 403 and is audited):
+`PATCH /api/organizer/events/{event}`, `POST .../publish`, `POST .../unpublish`, `POST .../cancel`,
+`GET .../ticket-types`, `PATCH .../ticket-types/{ticketType}`, `POST .../ticket-types/{ticketType}/deactivate`,
+`GET .../inventory`, `GET|POST .../gates`, `PATCH .../gates/{gate}`, `POST .../gates/{gate}/deactivate`, `DELETE .../gates/{gate}` (unused gates only).
+
+Times sent with an offset (e.g. `2027-01-10T19:00:00+06:00`) are stored in UTC and returned with `Z`. The event `timezone` is display-only (OD-023 open). Date-only `from`/`to` filters are whole UTC days.
+
+## Task 4 — customer tickets, order cancel, refunds
+
+Set `TICKET_QR_SECRET` (e.g. `openssl rand -hex 32`) in every environment before the first ticket is issued. QR credentials are `base64url(HMAC-SHA256(secret, ticket_id:version)[0..32])`; only their SHA-256 is stored. Changing the secret makes every outstanding QR unshowable, so set it once.
+
+Customer (own data only; another customer's ticket or order answers 404):
+`GET /api/tickets` (`?event=EV-…`, `?status=`), `GET /api/tickets/{code}` (includes `qr.value`, the string to encode in the QR image, only while the ticket is unused), `POST /api/tickets/{code}/rotate` (rate limited), `POST /api/orders/{code}/cancel` (pending_payment only).
+
+Organizer (own events; 403 + audit otherwise): `GET /api/organizer/orders` (`?event=`, `?status=`), `GET /api/organizer/events/{event}/tickets`, `POST /api/organizer/events/{event}/orders/{order}/refund` (`reason` required).
+Admin (Super Admin or platform-wide `orders.refund` grant): `POST /api/admin/orders/{order}/refund`.
+
+Refunds are simulated (no money moves in v1). A refunded ticket's QR is revoked, so it fails validation and cannot be rotated. Units of tickets that were never used are released back to sale; a ticket already used at the gate is refunded but its place stays counted.
+
+## Task 5 — validation operations
+
+Organizer (own events; 403 + audit otherwise):
+`GET|POST /api/organizer/events/{event}/staff`, `POST .../staff/{assignment}/revoke` (`reason` required),
+`GET .../scans` (`?result=`, `?gate=`, newest first), `GET .../validation-stats`.
+
+Admin: `GET /api/admin/staff-assignments` (`?event=`, `?user=`, `?status=`) and `POST /api/admin/staff-assignments/{assignment}/revoke` (Super Admin or platform-wide `staff.manage`); `POST /api/admin/validation-events/{validationEvent}/override` with `{"decision":"admit","reason":"..."}` (Super Admin or explicit `validation.override` grant).
+
+Gate staff: `GET /api/scanner/tickets/{code}?event_id=&gate_id=` (device headers required) is a read-only lookup. It never consumes a ticket, creates no validation event, never returns the QR, and is audited.
+
+New migration: `validation_events.override_of` (nullable, unique, self-referencing).
+
+## Task 6 — PWA gate scanner
+
+Open `APP_URL/scanner` on the gate phone (HTTPS required for camera, service worker and WebCrypto) and install it from the browser menu or the Setup tab. Vanilla JS, no build step: assets live in `public/scanner-assets/` (see its README).
+
+Setup on the phone:
+1. Staff signs in.
+2. The device shows its public key. An admin registers the device with that key and gives the device ID and token, which are entered once.
+3. Enter the event ID and gate ID of the staff assignment. Organizers can share `APP_URL/scanner?event=<id>&gate=<id>` to prefill them.
+4. Download the snapshot.
+
+From then on the phone scans online when it can and falls back to the verified offline snapshot when it can't, queueing signed events that sync automatically.
+
+Requires `OFFLINE_SNAPSHOT_SIGNING_SECRET_KEY` to be set: its public half is pinned into the page. Offline scanning needs a browser with WebCrypto Ed25519 (current Chrome/Android, Safari 17+, Firefox 129+). Elsewhere the scanner works online only. Wire contract: `docs/OFFLINE_SYNC_SPEC.md` section 10.

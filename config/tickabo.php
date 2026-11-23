@@ -1,0 +1,78 @@
+<?php
+
+/*
+| Tickabo domain configuration. Every value that differs per environment comes from .env.
+| No domains, URLs or secrets are hard-coded here or anywhere else in the application.
+*/
+
+return [
+
+    'currency' => 'BDT',
+
+    'orders' => [
+        // How long reserved inventory is held while the customer pays.
+        'reservation_ttl_minutes' => (int) env('TICKABO_RESERVATION_TTL_MINUTES', 15),
+        'max_items_per_order' => (int) env('TICKABO_MAX_ITEMS_PER_ORDER', 10),
+    ],
+
+    'payments' => [
+        // v1: 'simulated' is the only driver (owner decision #1). A real gateway plugs in behind PaymentGateway.
+        'driver' => env('PAYMENT_DRIVER', 'simulated'),
+        'simulated' => [
+            // HMAC secret used to sign simulated provider callbacks. Must be set in .env; empty = callbacks rejected.
+            'secret' => env('SIMULATED_PAYMENT_SECRET'),
+        ],
+    ],
+
+    'offline' => [
+        // Owner decision #4: snapshots are valid for at most 24 hours. Values above 24 are clamped.
+        'snapshot_ttl_hours' => min(24, max(1, (int) env('OFFLINE_SNAPSHOT_TTL_HOURS', 24))),
+        // Ed25519 keypair (base64) used to sign offline snapshots. Generate with: php artisan tickabo:snapshot-key
+        'snapshot_signing_secret_key' => env('OFFLINE_SNAPSHOT_SIGNING_SECRET_KEY'),
+        'max_events_per_batch' => (int) env('OFFLINE_MAX_EVENTS_PER_BATCH', 500),
+    ],
+
+    'tickets' => [
+        // HMAC key for QR credentials (OD-014/A6). Generate per environment: `openssl rand -hex 32`. Never commit a real value.
+        'qr_secret' => env('TICKET_QR_SECRET'),
+    ],
+
+    'auth' => [
+        // Front-end page that will accept ?token=&email= (built later). Defaults to APP_URL + /reset-password.
+        'password_reset_url' => env('PASSWORD_RESET_URL'),
+    ],
+
+    'scanner' => [
+        'recent_scans_page_size' => (int) env('SCANNER_RECENT_SCANS_PAGE_SIZE', 50),
+    ],
+
+    'rate_limits' => [
+        'login_per_minute' => (int) env('RATE_LIMIT_LOGIN_PER_MINUTE', 5),
+        'scan_per_minute' => (int) env('RATE_LIMIT_SCAN_PER_MINUTE', 120),
+        'sync_per_minute' => (int) env('RATE_LIMIT_SYNC_PER_MINUTE', 30),
+        'payment_callback_per_minute' => (int) env('RATE_LIMIT_PAYMENT_CALLBACK_PER_MINUTE', 60),
+        'orders_per_minute' => (int) env('RATE_LIMIT_ORDERS_PER_MINUTE', 10),
+        'register_per_minute' => (int) env('RATE_LIMIT_REGISTER_PER_MINUTE', 5),
+        'password_reset_per_minute' => (int) env('RATE_LIMIT_PASSWORD_RESET_PER_MINUTE', 3),
+        'password_change_per_minute' => (int) env('RATE_LIMIT_PASSWORD_CHANGE_PER_MINUTE', 5),
+        'admin_per_minute' => (int) env('RATE_LIMIT_ADMIN_PER_MINUTE', 60),
+        'ticket_rotate_per_minute' => (int) env('RATE_LIMIT_TICKET_ROTATE_PER_MINUTE', 5),
+    ],
+
+    /*
+    | Default permissions per role. Admin intentionally has NONE by default: an Admin only gets the
+    | permissions explicitly listed on their role assignment. Super Admin is handled in AccessControl.
+    */
+    'role_permissions' => [
+        // Admin permission keys that can be granted explicitly (Task 2):
+        //   admin.users.view, admin.roles.manage, devices.view, devices.register, devices.manage
+        'admin' => [],
+        // devices.view / devices.register apply only inside the organizer's own scope (OD-013, PM decision 2026-11-23).
+        // devices.manage (approve/revoke) is never an organizer default.
+        // orders.view / orders.refund (Task 4) and staff.manage (Task 5) apply only to the organizer's own events.
+        // validation.override is never an organizer default: Super Admin or an explicit Admin grant only.
+        'organizer' => ['events.view', 'events.create', 'events.update', 'ticket_types.manage', 'devices.view', 'devices.register', 'orders.view', 'orders.refund', 'staff.manage'],
+        'staff' => ['tickets.validate'],
+        'customer' => ['orders.create', 'orders.view_own'],
+    ],
+];

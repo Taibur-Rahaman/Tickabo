@@ -1,0 +1,80 @@
+<?php
+
+namespace App\Modules\Validation\Http\Controllers;
+
+use App\Modules\Validation\Services\SnapshotService;
+use Illuminate\Http\Response;
+
+/**
+ * Serves the PWA gate scanner (Task 6): the page shell, its manifest and its service worker.
+ * No build step: plain Blade + vanilla JS in public/scanner-assets/.
+ *
+ * The manifest and service worker go through Laravel (not as raw files in public/) so the Content-Type,
+ * no-cache and Service-Worker-Allowed headers are guaranteed on any host. Hostinger's LiteSpeed does not
+ * reliably map .webmanifest, and a long-cached sw.js would pin users to an old scanner.
+ * The page holds no secrets: only the API base URL and the PUBLIC snapshot verification key.
+ */
+final class ScannerPageController
+{
+    private const ASSETS = ['core.js', 'app.js', 'app.css', 'icon-192.png', 'icon-512.png', 'vendor/jsQR.js'];
+
+    private const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; "
+        ."media-src 'self' blob: mediastream:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; "
+        ."object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+    public function page(SnapshotService $snapshots): Response
+    {
+        return response()->view('scanner', [
+            'version' => $this->version(),
+            'apiBase' => rtrim(url('/api'), '/'),
+            'snapshotPublicKey' => $snapshots->publicKey(),
+            'snapshotMaxHours' => (int) config('tickabo.offline.snapshot_ttl_hours'),
+        ])->withHeaders($this->securityHeaders() + ['Cache-Control' => 'no-cache']);
+    }
+
+    public function manifest(): Response
+    {
+        return response(file_get_contents(resource_path('pwa/manifest.webmanifest')), 200, [
+            'Content-Type' => 'application/manifest+json; charset=utf-8',
+            'Cache-Control' => 'no-cache',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
+    public function serviceWorker(): Response
+    {
+        // The version is derived from the asset contents, so every deploy that changes an asset refreshes the cache.
+        $js = str_replace('__TICKABO_SCANNER_VERSION__', $this->version(), file_get_contents(resource_path('pwa/sw.js')));
+
+        return response($js, 200, [
+            'Content-Type' => 'text/javascript; charset=utf-8',
+            'Cache-Control' => 'no-cache, no-store, must-revalidate',
+            'Service-Worker-Allowed' => '/scanner',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
+    private function version(): string
+    {
+        $hash = hash_init('sha256');
+        foreach (self::ASSETS as $file) {
+            $path = public_path('scanner-assets/'.$file);
+            hash_update($hash, is_file($path) ? (string) filemtime($path).':'.filesize($path) : $file);
+        }
+        hash_update($hash, (string) filemtime(resource_path('views/scanner.blade.php')));
+        hash_update($hash, (string) filemtime(resource_path('pwa/sw.js')));
+
+        return substr(hash_final($hash), 0, 12);
+    }
+
+    private function securityHeaders(): array
+    {
+        return [
+            'Content-Security-Policy' => self::CSP,
+            'X-Content-Type-Options' => 'nosniff',
+            'X-Frame-Options' => 'DENY',
+            'Referrer-Policy' => 'no-referrer',
+            'Permissions-Policy' => 'camera=(self), microphone=(), geolocation=()',
+        ];
+    }
+}

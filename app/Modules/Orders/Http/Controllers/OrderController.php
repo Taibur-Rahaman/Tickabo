@@ -1,0 +1,91 @@
+<?php
+
+namespace App\Modules\Orders\Http\Controllers;
+
+use App\Modules\Inventory\Exceptions\InsufficientInventory;
+use App\Modules\Inventory\Exceptions\SaleConditionsChanged;
+use App\Modules\Orders\Models\Order;
+use App\Modules\Orders\Services\OrderService;
+use App\Modules\Tickets\Models\Ticket;
+use App\Support\PublicCode;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate as Authz;
+
+final class OrderController
+{
+    public function __construct(private readonly OrderService $orders) {}
+
+    public function store(Request $request): JsonResponse
+    {
+        Authz::authorize('create', Order::class);
+        $data = $request->validate([
+            'items' => ['required', 'array', 'min:1', 'max:5'],
+            'items.*.ticket_type_id' => ['required', 'uuid', 'distinct'],
+            'items.*.quantity' => ['required', 'integer', 'min:1', 'max:'.config('tickabo.orders.max_items_per_order')],
+        ]);
+        $lines = [];
+        foreach ($data['items'] as $item) {
+            $lines[$item['ticket_type_id']] = (int) $item['quantity'];
+        }
+
+        try {
+            $order = $this->orders->create($request->user(), $lines);
+        } catch (InsufficientInventory $e) {
+            return response()->json(['message' => 'Not enough tickets available.', 'ticket_type_id' => $e->ticketTypeId, 'available' => $e->available], 409);
+        } catch (SaleConditionsChanged $e) {
+            return response()->json(['message' => $e->getMessage(), 'ticket_type_id' => $e->ticketTypeId], 409);
+        }
+
+        return response()->json(['data' => $this->present($order->fresh())], 201);
+    }
+
+    public function index(Request $request): JsonResponse
+    {
+        $orders = Order::query()->where('user_id', $request->user()->id)->latest()->limit(100)->get();
+
+        return response()->json(['data' => $orders->map(fn (Order $o) => $this->present($o))]);
+    }
+
+    public function show(Request $request, string $code): JsonResponse
+    {
+        abort_unless(PublicCode::isValid('OR', 10, $code), 404);
+        $order = Order::query()->where('public_code', $code)->firstOrFail();
+        Authz::authorize('view', $order);
+
+        return response()->json(['data' => $this->present($order) + [
+            'items' => $order->items()->get(['ticket_type_id', 'quantity', 'unit_price_minor', 'line_total_minor']),
+            // Public ticket codes and status only. Credentials are never returned here.
+            'tickets' => Ticket::query()->where('order_id', $order->id)->orderBy('order_item_id')->orderBy('sequence')
+                ->get(['public_code', 'status', 'ticket_type_id']),
+        ]]);
+    }
+
+    /** Task 4: owner cancels while pending_payment. Paid orders: 422 (refunds are organizer/admin only, A7). */
+    public function cancel(Request $request, string $code): JsonResponse
+    {
+        abort_unless(PublicCode::isValid('OR', 10, $code), 404);
+        $order = Order::query()->where('public_code', $code)->firstOrFail();
+        Authz::authorize('view', $order); // another customer's order => 404
+
+        if (! $this->orders->cancelPending($order, $request->user())) {
+            return response()->json(['message' => 'Only an order that is still awaiting payment can be cancelled. Paid orders are refunded by the organizer.'], 422);
+        }
+
+        return response()->json(['data' => $this->present($order->fresh())]);
+    }
+
+    private function present(Order $o): array
+    {
+        $payment = $o->payments()->latest()->first();
+
+        return [
+            'public_code' => $o->public_code,
+            'status' => $o->status,
+            'total_minor' => $o->total_minor,
+            'currency' => $o->currency,
+            'payment' => $payment ? ['provider' => $payment->provider, 'reference' => $payment->provider_payment_ref, 'status' => $payment->status] : null,
+            'created_at' => $o->created_at?->toIso8601String(),
+        ];
+    }
+}
