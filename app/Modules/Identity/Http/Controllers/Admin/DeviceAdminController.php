@@ -77,6 +77,37 @@ final class DeviceAdminController
         ], 201);
     }
 
+    /**
+     * Task 7: set or replace the device's Ed25519 public key (and optionally its name). Super Admin or an Admin
+     * with devices.manage. Anyone else: 403 + audit (resolved after loading the device).
+     */
+    public function update(Request $request, string $device): JsonResponse
+    {
+        abort_unless(Str::isUuid($device), 404);
+        $model = Device::query()->findOrFail($device);
+        $actor = $request->user();
+        if (! $this->access->can($actor, 'devices.manage', $model->organizer_id)) {
+            return $this->deny($actor->id, 'device_update', $model->id, 'missing_permission');
+        }
+        $data = $request->validate([
+            'public_key' => ['required', 'string', 'max:64'],
+            'name' => ['sometimes', 'string', 'min:2', 'max:100'],
+        ]);
+        if ($model->status === Device::STATUS_REVOKED) {
+            return response()->json(['message' => 'A revoked device cannot get a new key. Register a new device.'], 409);
+        }
+        try {
+            $this->devices->updateKey($model, $actor, $data['public_key'], $data['name'] ?? null);
+        } catch (InvalidArgumentException $e) {
+            return response()->json(['message' => $e->getMessage(), 'errors' => ['public_key' => [$e->getMessage()]]], 422);
+        }
+
+        return response()->json([
+            'data' => $this->present($model->fresh()),
+            'warning' => 'Queued offline events signed with the previous key will fail verification on sync.',
+        ]);
+    }
+
     public function approve(Request $request, string $device): JsonResponse
     {
         $actor = $request->user();

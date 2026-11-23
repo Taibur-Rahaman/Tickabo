@@ -144,9 +144,26 @@ must not kill a live event), OR multiple regions. Do not build this speculativel
 ## 9. Runbooks the owner needs (write once, keep in repo docs)
 
 - Deploy: Git deploy steps + manual zip fallback + smoke test.
-- Bootstrap: `tickabo:make-super-admin` / `tickabo:make-organizer` usage.
+- Bootstrap: `tickabo:make-super-admin` / `tickabo:make-organizer` usage (see Section 10 below and `AUTH_RBAC.md` §7).
 - Device lost/stolen: revoke → register → re-assign.
 - Backup restore: dump location, restore command, verification query.
 - Incident: site down / scans failing at a live gate (offline mode is the fallback — snapshot
   + queue keeps gates running; sync when back online).
 - Refund: organizer/admin refund path + what the customer sees.
+
+## 10. Bootstrap (implemented in Task 7)
+
+On a fresh deploy, after `php artisan migrate --force`, run on the server (SSH or a one-time script):
+
+```
+php artisan tickabo:make-super-admin owner@example.com --name="Owner"
+php artisan tickabo:make-organizer "Organizer Name" --user-email=organizer@example.com --user-name="Organizer"
+```
+
+Both are idempotent, so re-running them is safe. A generated password is printed once only: store it in the password manager, then change it after the first login. They replace the phpMyAdmin inserts used on launch day.
+
+Device onboarding without phpMyAdmin:
+1. The phone opens `/scanner` and shows its public key.
+2. The organizer or admin registers the device (`POST /api/admin/devices`, with `public_key` if available) and an admin approves it.
+3. If the key came later, an admin sets it with `PATCH /api/admin/devices/{device}`.
+4. Staff then pick their event and gate from the scanner's assignment list (`GET /api/scanner/assignments`).

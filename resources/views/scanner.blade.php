@@ -99,7 +99,14 @@
         </form>
 
         <h2>3 · Event and gate</h2>
-        <p class="muted">Use the IDs from your staff assignment (your organizer can send a link that fills them in).</p>
+        <div class="stack">
+            <label for="assignmentSelect" class="muted">Your assignments</label>
+            <select id="assignmentSelect" class="input">
+                <option value="">Sign in to load your assignments</option>
+            </select>
+            <p id="assignmentHint" class="muted"></p>
+        </div>
+        <p class="muted">Or enter the IDs manually (your organizer can also send a link that fills them in):</p>
         <form id="scopeForm" class="stack" autocomplete="off">
             <input id="eventId" class="input" placeholder="Event ID" spellcheck="false">
             <input id="gateId" class="input" placeholder="Gate ID" spellcheck="false">

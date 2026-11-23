@@ -72,7 +72,7 @@ Track pending queue count, oldest unsynced event age, last successful sync, reje
 
 This section is normative for any scanner client. `tests/Feature/Scanner/PwaWireContractTest.php` builds every value below the way the PWA does and must keep passing. Reference client: `public/scanner-assets/core.js`.
 
-**Device identity.** The device generates an Ed25519 keypair locally (WebCrypto, private key non-extractable, stored in IndexedDB). The raw 32-byte public key, standard base64, is given to an admin, who registers the device (`POST /api/admin/devices`, `public_key`). The private key never leaves the device. Every scanner request carries `X-Device-Id` and `X-Device-Token`, plus the staff bearer token.
+**Device identity.** The device generates an Ed25519 keypair locally (WebCrypto, private key non-extractable, stored in IndexedDB). The raw 32-byte public key, standard base64, is given to an admin, who registers the device (`POST /api/admin/devices`, `public_key`). If the keypair is generated after registration, an admin stores it with `PATCH /api/admin/devices/{device}` (Task 7). Signatures are always verified against the device's CURRENT key, so events queued under an older key fail with `bad_device_signature`; sync before changing keys. The private key never leaves the device. Every scanner request carries `X-Device-Id` and `X-Device-Token`, plus the staff bearer token.
 
 **Snapshot** (`GET /api/scanner/snapshot?event_id=&gate_id=`) returns `{payload, signature, public_key, expires_at}`.
 - `payload` is base64 of the exact signed bytes: JSON `{v:1, snapshot_id, device_id, event_id, gate_ids[], issued_to, issued_at, expires_at, tickets:[{h, code, type, used}]}`. `h` is SHA-256 (lowercase hex) of the QR credential. No names, emails or phones.

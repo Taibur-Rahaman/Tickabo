@@ -17,6 +17,7 @@ use App\Modules\Orders\Http\Controllers\OrganizerOrderController;
 use App\Modules\Orders\Http\Controllers\PaymentCallbackController;
 use App\Modules\Orders\Http\Controllers\PaymentReturnController;
 use App\Modules\Tickets\Http\Controllers\CustomerTicketController;
+use App\Modules\Validation\Http\Controllers\MyAssignmentsController;
 use App\Modules\Validation\Http\Controllers\ScannerController;
 use App\Modules\Validation\Http\Controllers\ValidationOpsController;
 use Illuminate\Support\Facades\Route;
@@ -51,6 +52,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::post('users/{user}/roles', [UserAdminController::class, 'changeRole'])->name('admin.users.roles');
         Route::get('devices', [DeviceAdminController::class, 'index'])->name('admin.devices.index');
         Route::post('devices', [DeviceAdminController::class, 'store'])->name('admin.devices.store');
+        Route::patch('devices/{device}', [DeviceAdminController::class, 'update'])->name('admin.devices.update');
         Route::post('devices/{device}/approve', [DeviceAdminController::class, 'approve'])->name('admin.devices.approve');
         Route::post('devices/{device}/revoke', [DeviceAdminController::class, 'revoke'])->name('admin.devices.revoke');
         Route::post('orders/{order}/refund', [OrganizerOrderController::class, 'adminRefund'])->name('admin.orders.refund');
@@ -109,6 +111,8 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
 
     // Scanner (staff ∩ device ∩ event ∩ gate)
     Route::prefix('scanner')->group(function () {
+        // Task 7: the caller's own assignments for the PWA picker (no device token needed during setup)
+        Route::get('assignments', MyAssignmentsController::class)->middleware('throttle:60,1')->name('scanner.assignments');
         Route::post('scan', [ScannerController::class, 'scan'])->middleware(['device', 'throttle:scan'])->name('scanner.scan');
         Route::get('events/{event}/scans', [ScannerController::class, 'recentScans'])->middleware(['device', 'throttle:scan'])->name('scanner.scans');
         Route::get('tickets/{code}', [ValidationOpsController::class, 'lookup'])->middleware(['device', 'throttle:scan'])->name('scanner.tickets.lookup');

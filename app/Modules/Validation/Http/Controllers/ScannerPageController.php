@@ -16,7 +16,7 @@ use Illuminate\Http\Response;
  */
 final class ScannerPageController
 {
-    private const ASSETS = ['core.js', 'app.js', 'app.css', 'icon-192.png', 'icon-512.png', 'vendor/jsQR.js'];
+    private const ASSETS = ['core.js', 'app.js', 'app.css', 'icon.svg', 'vendor/jsQR.js'];
 
     private const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; "
         ."media-src 'self' blob: mediastream:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; "
