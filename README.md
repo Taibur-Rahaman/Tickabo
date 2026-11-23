@@ -145,3 +145,9 @@ Setup on the phone:
 From then on the phone scans online when it can and falls back to the verified offline snapshot when it can't, queueing signed events that sync automatically.
 
 Requires `OFFLINE_SNAPSHOT_SIGNING_SECRET_KEY` to be set: its public half is pinned into the page. Offline scanning needs a browser with WebCrypto Ed25519 (current Chrome/Android, Safari 17+, Firefox 129+). Elsewhere the scanner works online only. Wire contract: `docs/OFFLINE_SYNC_SPEC.md` section 10.
+
+## Task 7 — bootstrap, device keys, scanner assignments
+
+- `php artisan tickabo:make-super-admin {email}` and `php artisan tickabo:make-organizer {name} --user-email=` create the first accounts. They're CLI only and idempotent; see `docs/AUTH_RBAC.md` §7.
+- `PATCH /api/admin/devices/{device}` with `{"public_key": "<base64 32 bytes>", "name": "..."}` sets a device key after registration (Super Admin or `devices.manage`).
+- `GET /api/scanner/assignments` returns the signed-in user's own active assignments. The scanner's Setup tab shows them as an Event › Gate picker, with manual ID entry kept as a fallback.

@@ -93,6 +93,7 @@
         used: new Set(),
         reachable: navigator.onLine,
         syncing: false,
+        assignments: [],    // the signed-in staff member's own assignments (no secrets; cached for offline display)
     };
     const saveCfg = () => kvSet('config', S.cfg);
 
@@ -507,6 +508,7 @@
             S.cfg.staff_name = me.data.data.name;
             await saveCfg();
             await saveSecret('token', S.token);
+            loadAssignments();
             banner(roles.includes('staff') ? 'Signed in as ' + S.cfg.staff_name + '.' : 'Signed in, but this account has no staff role: scans will be refused.', roles.includes('staff') ? 'good' : 'warn');
             render();
             sync(false);
@@ -516,12 +518,16 @@
         S.token = null;
         await saveSecret('token', null);
         render();
+        renderAssignments();
     }
     async function logout() {
         const pending = (await all('events')).filter((e) => e.state !== 'done').length;
         if (pending && !confirm(pending + ' scans have not synced yet. They stay on this device, but syncing needs a staff sign-in. Sign out anyway?')) return;
         try { if (S.token) await api('/auth/logout', { method: 'POST' }); } catch (e) { /* offline */ }
         await clearToken();
+        S.assignments = [];
+        await del('kv', 'assignments');
+        renderAssignments();
         banner('Signed out.', 'good');
     }
     async function saveDevice(ev) {
@@ -543,7 +549,10 @@
     }
     async function saveScope(ev) {
         ev.preventDefault();
-        const e = $('eventId').value.trim(), g = $('gateId').value.trim();
+        await applyScope($('eventId').value.trim(), $('gateId').value.trim());
+    }
+    /** Shared by manual entry and the assignment picker: save event+gate, then fetch + verify the snapshot. */
+    async function applyScope(e, g) {
         const uuid = /^[0-9a-f-]{36}$/i;
         if (!uuid.test(e) || !uuid.test(g)) return banner('Event ID and Gate ID must be the IDs from your assignment.', 'bad');
         if (e !== S.cfg.event_id || g !== S.cfg.gate_id) S.cfg.active_snapshot_id = null;
@@ -552,6 +561,75 @@
         await loadActiveSnapshot();
         render();
         await downloadSnapshot(false);
+    }
+
+    // ------------------------------------------------------------------ assignment picker (Task 7)
+    async function loadAssignments() {
+        if (!S.token) { S.assignments = []; renderAssignments(); return; }
+        try {
+            const r = await api('/scanner/assignments');
+            if (r.ok) {
+                S.assignments = r.data.data || [];
+                await kvSet('assignments', { staff_id: S.cfg.staff_id, list: S.assignments });
+            } else if (handleAuthFailure(r)) {
+                return;
+            }
+        } catch (e) {
+            const cached = await kvGet('assignments'); // offline: last list for this staff member
+            S.assignments = cached && cached.staff_id === S.cfg.staff_id ? cached.list : [];
+        }
+        renderAssignments();
+    }
+    function renderAssignments() {
+        const sel = $('assignmentSelect');
+        const hint = $('assignmentHint');
+        sel.textContent = '';
+        const first = document.createElement('option');
+        first.value = '';
+        if (!S.token) {
+            first.textContent = 'Sign in to load your assignments';
+            sel.appendChild(first);
+            sel.disabled = true;
+            hint.textContent = '';
+            return;
+        }
+        if (!S.assignments.length) {
+            first.textContent = 'No assignments';
+            sel.appendChild(first);
+            sel.disabled = true;
+            hint.textContent = 'No assignments yet — ask your organizer. You can still enter IDs manually below.';
+            return;
+        }
+        sel.disabled = false;
+        first.textContent = 'Choose your event and gate…';
+        sel.appendChild(first);
+        const groups = new Map();
+        for (const a of S.assignments) {
+            if (!groups.has(a.event.id)) {
+                const g = document.createElement('optgroup');
+                g.label = a.event.title + ' · ' + a.event.code + (a.event.starts_at ? ' · ' + fmtTime(a.event.starts_at) : '') + (a.event.status !== 'published' ? ' (' + a.event.status + ')' : '');
+                groups.set(a.event.id, g);
+                sel.appendChild(g);
+            }
+            const o = document.createElement('option');
+            o.value = a.assignment_id;
+            const thisPhone = S.cfg.device_id && a.device.id === S.cfg.device_id;
+            o.textContent = a.gate.name + ' · ' + a.device.name + (thisPhone ? ' (this phone)' : '') + (a.device.status !== 'approved' ? ' · device ' + a.device.status : '');
+            o.selected = a.event.id === S.cfg.event_id && a.gate.id === S.cfg.gate_id && (!S.cfg.device_id || thisPhone);
+            groups.get(a.event.id).appendChild(o);
+        }
+        hint.textContent = S.assignments.length + ' assignment' + (S.assignments.length === 1 ? '' : 's') + '. Picking one saves it and downloads the snapshot.';
+    }
+    async function pickAssignment() {
+        const a = S.assignments.find((x) => x.assignment_id === $('assignmentSelect').value);
+        if (!a) return;
+        $('eventId').value = a.event.id;
+        $('gateId').value = a.gate.id;
+        if (S.cfg.device_id && a.device.id !== S.cfg.device_id) {
+            banner('This assignment is for device "' + a.device.name + '", not the device saved on this phone. Scans will be refused until they match.', 'warn', true);
+        }
+        await applyScope(a.event.id, a.gate.id);
+        renderAssignments();
     }
 
     // ------------------------------------------------------------------ rendering
@@ -739,7 +817,7 @@
         document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.view === view));
         if (view === 'queue') renderQueue();
         if (view === 'recent') renderRecent();
-        if (view === 'setup') renderSetup();
+        if (view === 'setup') { renderSetup(); loadAssignments(); }
         if (view !== 'scan' && looping) stopCamera();
     }
 
@@ -771,6 +849,7 @@
 
         bind();
         render();
+        loadAssignments();
         if (S.cfg.revoked) lockRevoked();
         if (!S.token || !S.cfg.device_id || !S.cfg.event_id) show('setup');
         if (!S.ed25519) banner('Offline scanning is disabled on this browser (no Ed25519). Online scanning works.', 'warn', true);
@@ -807,6 +886,7 @@
         $('logoutBtn').addEventListener('click', logout);
         $('deviceForm').addEventListener('submit', saveDevice);
         $('scopeForm').addEventListener('submit', saveScope);
+        $('assignmentSelect').addEventListener('change', pickAssignment);
         $('snapBtn').addEventListener('click', () => downloadSnapshot(false));
         $('copyKey').addEventListener('click', () => { if (navigator.clipboard) navigator.clipboard.writeText($('pubKey').textContent).then(() => banner('Public key copied.', 'good')); });
         $('installBtn').addEventListener('click', async () => { if (installEvent) { installEvent.prompt(); installEvent = null; $('installBtn').hidden = true; } });

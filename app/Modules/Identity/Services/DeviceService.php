@@ -42,6 +42,51 @@ final class DeviceService
         return [$device, $token];
     }
 
+    /**
+     * Task 7. Stores (or replaces) the device's Ed25519 public key, e.g. when the phone generated its keypair
+     * after the device was registered. Optionally renames the device. Status is never touched here.
+     * The key is stored in canonical base64. The audit trail gets 8-char fingerprints only, never full keys.
+     * Offline events already signed with the previous key will fail verification on their next sync,
+     * because the server always verifies against the CURRENT key.
+     *
+     * @return bool whether anything changed
+     */
+    public function updateKey(Device $device, User $actor, string $publicKeyB64, ?string $name = null): bool
+    {
+        $raw = base64_decode(trim($publicKeyB64), true);
+        if ($raw === false || strlen($raw) !== SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES) {
+            throw new InvalidArgumentException('public_key must be base64 that decodes to exactly 32 bytes (an Ed25519 public key).');
+        }
+        $canonical = base64_encode($raw);
+
+        return DB::transaction(function () use ($device, $actor, $canonical, $name) {
+            $locked = Device::query()->lockForUpdate()->findOrFail($device->id);
+            if ($locked->status === Device::STATUS_REVOKED) {
+                throw new InvalidArgumentException('A revoked device cannot get a new key. Register a new device.');
+            }
+            $old = $locked->public_key;
+            $changes = [];
+            if ($old !== $canonical) {
+                $changes['public_key'] = $canonical;
+            }
+            if ($name !== null && $name !== $locked->name) {
+                $changes['name'] = $name;
+            }
+            if (! $changes) {
+                return false;
+            }
+            $locked->forceFill($changes)->save();
+            $this->audit->record('device.key_updated', 'success', $actor->id, 'device', $locked->id, [
+                'old_key_fingerprint' => $old ? substr($old, 0, 8) : null,
+                'new_key_fingerprint' => substr($canonical, 0, 8),
+                'key_changed' => isset($changes['public_key']),
+                'name_changed' => isset($changes['name']),
+            ]);
+
+            return true;
+        });
+    }
+
     public function approve(Device $device, User $actor): void
     {
         DB::transaction(function () use ($device, $actor) {

@@ -46,6 +46,7 @@ main { padding: 12px; max-width: 640px; margin: 0 auto; }
 .row.space { justify-content: space-between; }
 .stack { display: grid; gap: 8px; margin: 8px 0; }
 .input { width: 100%; min-height: 52px; padding: 12px 14px; font-size: 1.05rem; color: var(--text); background: #0f141b; border: 2px solid var(--line); border-radius: 10px; }
+select.input { appearance: auto; }
 .input:focus { outline: none; border-color: var(--info); }
 .btn { min-height: 52px; padding: 0 18px; font-size: 1.05rem; font-weight: 800; color: var(--text); background: var(--panel); border: 2px solid var(--line); border-radius: 10px; cursor: pointer; }
 .btn:active { transform: translateY(1px); }
