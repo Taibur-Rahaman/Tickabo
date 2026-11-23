@@ -1,0 +1,152 @@
+# Tickabo — Scaling Plan (PM document, v1.0 — 2026-11-23)
+
+Status: **live v1 deployed** at https://tickabo.replypilotai.shop/ (Laravel 13 monolith + PWA scanner,
+Hostinger Cloud Startup, 4 CPU / 4 GB RAM, MySQL on the same box). Phone-tested 2026-11-23:
+online scan, offline scan + sync, and duplicate rejection all verified on a real phone.
+
+This plan answers: what breaks first as Tickabo grows, what we fix now, what we fix later,
+and how we scale vertically first and horizontally only when vertical stops working.
+Numbers marked ~ are estimates to verify with a load test (Phase 1), not measurements.
+
+## 1. Where we are (verified, 2026-11-23)
+
+- Single server, single MySQL database, no Redis, no queues, no CDN, no separate worker.
+- Synchronous everything: `schedule:run` every minute drives reservation expiry.
+- Deploy: manual zip upload via File Manager (no CI/CD, no Git deploy connected).
+- Mail: not configured — password-reset tokens are created but delivered nowhere.
+- Backups: none scheduled yet. Secrets live only in the server `.env` + hPanel.
+- Cron: Hostinger cron jobs created during deploy never fired in that window; migrations ran
+  through a one-time script instead. Cron firing is UNVERIFIED — must be proven (Phase 1).
+- Known code gaps (fixed by Task 7): no first-admin bootstrap, no device key update endpoint,
+  no staff assignment pick-list endpoint.
+
+## 2. What scales, and what breaks first
+
+| Dimension | Now | Breaks when | First symptom |
+|---|---|---|---|
+| Gate scans | ~tens/sec fine | Big-event entry rush, many gates at once | Slow verdicts, camera queue pile-up |
+| Ticket sales | Small orders fine | Flash-sale rush on one event | Oversell lock contention, slow checkout |
+| Data | Thousands of rows | ~100k+ tickets / audit rows | Slow organizer reports, big snapshot payloads |
+| Snapshot download | Small | Large events (10k+ tickets) | Slow snapshot, old phones struggle |
+| Team | 1 organizer, 1 device | Many organizers, many staff/devices | Admin toil, device onboarding friction |
+| Features | Simulated pay, no mail | First real paid event | No money in, no ticket emails out |
+
+The bottleneck is almost always the same box: PHP workers + MySQL share 4 CPU / 4 GB.
+The scan path is one indexed write per scan; the sale path is one locked inventory row per
+order. Both are cheap individually — volume and concurrency are what hurt.
+
+## 3. Vertical scaling plan (primary path — stay on Hostinger)
+
+Vertical = a bigger box on the same plan family. No architecture change, no migration risk,
+~15 minutes per step (resize + verify). This is the right first move at every stage until
+a single box genuinely cannot hold the load.
+
+Ladder (Hostinger Cloud Hosting):
+1. **Cloud Startup (current)** — 4 CPU / 4 GB RAM / 100 GB. Good for: first real events,
+   up to ~a few thousand tickets per event, tens of concurrent scans.
+2. **Cloud Professional** — more CPU/RAM on the same setup. Move when: sustained CPU > 70%
+   during an event, or p95 scan verdict > 2 s, or sales rush queues.
+3. **Cloud Enterprise** — top of the Hostinger cloud ladder. Move when Professional saturates.
+4. **Beyond Enterprise → horizontal (Section 4).** Hostinger cloud tops out here; do not try
+   to stretch a single box past this.
+
+Rules: upgrade on MEASURED triggers (CPU, p95 latency, failed/queued scans), not on a date.
+After each resize, re-run the smoke test (homepage, /scanner, one test scan) before the next event.
+Keep the app stateless-ready even while vertical: no local files the app depends on except
+`storage/` (logs, cache) — uploads, if any, must go to object storage later, never local disk
+as a source of truth.
+
+## 4. Horizontal scaling plan (only when vertical tops out)
+
+Trigger: Cloud Enterprise saturates during real events, OR we need redundancy (one box dying
+must not kill a live event), OR multiple regions. Do not build this speculatively.
+
+- App: 2+ identical Laravel servers behind a load balancer; deploys via Git, not zip upload.
+- Database: managed MySQL (primary + read replica for reports); audit/scan tables are the
+  fastest growers — archive or partition them by event/month before they slow reports.
+- Cache/queues: Redis for cache + queue driver (replaces database queue); queue workers for
+  emails, receipts, and post-event reports — never on the web request path.
+- Assets: object storage + CDN for the PWA shell and any event images.
+- Sessions/tokens: Sanctum tokens already live in the DB (good — no sticky sessions needed).
+- Snapshots: generated per event/gate; large events get paged/delta snapshots instead of one
+  giant payload (only if a real event proves the payload too big).
+- Hosting then is a VPS/cloud account (not Hostinger shared/cloud) — budget and run it as its
+  own decision, not as part of this plan.
+
+## 5. Phase 1 — fix now (v1 hardening, before the first real paid event)
+
+1. **Task 7 (Claude):** bootstrap commands (`tickabo:make-super-admin`,
+   `tickabo:make-organizer`), device key update endpoint, `GET /api/scanner/assignments`
+   + PWA picker. Removes all three phpMyAdmin workarounds found on launch day.
+2. **Prove the cron fires.** Create a Hostinger cron running `php artisan schedule:run`
+   every minute and verify reservation expiry actually runs (expiry is the only scheduled job;
+   without it, unpaid reservations never release). If Hostinger cron will not fire reliably,
+   switch the trigger to an external uptime monitor hitting a lightweight endpoint, or a
+   1-minute cron on another host — decide on evidence, not hope.
+3. **Mail (SMTP).** Configure a real sender before any real user registers: password reset,
+   ticket delivery (A2: account page + email link), refund notices. Hostinger email or a
+   transactional provider; verify a reset email end-to-end.
+4. **Backups (OD-024 — PM decision).** RPO 24 h, RTO ~4 h. Daily automated MySQL dump +
+   weekly file backup, stored OFF the server (separate Hostinger storage or external).
+   Restore-tested once before the first real event, then quarterly. Document the restore steps.
+5. **Git deploy.** Connect Hostinger Git deployment to `main` (or a deploy script) so updates
+   stop being manual zip uploads. Keep the manual path as fallback.
+6. **Monitoring.** Uptime check on `/` and `/scanner` (5-min interval) + an alert the owner
+   actually sees; weekly glance at error logs and slow queries. No new vendor until volume
+   justifies it.
+7. **Load test (estimates → measurements).** Against a staging copy (never the live DB):
+   500 concurrent ticket purchases on one event; 100 scans/sec across gates; one 10k-ticket
+   snapshot download on a cheap Android phone. Record p95s; they set the real upgrade triggers.
+
+## 6. Phase 2 — first real event (payment + product decisions)
+
+- **Payment gateway (A1 — PM recommendation: SSLCommerz).** The adapter boundary already
+  exists; v1 stays SIMULATED until the gateway is wired, tested with a real (small) payment,
+  and the refund path is proven end-to-end. bKash/Nagad/cards ride inside SSLCommerz; direct
+  bKash/Nagad integrations are a later option, not the first one. Confirm SSLCommerz pricing
+  and settlement timing before announcing ticket sales.
+- **Ticket delivery (A2):** account page download + email link (already the design). No
+  SMS/WhatsApp in this phase.
+- **Complimentary tickets (OD-019 — PM decision).** Organizer-only, zero-price ticket type,
+  fully audited, no discount codes in v1. A free ticket is a normal ticket with price 0 —
+  same validation, same anti-duplicate rules, no special path.
+- **Timezone (OD-023 — PM decision).** Store everything in UTC; display in the event's
+  timezone. The public list `?from=`/`?to=` filters mean a whole UTC day — document that on
+  the listing, and revisit only if an organizer reports confusion.
+- **Offline conflicts (OD-007 — PM decision).** Keep the implemented rule: earliest authentic /
+  authorized consumption wins; both conflicting records are flagged for review, never silently
+  dropped. No wording change needed beyond what the code already does.
+- **PWA vs native (OD-025 — PM decision).** PWA-only for v1 and Phase 2. A native app only if
+  a real gate proves the browser cannot do something (hardware scanner, background sync the
+  PWA cannot cover). Revisit after three real events.
+- **Device onboarding (OD-013).** Keep the current flow: organizer requests, Admin/Super Admin
+  approves. Lost-device recovery = revoke the old device, register the new one, re-assign —
+  document it as the runbook, no new feature.
+
+## 7. Phase 3 — growth (only on evidence)
+
+- Redis queue + workers (emails, receipts, reports off the request path).
+- Read replica or archived audit/scan tables when organizer reports slow down.
+- CDN + object storage for assets.
+- Multi-organizer billing/settlement reporting (only when a second paying organizer exists).
+- Native scanner app (only per OD-025 trigger above).
+- Horizontal hosting (Section 4) when vertical tops out.
+
+## 8. What we deliberately do NOT do yet
+
+- No Redis, no separate queue worker, no microservices, no Kubernetes — the monolith is the
+  scaling strategy until measurement says otherwise.
+- No second payment gateway, no SMS/WhatsApp delivery, no resale/transfer market (A8 stays OFF).
+- No multi-region, no read replicas, no CDN — all Phase 3, on evidence.
+- No speculative performance rewrites. The race tests already prove no oversell and exactly one
+  entry per QR; do not "optimise" them without a measured bottleneck.
+
+## 9. Runbooks the owner needs (write once, keep in repo docs)
+
+- Deploy: Git deploy steps + manual zip fallback + smoke test.
+- Bootstrap: `tickabo:make-super-admin` / `tickabo:make-organizer` usage.
+- Device lost/stolen: revoke → register → re-assign.
+- Backup restore: dump location, restore command, verification query.
+- Incident: site down / scans failing at a live gate (offline mode is the fallback — snapshot
+  + queue keeps gates running; sync when back online).
+- Refund: organizer/admin refund path + what the customer sees.
