@@ -3,6 +3,7 @@
 use App\Modules\Events\Http\Controllers\EventLifecycleController;
 use App\Modules\Events\Http\Controllers\GateController;
 use App\Modules\Events\Http\Controllers\OrganizerEventController;
+use App\Modules\Events\Http\Controllers\StaffAssignmentController;
 use App\Modules\Events\Http\Controllers\PublicEventController;
 use App\Modules\Identity\Http\Controllers\AccountController;
 use App\Modules\Identity\Http\Controllers\Admin\DeviceAdminController;
@@ -17,6 +18,7 @@ use App\Modules\Orders\Http\Controllers\PaymentCallbackController;
 use App\Modules\Orders\Http\Controllers\PaymentReturnController;
 use App\Modules\Tickets\Http\Controllers\CustomerTicketController;
 use App\Modules\Validation\Http\Controllers\ScannerController;
+use App\Modules\Validation\Http\Controllers\ValidationOpsController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -52,6 +54,9 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::post('devices/{device}/approve', [DeviceAdminController::class, 'approve'])->name('admin.devices.approve');
         Route::post('devices/{device}/revoke', [DeviceAdminController::class, 'revoke'])->name('admin.devices.revoke');
         Route::post('orders/{order}/refund', [OrganizerOrderController::class, 'adminRefund'])->name('admin.orders.refund');
+        Route::get('staff-assignments', [StaffAssignmentController::class, 'adminIndex'])->name('admin.staff.index');
+        Route::post('staff-assignments/{assignment}/revoke', [StaffAssignmentController::class, 'adminRevoke'])->name('admin.staff.revoke');
+        Route::post('validation-events/{validationEvent}/override', [ValidationOpsController::class, 'override'])->name('admin.validation.override');
     });
 
     // Customer
@@ -93,12 +98,20 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::get('orders', [OrganizerOrderController::class, 'index'])->name('organizer.orders.index');
         Route::get('events/{event}/tickets', [OrganizerOrderController::class, 'eventTickets'])->name('organizer.tickets.index');
         Route::post('events/{event}/orders/{order}/refund', [OrganizerOrderController::class, 'refund'])->name('organizer.orders.refund');
+
+        // Task 5: staff assignments, scan history, validation stats (own events only)
+        Route::get('events/{event}/staff', [StaffAssignmentController::class, 'index'])->name('organizer.staff.index');
+        Route::post('events/{event}/staff', [StaffAssignmentController::class, 'store'])->name('organizer.staff.store');
+        Route::post('events/{event}/staff/{assignment}/revoke', [StaffAssignmentController::class, 'revoke'])->name('organizer.staff.revoke');
+        Route::get('events/{event}/scans', [ValidationOpsController::class, 'scans'])->name('organizer.scans.index');
+        Route::get('events/{event}/validation-stats', [ValidationOpsController::class, 'stats'])->name('organizer.validation-stats');
     });
 
     // Scanner (staff ∩ device ∩ event ∩ gate)
     Route::prefix('scanner')->group(function () {
         Route::post('scan', [ScannerController::class, 'scan'])->middleware(['device', 'throttle:scan'])->name('scanner.scan');
         Route::get('events/{event}/scans', [ScannerController::class, 'recentScans'])->middleware(['device', 'throttle:scan'])->name('scanner.scans');
+        Route::get('tickets/{code}', [ValidationOpsController::class, 'lookup'])->middleware(['device', 'throttle:scan'])->name('scanner.tickets.lookup');
         Route::get('snapshot', [ScannerController::class, 'snapshot'])->middleware(['device', 'throttle:sync'])->name('scanner.snapshot');
         // Revoked devices may still upload so evidence is kept — it is quarantined and never consumes tickets.
         Route::post('sync', [ScannerController::class, 'sync'])->middleware(['device:allow-revoked', 'throttle:sync'])->name('scanner.sync');

@@ -69,8 +69,9 @@ return [
         'admin' => [],
         // devices.view / devices.register apply only inside the organizer's own scope (OD-013, PM decision 2026-11-23).
         // devices.manage (approve/revoke) is never an organizer default.
-        // orders.view / orders.refund (Task 4) apply only to the organizer's own events.
-        'organizer' => ['events.view', 'events.create', 'events.update', 'ticket_types.manage', 'devices.view', 'devices.register', 'orders.view', 'orders.refund'],
+        // orders.view / orders.refund (Task 4) and staff.manage (Task 5) apply only to the organizer's own events.
+        // validation.override is never an organizer default: Super Admin or an explicit Admin grant only.
+        'organizer' => ['events.view', 'events.create', 'events.update', 'ticket_types.manage', 'devices.view', 'devices.register', 'orders.view', 'orders.refund', 'staff.manage'],
         'staff' => ['tickets.validate'],
         'customer' => ['orders.create', 'orders.view_own'],
     ],

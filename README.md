@@ -119,3 +119,15 @@ Organizer (own events; 403 + audit otherwise): `GET /api/organizer/orders` (`?ev
 Admin (Super Admin or platform-wide `orders.refund` grant): `POST /api/admin/orders/{order}/refund`.
 
 Refunds are simulated (no money moves in v1). A refunded ticket's QR is revoked, so it fails validation and cannot be rotated. Units of tickets that were never used are released back to sale; a ticket already used at the gate is refunded but its place stays counted.
+
+## Task 5 — validation operations
+
+Organizer (own events; 403 + audit otherwise):
+`GET|POST /api/organizer/events/{event}/staff`, `POST .../staff/{assignment}/revoke` (`reason` required),
+`GET .../scans` (`?result=`, `?gate=`, newest first), `GET .../validation-stats`.
+
+Admin: `GET /api/admin/staff-assignments` (`?event=`, `?user=`, `?status=`) and `POST /api/admin/staff-assignments/{assignment}/revoke` (Super Admin or platform-wide `staff.manage`); `POST /api/admin/validation-events/{validationEvent}/override` with `{"decision":"admit","reason":"..."}` (Super Admin or explicit `validation.override` grant).
+
+Gate staff: `GET /api/scanner/tickets/{code}?event_id=&gate_id=` (device headers required) is a read-only lookup. It never consumes a ticket, creates no validation event, never returns the QR, and is audited.
+
+New migration: `validation_events.override_of` (nullable, unique, self-referencing).

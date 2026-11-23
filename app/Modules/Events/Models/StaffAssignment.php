@@ -10,6 +10,11 @@ class StaffAssignment extends Model
 {
     use HasUuids;
 
+    public const STATUS_ACTIVE = 'active';
+    public const STATUS_REVOKED = 'revoked';
+
+    protected $attributes = ['status' => self::STATUS_ACTIVE];
+
     protected $fillable = ['user_id', 'event_id', 'gate_id', 'device_id', 'status', 'starts_at', 'ends_at', 'assigned_by'];
 
     protected function casts(): array
