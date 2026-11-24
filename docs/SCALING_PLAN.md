@@ -164,9 +164,12 @@ must not kill a live event), OR multiple regions. Do not build this speculativel
   platform owns the gateway merchant account). Each organizer has a balance on the platform; the
   organizer requests a payout during the event or after it ends, and the platform disburses from
   that balance. Refunds are executed by the platform from the organizer's balance (organizer
-  initiates the refund for their event; Super Admin arbitrates disputes). Builds after Task 9
-  (real gateway). Still open: payout method (bKash/Nagad/bank), platform fee/commission %,
-  minimum payout, payout timing/SLA, refund-when-balance-insufficient rule.
+  initiates the refund for their event; Super Admin arbitrates disputes). **Platform fee: 10% of
+  the ticket price (gross order value) — owner decision, 2026-11-25** (e.g. a ৳2,500 ticket:
+  platform ৳250, organizer ৳2,250). Builds after Task 9
+  (real gateway). Still open: payout method (bKash/Nagad/bank),
+  minimum payout, payout timing/SLA, refund-when-balance-insufficient rule, fee treatment on
+  refunds, whether the gateway fee is inside or outside the 10%.
 - **Gate staff onboarding — organizer approves, one code, rest automatic (OD-030 — owner
   decision, 2026-11-25).** The process must be 1–2 steps, understandable by a non-technical
   user. Flow: (1) the organizer issues one Gate Code for the event+gate — issuing the code IS
