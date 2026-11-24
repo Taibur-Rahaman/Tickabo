@@ -112,7 +112,11 @@ must not kill a live event), OR multiple regions. Do not build this speculativel
    409s at the boundary); 1000 scans = exactly 200 valid + 800 already_used; 10k snapshot
    201–249 ms, 1.6 MB, signature valid. CPU stayed 42–49% (trigger >70% not hit). Bottleneck
    is PHP worker count (6 workers → ~40 req/s, burst p95 ~2.8 s queueing; no-queueing p95
-   ~130–260 ms). ACTION before a big event: raise live PHP workers to ~15–20. Cheap-Android
+   ~130–260 ms). CORRECTED 2026-11-25: the "6 workers" figure was the VM staging copy's stock
+   Ubuntu PHP-FPM (pm.max_children = 5), NOT the live server — Hostinger publishes 100 PHP
+   workers for Cloud Startup and runs LiteSpeed+LSAPI (no PHP-FPM, nothing to raise). ACTION
+   before a big event: re-test the burst against LIVE (staging numbers do not measure live)
+   and use the free 24 h Plan Boost on the event day (see §6, OD-028). Cheap-Android
    phone snapshot check still pending.**
 
 ## 6. Phase 2 — first real event (payment + product decisions)
@@ -139,6 +143,22 @@ must not kill a live event), OR multiple regions. Do not build this speculativel
 - **Device onboarding (OD-013).** Keep the current flow: organizer requests, Admin/Super Admin
   approves. Lost-device recovery = revoke the old device, register the new one, re-assign —
   document it as the runbook, no new feature.
+- **High-traffic readiness (OD-028 — PM decision, assessed 2026-11-25 from the Rail Sheba /
+  Eid-rush video model; full assessment in the goal workspace `HIGH_TRAFFIC_MODEL.md`).** A
+  sudden rush when a big event launches is the realistic risk, not Eid-scale traffic (33 lakh
+  clicks / 15 min is far beyond this hosting). The two most important pieces of that model are
+  ALREADY in place and need no build: pessimistic locking on the ticket_type row
+  (`SELECT ... FOR UPDATE` + conditional UPDATE + CHECK constraint — no oversell proven at 500
+  concurrent purchases) and the TTL hold (15-min reservation, per-minute expiry cron, no DB
+  lock held during payment). What a big launch still needs, in order: (1) **live burst
+  re-test** before the event (staging numbers do not measure live); (2) **bot / rate-limit
+  protection** on order-create and checkout (rate limits first; virtual waiting room / CAPTCHA
+  only if a launch needs it); (3) **event-list caching** so a search wave does not hit the main
+  DB (the cheap alternative to a read replica at this scale); (4) **free 24 h Plan Boost** on
+  the event morning (hPanel Resources Usage → Boost resources, once a month free).
+  Deliberately NOT now: read replica (Phase 3, on evidence), bitmask (no seats/segments in
+  Tickabo), a separate optimistic-lock mode (pessimistic stays), changing the 15-min hold to 10
+  (bKash/Nagad PIN+OTP needs the time).
 
 ## 7. Phase 3 — growth (only on evidence)
 
@@ -155,6 +175,9 @@ must not kill a live event), OR multiple regions. Do not build this speculativel
   scaling strategy until measurement says otherwise.
 - No second payment gateway, no SMS/WhatsApp delivery, no resale/transfer market (A8 stays OFF).
 - No multi-region, no read replicas, no CDN — all Phase 3, on evidence.
+- No bitmask / seat-segment model — Tickabo has no seat numbers or route segments (general
+  admission by ticket type). No optimistic-lock mode alongside pessimistic locking. No change
+  of the 15-minute reservation hold to 10 minutes (OD-028).
 - No speculative performance rewrites. The race tests already prove no oversell and exactly one
   entry per QR; do not "optimise" them without a measured bottleneck.
 
