@@ -107,6 +107,13 @@ must not kill a live event), OR multiple regions. Do not build this speculativel
 7. **Load test (estimates → measurements).** Against a staging copy (never the live DB):
    500 concurrent ticket purchases on one event; 100 scans/sec across gates; one 10k-ticket
    snapshot download on a cheap Android phone. Record p95s; they set the real upgrade triggers.
+   **Done 2026-11-24 (see `docs/` load-test record in goal hidden_files): all three scenarios
+   PASS on a VM staging copy — 500 concurrent purchases, no oversell (exactly 500 + 100 clean
+   409s at the boundary); 1000 scans = exactly 200 valid + 800 already_used; 10k snapshot
+   201–249 ms, 1.6 MB, signature valid. CPU stayed 42–49% (trigger >70% not hit). Bottleneck
+   is PHP worker count (6 workers → ~40 req/s, burst p95 ~2.8 s queueing; no-queueing p95
+   ~130–260 ms). ACTION before a big event: raise live PHP workers to ~15–20. Cheap-Android
+   phone snapshot check still pending.**
 
 ## 6. Phase 2 — first real event (payment + product decisions)
 
