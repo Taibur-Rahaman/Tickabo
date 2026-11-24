@@ -100,6 +100,10 @@ must not kill a live event), OR multiple regions. Do not build this speculativel
 6. **Monitoring.** Uptime check on `/` and `/scanner` (5-min interval) + an alert the owner
    actually sees; weekly glance at error logs and slow queries. No new vendor until volume
    justifies it.
+   **Done 2026-11-24: uptime hook `tickabo-uptime` polls both endpoints every 5 min,
+   alerts after 2 consecutive failures (once per outage) + on recovery; weekly log-glance
+   cron Mondays 10:00 (reports only if something needs attention). All wake/silent/recovery
+   branches hand-tested.**
 7. **Load test (estimates → measurements).** Against a staging copy (never the live DB):
    500 concurrent ticket purchases on one event; 100 scans/sec across gates; one 10k-ticket
    snapshot download on a cheap Android phone. Record p95s; they set the real upgrade triggers.
