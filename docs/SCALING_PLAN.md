@@ -14,7 +14,12 @@ Numbers marked ~ are estimates to verify with a load test (Phase 1), not measure
 - Synchronous everything: `schedule:run` every minute drives reservation expiry.
 - Deploy: manual zip upload via File Manager (no CI/CD, no Git deploy connected).
 - Mail: not configured — password-reset tokens are created but delivered nowhere.
-- Backups: none scheduled yet. Secrets live only in the server `.env` + hPanel.
+- Backups: **done 2026-11-24** — Hostinger daily automated backups at 22:20
+  (files + `u661931912_tickabo`, ~44 days restorable, one-click restore),
+  restore-tested once (see `docs/BACKUP_RESTORE.md`). No custom backup
+  script: `shell_exec` is disabled in server PHP, so mysqldump cannot run
+  from the app. Secrets live only in the server `.env` + hPanel — copy them
+  to the password manager by hand.
 - Cron: Hostinger cron jobs created during deploy never fired in that window; migrations ran
   through a one-time script instead. Cron firing is UNVERIFIED — must be proven (Phase 1).
 - Known code gaps (fixed by Task 7): no first-admin bootstrap, no device key update endpoint,
@@ -89,6 +94,7 @@ must not kill a live event), OR multiple regions. Do not build this speculativel
 4. **Backups (OD-024 — PM decision).** RPO 24 h, RTO ~4 h. Daily automated MySQL dump +
    weekly file backup, stored OFF the server (separate Hostinger storage or external).
    Restore-tested once before the first real event, then quarterly. Document the restore steps.
+   **Done 2026-11-24: Hostinger daily backups already cover this (see `docs/BACKUP_RESTORE.md`).**
 5. **Git deploy.** Connect Hostinger Git deployment to `main` (or a deploy script) so updates
    stop being manual zip uploads. Keep the manual path as fallback.
 6. **Monitoring.** Uptime check on `/` and `/scanner` (5-min interval) + an alert the owner
