@@ -161,3 +161,10 @@ Requires `OFFLINE_SNAPSHOT_SIGNING_SECRET_KEY` to be set: its public half is pin
 ## Task 11 — complimentary tickets (OD-019)
 
 - An organizer creates a free type with `price_minor: 0` on the normal ticket-type endpoint; responses carry `is_complimentary`. Orders whose total is 0 are paid on creation with `"payment": null`, with no payment driver and no payment row, and the tickets are issued immediately. Everything else (validation, snapshots, overrides, refunds, price lock) is the same as paid tickets. Migration: `2026_11_25_000100_add_complimentary_ticket_types`. See `docs/TICKET_SYSTEM_SPEC.md` §8.1.
+
+## Task 12 — rate limits and event-list cache (OD-028)
+
+- `POST /api/orders` is limited per user (10/min) and per IP (60/min).
+- Throttled requests on any named limiter get 429 + `Retry-After` and one `rate_limited` warning log line, with no personal data.
+- `GET /api/events` is cached for 60 s and refreshed on any event change.
+- New env keys are in `.env.example`; details in `docs/SECURITY_ARCHITECTURE.md` (last section).
