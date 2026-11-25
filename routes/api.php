@@ -43,6 +43,9 @@ Route::get('events/{code}/ticket-types', [PublicEventController::class, 'ticketT
 Route::post('payments/simulated/callback', PaymentCallbackController::class)->defaults('driver', 'simulated')->middleware('throttle:payment-callback')->name('payments.simulated.callback');
 // OD-026: one callback URL per registered driver (e.g. /api/payments/eps/callback), no route edits per gateway.
 Route::post('payments/{driver}/callback', PaymentCallbackController::class)->where('driver', '[a-z][a-z0-9_-]{0,29}')->middleware('throttle:payment-callback')->name('payments.callback');
+// Task 9: some providers (PayStation) send the customer's browser back with a GET carrying only unsigned hints.
+// Same controller and driver verification: the driver confirms with the provider's status API before anything changes.
+Route::get('payments/{driver}/callback', PaymentCallbackController::class)->where('driver', '[a-z][a-z0-9_-]{0,29}')->middleware('throttle:payment-callback')->name('payments.callback.redirect');
 
 // ---- Authenticated (Sanctum token + active account, re-checked on every request) ----
 Route::middleware(['auth:sanctum', 'active'])->group(function () {

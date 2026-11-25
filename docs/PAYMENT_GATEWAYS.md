@@ -50,11 +50,14 @@ Refunds and callbacks resolve the driver from the **payment's own `provider`**, 
             'class' => SimulatedPaymentGateway::class,
             'secret' => env('SIMULATED_PAYMENT_SECRET'),
         ],
-        'eps' => [                                    // example shape only
-            'class' => \App\Modules\Orders\Payments\Drivers\EpsGateway::class,
-            'merchant_id' => env('EPS_MERCHANT_ID'),
-            'secret' => env('EPS_SECRET'),
-            'base_url' => env('EPS_BASE_URL'),
+        'paystation' => env('PAYSTATION_MERCHANT_ID') ? [  // the worked example (Task 9)
+            'class' => \App\Modules\Orders\Payments\Drivers\PayStationGateway::class,
+            'merchant_id' => env('PAYSTATION_MERCHANT_ID'),
+            'password' => env('PAYSTATION_PASSWORD'),
+            'base_url' => env('PAYSTATION_BASE_URL', 'https://sandbox.paystation.com.bd'),
+            'allowed_hosts' => ['sandbox.paystation.com.bd', 'api.paystation.com.bd'],
+            // ...see config/tickabo.php
+        ] : null,                                     // no merchant id => not registered
         ],
     ],
     'simulated' => ['secret' => env('SIMULATED_PAYMENT_SECRET')], // DEPRECATED alias, removed next release
@@ -84,7 +87,7 @@ An order request against a broken driver fails before inventory is reserved or a
 
 ## Callback URL
 
-`POST /api/payments/{driver}/callback`, rate limited by `throttle:payment-callback`, unauthenticated (the provider calls it). `POST /api/payments/simulated/callback` keeps working unchanged. The route only dispatches to `driver->verifyCallback()`; it never reads payment state from the request itself. A callback whose verified event names a different provider than the URL is rejected.
+`POST /api/payments/{driver}/callback`, rate limited by `throttle:payment-callback`, unauthenticated (the provider calls it). Since Task 9 the same URL also accepts `GET` (`payments.callback.redirect`) for providers that send the customer's browser back with query parameters (PayStation); it goes through the same driver verification. `POST /api/payments/simulated/callback` keeps working unchanged. The route only dispatches to `driver->verifyCallback()`; it never reads payment state from the request itself. A callback whose verified event names a different provider than the URL is rejected.
 
 Redirect-flow drivers return a checkout URL from `initiate()`. `POST /api/orders` returns it as `data.payment.redirect_url` (null for simulated). The browser's return from the provider is cosmetic only: tickets are issued by the verified callback, never by a redirect.
 
@@ -112,3 +115,59 @@ Copy the pattern in `tests/Feature/Payments/PaymentGatewayModuleTest.php` (its `
 - [ ] Rate limits on the callback route reviewed for the provider's retry behaviour.
 - [ ] `PAYMENT_DRIVER=<name>` set only after all of the above; keep `simulated` configured until in-flight simulated payments are done.
 - [ ] Rollback: set `PAYMENT_DRIVER` back. In-flight payments on the new driver still complete through their own callback URL.
+
+## PayStation (Task 9) — the worked example and its go-live status
+
+Driver: `App\Modules\Orders\Payments\Drivers\PayStationGateway`. Flow `redirect`, refunds unsupported, server-side verification by the Transaction Status API. Tests: `tests/Feature/Payments/PayStationGatewayTest.php`.
+
+**Checked against PayStation's documentation page (2026-11-25):**
+
+| Step | Call | What Tickabo sends / uses |
+|---|---|---|
+| Start | `POST {base}/initiate-payment`, form fields | `merchantId`, `password`, `invoice_number` = order public code, `payment_amount` (whole taka), `currency=BDT`, `pay_with_charge=0`, `cust_name`, `cust_email`, `cust_phone` (configured fallback), `callback_url` = `${APP_URL}/api/payments/paystation/callback`. Customer goes to `payment_url`. |
+| Return | browser `GET /api/payments/paystation/callback?...` | Only `invoice_number` is used (to find our payment). `status`, `trx_id`, `currency` are hints; a `trx_id` or `currency` that disagrees with the provider is refused. |
+| IPN | `POST /api/payments/paystation/callback` (JSON) | Same handling. Configured with PayStation per merchant, not from code. |
+| Confirm | `POST {base}/transaction-status`, header `merchantId`, field `invoice_number` | Status (`success`/`failed`, any case), amount and `trx_id` come from here. `processing`, `refund`, not found, unreachable, other invoice, amount ≠ order: refused (400), nothing changes. `failed`: order `payment_failed`, stock released. |
+| Refund | none documented | `supportsRefunds() = false`: manual record; finance refunds in the PayStation dashboard. |
+
+**Differences from the Task 9 brief:**
+- **No callback signature.** PayStation signs nothing (neither the redirect nor the IPN), so the status API is the only verification.
+- **No currency in the status answer.** BDT is enforced instead: orders in another currency are refused at initiation, and a stored payment or a callback hint that isn't BDT is refused.
+- **Whole taka only.** `payment_amount` is documented as an integer, so a total with paisa is refused at checkout (422).
+- **Callback parameter names.** The docs don't name the redirect parameters; the driver relies only on `invoice_number`, which the brief and the IPN both use.
+
+**Go-live checklist (status at delivery; nothing is ticked without evidence):**
+
+- [x] **Owner decision recorded.** Provider PayStation; platform fee and settlement per OD-029 (docs/OPEN_DECISIONS.md). Still open: PayStation's charge rate (`PAYSTATION_CHARGE_PERCENT`, owner to confirm from the merchant agreement) and partial refunds.
+- [x] **Secrets only in `.env`.**
+  - `PAYSTATION_MERCHANT_ID` and `PAYSTATION_PASSWORD` have no defaults in code or config; `.env.example` leaves them empty.
+  - Evidence: `test_simulated_still_works_and_secrets_never_reach_logs_or_audit` checks logs, `audit_logs` and `payments`; exception messages never include the password.
+  - Allowed provider hosts are fixed in `config/tickabo.php`, so a wrong `PAYSTATION_BASE_URL` cannot send credentials elsewhere.
+- [ ] **Sandbox on staging first. NOT DONE**: needs a staging server with HTTPS. Steps:
+  1. Set the sandbox `PAYSTATION_MERCHANT_ID` / `PAYSTATION_PASSWORD` from PayStation's docs, plus `PAYSTATION_BASE_URL=https://sandbox.paystation.com.bd`, `PAYSTATION_CUSTOMER_PHONE_FALLBACK=<support number>` and `PAYMENT_DRIVER=paystation`, on staging only.
+  2. Buy a ticket and pay at the sandbox checkout.
+  3. Confirm the order turns `paid`.
+- [ ] **Callback URL. PARTLY DONE.**
+  - Done: `callback_url` is built from `APP_URL` only, never from request input (asserted in `test_order_to_checkout_to_confirmed_payment_to_tickets`). The production host refuses a non-https `APP_URL` (`test_registry_and_configuration_failures_are_loud`).
+  - Still to do: if PayStation configures an IPN for the merchant, give them exactly `${APP_URL}/api/payments/paystation/callback`.
+  - PayStation publishes no callback IP list; if they provide one, allow-list it at the web server.
+- [x] **Status confirmation logic tested with the provider mocked** (`Http::fake`, stray requests blocked):
+  - pending (`processing`), `failed`, `refund`, not found, unreachable;
+  - amount mismatch (less, and paisa more), other invoice, tampered `trx_id`, wrong currency.
+
+  A sandbox run is still required (item above).
+- [x] **Reconciliation.** Manual runbook until a daily job exists, run daily during sales and after each event:
+  1. Export the settlement report from the PayStation merchant panel.
+  2. Run `SELECT provider_payment_ref, amount_minor, status, verified_at FROM payments WHERE provider = 'paystation' AND created_at >= ?`.
+  3. Match by invoice number (= `provider_payment_ref`) and amount (report taka × 100 = `amount_minor`).
+  4. Send anything paid at PayStation but not `succeeded` here, or the reverse, to the Super Admin. Orders in `payment_review` need the same check.
+  5. Stale `pending_payment` orders expire through the existing expiry command.
+- [x] **Refund path: not applicable.** PayStation has no refund API: `supportsRefunds()` is false and refunds are manual records (`test_refunds_are_manual_records_because_paystation_has_no_refund_api` proves no provider call). Finance refunds in the PayStation dashboard and notes the refund there against the invoice number.
+- [ ] **Callback rate limit. REVIEWED, CHANGE RECOMMENDED before go-live.**
+  - Today: `RATE_LIMIT_PAYMENT_CALLBACK_PER_MINUTE=60` per IP. That's fine for browser returns, which come from each customer's own IP.
+  - The Merchant IPN comes from PayStation's servers (one or a few IPs). On a busy sale, more than 60 successful payments a minute would get 429s.
+  - PayStation retries non-2xx, so nothing is lost, only delayed, and the browser return usually completes the order first.
+  - Recommendation: set it to 300 in the production `.env` when the IPN is turned on.
+  - Each callback also makes one outbound status call (timeout `PAYSTATION_TIMEOUT_SECONDS`, 15 s), which holds a PHP worker; keep this in mind on shared hosting.
+- [ ] **`PAYMENT_DRIVER=paystation`. NOT DONE, on purpose.** Every committed file keeps `simulated`. The PM flips it in the production `.env` after a small real payment and the items above.
+- [x] **Rollback.** Set `PAYMENT_DRIVER=simulated` again. PayStation payments already in flight still complete through `/api/payments/paystation/callback`, because callbacks resolve the payment's own driver (`test_simulated_still_works_and_secrets_never_reach_logs_or_audit` switches back and pays through simulated). Keep the `PAYSTATION_*` values until no PayStation payment is pending.

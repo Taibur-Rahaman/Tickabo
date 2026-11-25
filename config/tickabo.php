@@ -49,10 +49,32 @@ return [
                 // HMAC secret used to sign simulated provider callbacks. Empty = callbacks rejected.
                 'secret' => env('SIMULATED_PAYMENT_SECRET'),
             ],
-            // Example for later (do not enable without a real driver class):
-            // 'eps' => ['class' => \App\Modules\Orders\Payments\Drivers\EpsGateway::class,
-            //           'merchant_id' => env('EPS_MERCHANT_ID'), 'secret' => env('EPS_SECRET'), 'base_url' => env('EPS_BASE_URL')],
+            // Task 9: PayStation Hosted Checkout (docs/PAYMENT_GATEWAYS.md). Registered only when its merchant id is
+            // set, so a server without PayStation credentials answers 404 on /api/payments/paystation/callback and
+            // PAYMENT_DRIVER=paystation fails loudly (UnknownPaymentDriver). Selecting it is the PM's go-live step.
+            'paystation' => env('PAYSTATION_MERCHANT_ID') ? [
+                'class' => \App\Modules\Orders\Payments\Drivers\PayStationGateway::class,
+                'merchant_id' => env('PAYSTATION_MERCHANT_ID'),
+                'password' => env('PAYSTATION_PASSWORD'),
+                // Sandbox by default. Must be https on one of allowed_hosts; anything else makes the driver invalid.
+                'base_url' => env('PAYSTATION_BASE_URL', 'https://sandbox.paystation.com.bd'),
+                // Fixed here on purpose (not .env): the only hosts that get our credentials or our customers.
+                'allowed_hosts' => ['sandbox.paystation.com.bd', 'api.paystation.com.bd'],
+                'production_host' => 'api.paystation.com.bd', // needs APP_URL on https
+                // Tickabo accounts have no phone number yet and PayStation requires cust_phone: send this one
+                // (use the platform's support number). The payer enters their own wallet/card number at checkout.
+                'customer_phone_fallback' => env('PAYSTATION_CUSTOMER_PHONE_FALLBACK'),
+                // pay_with_charge: false = the platform pays PayStation's charge (OD-029: deducted from proceeds).
+                'customer_pays_charge' => (bool) env('PAYSTATION_CUSTOMER_PAYS_CHARGE', false),
+                'timeout_seconds' => (int) env('PAYSTATION_TIMEOUT_SECONDS', 15),
+                // OD-029, for reporting/settlement only; nothing charges or deducts from these yet.
+                'charge_percent' => env('PAYSTATION_CHARGE_PERCENT'), // owner to confirm from the merchant agreement
+            ] : null,
         ],
+
+        // OD-029 (owner decision): 10% of gross order value, deducted first; then the gateway charge; remainder to the
+        // organizer. Recorded as config for the settlement work; nothing in this release computes payouts from it.
+        'platform_fee_percent' => (float) env('PLATFORM_FEE_PERCENT', 10),
 
         // DEPRECATED (kept one release, OD-026): old location of the simulated secret. Read only as a fallback.
         'simulated' => [
