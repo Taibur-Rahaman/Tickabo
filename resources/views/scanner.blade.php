@@ -85,7 +85,15 @@
             <button class="btn primary" type="submit">Sign in</button>
         </form>
 
-        <h2>2 · This device</h2>
+        <h2>2 · Gate code</h2>
+        <p class="muted">Got a gate code from your organizer? Enter it once. This phone is then set up for that gate.</p>
+        <form id="joinForm" class="stack" autocomplete="off">
+            <input id="joinCode" class="input mono" placeholder="Gate code, e.g. 7K3QX-M9PTA" spellcheck="false" autocapitalize="characters" autocomplete="off" maxlength="16" inputmode="text">
+            <button class="btn primary" type="submit">Join gate</button>
+        </form>
+
+        <h2>Advanced: device from an admin</h2>
+        <p class="muted">Only if an admin gave you a device ID and token instead of a gate code.</p>
         <div class="card">
             <p class="muted">Device public key (give this to the admin when registering the device):</p>
             <code id="pubKey" class="mono">…</code>

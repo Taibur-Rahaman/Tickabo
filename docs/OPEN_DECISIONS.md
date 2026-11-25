@@ -78,3 +78,23 @@ For each resolved item, record:
 - Security/privacy/data implications
 - Documents requiring updates
 - Tests/acceptance criteria
+
+## OD-030 — implementation notes (Task 14)
+
+Decision (owner, 2026-11-25): gate staff are approved by the event organizer with one Gate Code per event + gate; issuing the code is the approval; the staff member signs in and enters it once. Implementation choices made where the decision is silent:
+
+- **Code format.** 10 characters from Crockford's base32 alphabet (no I, L, O or U), shown as `XXXXX-XXXXX`: about 50 bits of randomness, easy to read aloud or type on a phone. Typing is forgiving: case, spaces and dashes are ignored, and O/I/L count as 0/1/1.
+- **Storage.** Only `HMAC-SHA256(code)`, keyed from `APP_KEY`, is stored in `gate_codes.code_hash`. A database copy alone cannot be used to recover or brute-force codes. The plain code is shown once, in the issue response. Rotating `APP_KEY` invalidates outstanding codes.
+- **Expiry.** The default is the end of the event; the organizer may choose an earlier time but never a later one. Expiry stops new joins only. Staff who already joined keep scanning until the event ends (their assignment's window is the event end), or until they are removed or the code is revoked.
+- **One code per event + gate.** Issuing a new code for a gate retires the previous one (`replaced`) for new joins but keeps the staff who already joined with it. That is the path for a lost code. Revoking a code stops it at once AND revokes every assignment created through it.
+- **Removal sticks.** A person the organizer removed cannot rejoin with the same code. A new code is a new approval.
+- **Account link.** An account without the staff role gets the (platform-wide) staff role on joining. The role only allows scanning where the person holds an active assignment, so it grants nothing else. It is recorded as `staff.role_granted`.
+- **Device.**
+  - If the phone sends valid device credentials for an approved device of the same organizer (or a platform device) with the same public key, that device is reused.
+  - Otherwise a new device is registered for the event's organizer with the key the phone generated, approved automatically (`approved_by` = the code's issuer), and its token is returned once.
+  - The Admin/Super Admin device approval path is unchanged.
+- **Event and gate come only from the code.** If the client also names an event or gate and it differs, the join is refused with 422. Unknown, expired, revoked and retired codes all get the same 422 message.
+- **Rate limits.** Joining is limited to 5 attempts per minute per user and 30 per minute per IP (`RATE_LIMIT_GATE_CODE_JOIN_*`). Failed attempts are audited as `gate_code.join_failed`.
+- **Audit actions.**
+  - New: `gate_code.issued` and `gate_code.revoked` (both approval actions in the activity history), `gate_code.joined`, `gate_code.join_failed`, `staff.role_granted`.
+  - Reused: `staff.assigned`, `staff.revoked`, `device.registered` and `device.approved`, all with `via: gate_code`.

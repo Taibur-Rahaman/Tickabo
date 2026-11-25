@@ -164,9 +164,13 @@
         if (handleAuthFailure(r)) return false;
         if (r.status === 403) { banner('Not allowed: ' + reasonText(r.data.reason), 'bad'); return false; }
         if (!r.ok) { banner('Snapshot download failed (' + r.status + ').', 'bad'); return false; }
+        return storeSnapshot(r.data, quiet);
+    }
+    /** Verifies a signed snapshot against the pinned key and this phone's scope, then makes it the active one. */
+    async function storeSnapshot(body, quiet) {
         try {
-            const data = await C.verifySnapshot(r.data, expectation());
-            await put('snapshots', { snapshot_id: data.snapshot_id, payload: r.data.payload, signature: r.data.signature, public_key: r.data.public_key, downloaded_at: Date.now() });
+            const data = await C.verifySnapshot(body, expectation());
+            await put('snapshots', { snapshot_id: data.snapshot_id, payload: body.payload, signature: body.signature, public_key: body.public_key, downloaded_at: Date.now() });
             S.cfg.active_snapshot_id = data.snapshot_id;
             await saveCfg();
             await loadActiveSnapshot();
@@ -487,7 +491,7 @@
     // ------------------------------------------------------------------ setup actions
     function ready(needScope) {
         if (!S.token) { banner('Sign in first (Setup).', 'warn'); return false; }
-        if (!S.cfg.device_id || !S.deviceToken) { banner('Save the device ID and token first (Setup).', 'warn'); return false; }
+        if (!S.cfg.device_id || !S.deviceToken) { banner('Enter your gate code first (Setup).', 'warn'); return false; }
         if (needScope && (!S.cfg.event_id || !S.cfg.gate_id)) { banner('Enter the event and gate first (Setup).', 'warn'); return false; }
         return true;
     }
@@ -547,6 +551,47 @@
         banner('Device saved.', 'good');
         render();
     }
+    /**
+     * Task 14 (OD-030): one step. The organizer's gate code approves this person; the server assigns them to the
+     * code's event + gate, registers this phone with the public key generated here (or keeps the phone's current
+     * device), and returns the signed snapshot. The private key never leaves the phone.
+     */
+    async function joinGate(ev) {
+        ev.preventDefault();
+        const code = $('joinCode').value.trim();
+        if (!S.token) return banner('Sign in first, then enter the gate code.', 'warn');
+        if (code.replace(/[\s-]/g, '').length !== 10) return banner('A gate code has 10 letters and numbers, like 7K3QX-M9PTA.', 'bad');
+        const body = { code };
+        if (S.ed25519 && S.keys) body.public_key = await C.exportPublicKeyB64(S.keys.publicKey);
+        let r;
+        try {
+            r = await api('/scanner/join', { method: 'POST', body, device: !!(S.cfg.device_id && S.deviceToken), timeout: 30000 });
+        } catch (e) { return banner('No connection. Joining a gate needs the internet once.', 'warn'); }
+        if (r.status === 401) { handleAuthFailure(r); return; }
+        if (r.status === 429) return banner('Too many attempts. Wait a minute and try again.', 'bad');
+        if (r.status === 422) return banner((r.data.errors && (r.data.errors.code || r.data.errors.event_id || r.data.errors.gate_id || r.data.errors.public_key) || [r.data.message])[0] || 'Code refused.', 'bad');
+        if (!r.ok) return banner('Joining failed (' + r.status + ').', 'bad');
+        $('joinCode').value = '';
+        const d = r.data.data;
+        if (d.device_token) {
+            S.cfg.device_id = d.device.id;
+            S.cfg.token_tail = d.device_token.slice(-4);
+            S.cfg.revoked = false;
+            S.deviceToken = d.device_token;
+            await saveSecret('deviceToken', d.device_token);
+            $('deviceId').value = d.device.id;
+        }
+        if (d.event.id !== S.cfg.event_id || d.gate.id !== S.cfg.gate_id) S.cfg.active_snapshot_id = null;
+        S.cfg.event_id = d.event.id; S.cfg.gate_id = d.gate.id;
+        $('eventId').value = d.event.id; $('gateId').value = d.gate.id;
+        await saveCfg();
+        await loadActiveSnapshot();
+        const snapOk = d.snapshot ? await storeSnapshot(d.snapshot, true) : false;
+        await loadAssignments();
+        render();
+        banner('Joined ' + d.event.title + ' · ' + d.gate.name + '.' + (snapOk ? ' Ready to scan, online and offline.' : (d.snapshot ? '' : ' The event is not published yet, so offline scanning starts once it is.')), 'good', false);
+        if (snapOk) show('scan');
+    }
     async function saveScope(ev) {
         ev.preventDefault();
         await applyScope($('eventId').value.trim(), $('gateId').value.trim());
@@ -597,7 +642,7 @@
             first.textContent = 'No assignments';
             sel.appendChild(first);
             sel.disabled = true;
-            hint.textContent = 'No assignments yet — ask your organizer. You can still enter IDs manually below.';
+            hint.textContent = 'No assignments yet — ask your organizer for a gate code and enter it above (or enter IDs manually below).';
             return;
         }
         sel.disabled = false;
@@ -884,6 +929,7 @@
         $('recentBtn').addEventListener('click', renderRecent);
         $('loginForm').addEventListener('submit', login);
         $('logoutBtn').addEventListener('click', logout);
+        $('joinForm').addEventListener('submit', joinGate);
         $('deviceForm').addEventListener('submit', saveDevice);
         $('scopeForm').addEventListener('submit', saveScope);
         $('assignmentSelect').addEventListener('change', pickAssignment);

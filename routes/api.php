@@ -2,6 +2,7 @@
 
 use App\Modules\Audit\Http\Controllers\ActivityController;
 use App\Modules\Events\Http\Controllers\EventLifecycleController;
+use App\Modules\Events\Http\Controllers\GateCodeController;
 use App\Modules\Events\Http\Controllers\GateController;
 use App\Modules\Events\Http\Controllers\OrganizerEventController;
 use App\Modules\Events\Http\Controllers\StaffAssignmentController;
@@ -19,6 +20,7 @@ use App\Modules\Orders\Http\Controllers\PaymentCallbackController;
 use App\Modules\Orders\Http\Controllers\PaymentReturnController;
 use App\Modules\Tickets\Http\Controllers\CustomerTicketController;
 use App\Modules\Validation\Http\Controllers\MyAssignmentsController;
+use App\Modules\Validation\Http\Controllers\GateJoinController;
 use App\Modules\Validation\Http\Controllers\ScannerController;
 use App\Modules\Validation\Http\Controllers\ValidationOpsController;
 use Illuminate\Support\Facades\Route;
@@ -110,6 +112,10 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::get('events/{event}/staff', [StaffAssignmentController::class, 'index'])->name('organizer.staff.index');
         Route::post('events/{event}/staff', [StaffAssignmentController::class, 'store'])->name('organizer.staff.store');
         Route::post('events/{event}/staff/{assignment}/revoke', [StaffAssignmentController::class, 'revoke'])->name('organizer.staff.revoke');
+        // Task 14 (OD-030): Gate Codes, one per event + gate. Issuing a code approves whoever joins with it.
+        Route::get('events/{event}/gate-codes', [GateCodeController::class, 'index'])->name('organizer.gate-codes.index');
+        Route::post('events/{event}/gate-codes', [GateCodeController::class, 'store'])->name('organizer.gate-codes.store');
+        Route::post('events/{event}/gate-codes/{gateCode}/revoke', [GateCodeController::class, 'revoke'])->name('organizer.gate-codes.revoke');
         Route::get('events/{event}/scans', [ValidationOpsController::class, 'scans'])->name('organizer.scans.index');
         Route::get('events/{event}/validation-stats', [ValidationOpsController::class, 'stats'])->name('organizer.validation-stats');
 
@@ -121,6 +127,8 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     // Scanner (staff ∩ device ∩ event ∩ gate)
     Route::prefix('scanner')->group(function () {
         // Task 7: the caller's own assignments for the PWA picker (no device token needed during setup)
+        // Task 14 (OD-030): join a gate with an organizer's Gate Code (no device headers required).
+        Route::post('join', GateJoinController::class)->middleware('throttle:gate-code-join')->name('scanner.join');
         Route::get('assignments', MyAssignmentsController::class)->middleware('throttle:60,1')->name('scanner.assignments');
         Route::post('scan', [ScannerController::class, 'scan'])->middleware(['device', 'throttle:scan'])->name('scanner.scan');
         Route::get('events/{event}/scans', [ScannerController::class, 'recentScans'])->middleware(['device', 'throttle:scan'])->name('scanner.scans');

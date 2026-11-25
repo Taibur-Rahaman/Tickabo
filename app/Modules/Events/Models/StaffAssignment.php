@@ -15,7 +15,7 @@ class StaffAssignment extends Model
 
     protected $attributes = ['status' => self::STATUS_ACTIVE];
 
-    protected $fillable = ['user_id', 'event_id', 'gate_id', 'device_id', 'status', 'starts_at', 'ends_at', 'assigned_by'];
+    protected $fillable = ['user_id', 'event_id', 'gate_id', 'device_id', 'gate_code_id', 'status', 'starts_at', 'ends_at', 'assigned_by'];
 
     protected function casts(): array
     {
