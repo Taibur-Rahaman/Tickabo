@@ -12,6 +12,7 @@ use App\Modules\Orders\Models\OrderItem;
 use App\Modules\Orders\Models\Payment;
 use App\Modules\Orders\Payments\PaymentDriver;
 use App\Modules\Orders\Payments\PaymentGatewayManager;
+use App\Modules\Tickets\Services\TicketEmailDelivery;
 use App\Modules\Tickets\Services\TicketIssuer;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -23,6 +24,7 @@ final class OrderService
         private readonly PaymentGatewayManager $gateways,
         private readonly AuditLogger $audit,
         private readonly TicketIssuer $issuer,
+        private readonly ?TicketEmailDelivery $delivery = null, // Task 10; optional so existing constructions keep working
     ) {}
 
     /**
@@ -98,6 +100,8 @@ final class OrderService
                 $this->inventory->commit($order->id);
                 $issuedIds = array_map(fn ($i) => $i['ticket']->id, $this->issuer->issueForOrder($order));
                 $order->forceFill(['status' => Order::STATUS_PAID, 'paid_at' => now()])->save();
+                // Task 10: emailed after commit (a deadlock retry discards this attempt's callback). Never throws.
+                ($this->delivery ?? app(TicketEmailDelivery::class))->afterIssuance($order->id);
 
                 return $order;
             }

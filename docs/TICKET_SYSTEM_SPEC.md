@@ -77,6 +77,42 @@ If ticket pages use URLs:
 - apply rate limits and prevent enumeration;
 - define token expiry/revocation if a bearer link is selected.
 
+### 7.1 Ticket delivery by email — Task 10 (OD-004 / A2)
+
+Delivery is the account page (`GET /api/tickets/{code}`, owner-only) plus one email per order. No SMS/WhatsApp, no PDF.
+
+**When.** Right after issuance, on the request path (no queue worker until Phase 3). Both issuance paths call `TicketEmailDelivery::afterIssuance()`: `PaymentService` after a verified payment, and `OrderService` for a zero-total order (OD-019). The email is sent only after the issuing transaction commits; if it rolls back, nothing is sent.
+
+**Mail never loses a ticket.** Delivery never throws. A mail failure (SMTP down, refused address, timeout) does not fail the order, the payment or issuance: the order stays `paid`, the tickets stay `issued` and the account page shows them as before. SMTP has a 10-second timeout (`MAIL_TIMEOUT`) so a dead server cannot hang checkout.
+
+**To whom.** Always the order owner's address (`orders.user_id`), one recipient, no cc/bcc. Nothing in the request or the command can change the recipient.
+
+**What.** One section per ticket: event title, venue, start date/time in the event's timezone, ticket type, public ticket code, the QR image, and a link to the ticket on the account page: `TICKET_ACCOUNT_URL/<TK-code>` (default `APP_URL/account/tickets/<TK-code>`). That page must require sign-in; the public code grants nothing by itself, so the link is safe to forward or leak. The link never contains the credential or the internal ticket id. The HTML sets `no-referrer`.
+
+**QR.** Each QR is rendered from `CredentialService::reveal()`, the same value the account page returns as `qr.value`, so the emailed QR and the account page QR are identical and scan to what the scanner's `credential` field accepts. QR construction (A6) is unchanged. The image is a PNG embedded inline (`cid:`), because most mail clients block `data:` images. It is produced by `App\Support\Qr\QrEncoder` + `QrPng`, a small in-house encoder (byte mode, versions 1-10, level Q; a credential is version 4, 33×33 modules) that needs only ext-zlib, no composer package and no GD/Imagick. Before delivery its output was checked module-for-module against python-qrcode (504 symbols, all levels, all 8 masks, versions 1-10) and decoded by ZXing and OpenCV (334 images, 0 failures); the test suite round-trips every emailed QR through an independent reader (`tests/Support/QrImageReader.php`).
+
+**The raw credential** appears only in memory and inside the PNG. It is never in a URL, a log line, audit metadata or the email text. Failure logs record the order code, ticket codes, exception class and a scrubbed message (email addresses and credential-shaped strings removed). Audit actions: `tickets.emailed` (success) and `tickets.email_failed` (failure), both with ticket codes only. Do not run production with `MAIL_MAILER=log`: that driver writes whole emails, QR images included, into the Laravel log. The mailable is deliberately not queued, so QR images are never serialized into a jobs table; Phase 3 should queue a job carrying ticket ids and build the mail in the worker.
+
+**Status per ticket** (`tickets.email_status`, `tickets.email_sent_at`; additive, reversible migration):
+
+| `email_status` | meaning |
+|---|---|
+| NULL | never attempted (issued before Task 10) |
+| `pending` | issued, email not finished yet (set inside the issuing transaction) |
+| `sent` | accepted by the mail server; `email_sent_at` set. Never emailed again. |
+| `failed` | the send failed; resend with the command below |
+
+Dedupe: an email only ever includes tickets that are `issued` and not `sent`, and a per-order lock stops two deliveries of one order running at once, so a retry, a sweep or a duplicate payment callback cannot email a ticket twice. A refunded/cancelled ticket is never emailed.
+
+**Resend (operator, CLI only):**
+
+```
+php artisan tickabo:resend-ticket-email OR-XXXXXXXXXX     # one order
+php artisan tickabo:resend-ticket-email --all-failed      # every order with a failed ticket, or one stuck in pending > 15 min
+```
+
+Rate limit: `TICKET_EMAIL_RESEND_PER_HOUR` (default 3) send attempts per order per hour, so the command cannot be used to flood an address. Output lists order codes and outcomes (`sent`, `failed`, `nothing_to_send`, `busy`, `rate_limited`), never addresses. There is no customer-facing resend button in v1: the account page already shows every ticket.
+
 ## 8. Cancellation, refunds, transfer, and resale
 
 No policy is assumed here. Before implementation, decide:

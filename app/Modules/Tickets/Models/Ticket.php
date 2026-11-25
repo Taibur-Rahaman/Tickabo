@@ -18,11 +18,17 @@ class Ticket extends Model
     public const STATUS_CANCELLED = 'cancelled';
     public const STATUS_REVOKED = 'revoked';
 
+    // Task 10: email delivery status (tickets.email_status). NULL = never attempted (issued before Task 10).
+    // Only TicketEmailDelivery writes these; they are deliberately not fillable.
+    public const EMAIL_PENDING = 'pending';
+    public const EMAIL_SENT = 'sent';
+    public const EMAIL_FAILED = 'failed';
+
     protected $fillable = ['event_id', 'ticket_type_id', 'order_id', 'order_item_id', 'sequence', 'holder_user_id', 'status', 'issued_at'];
 
     protected function casts(): array
     {
-        return ['issued_at' => 'datetime', 'consumed_at' => 'datetime', 'sequence' => 'integer'];
+        return ['issued_at' => 'datetime', 'consumed_at' => 'datetime', 'sequence' => 'integer', 'email_sent_at' => 'datetime'];
     }
 
     protected static function booted(): void

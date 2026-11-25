@@ -11,6 +11,7 @@ use App\Modules\Orders\Payments\InvalidPaymentDriver;
 use App\Modules\Orders\Payments\PaymentGatewayManager;
 use App\Modules\Orders\Payments\UnknownPaymentDriver;
 use App\Modules\Orders\Payments\VerifiedPaymentEvent;
+use App\Modules\Tickets\Services\TicketEmailDelivery;
 use App\Modules\Tickets\Services\TicketIssuer;
 use Illuminate\Support\Facades\DB;
 
@@ -29,6 +30,7 @@ final class PaymentService
         private readonly TicketIssuer $issuer,
         private readonly AuditLogger $audit,
         private readonly PaymentGatewayManager $gateways,
+        private readonly ?TicketEmailDelivery $delivery = null, // Task 10; optional so existing constructions keep working
     ) {}
 
     /** @return string outcome: paid | failed | duplicate | ignored | review */
@@ -124,8 +126,10 @@ final class PaymentService
             $this->audit->record('tickets.issued', 'success', null, 'order', $order->id, [
                 'ticket_ids' => array_map(fn ($i) => $i['ticket']->id, $issued),
             ]);
-            // Raw credentials in $issued are intentionally dropped here; delivery (account page / email link)
-            // is a later task and will obtain a credential through CredentialService.
+            // Raw credentials in $issued are intentionally dropped here. Task 10: the email is sent only after
+            // this transaction commits, re-deriving each QR through CredentialService. It never throws, so a
+            // mail failure cannot undo the payment or the tickets.
+            ($this->delivery ?? app(TicketEmailDelivery::class))->afterIssuance($order->id);
 
             return 'paid';
         });
