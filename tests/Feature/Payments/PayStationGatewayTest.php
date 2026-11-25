@@ -1,0 +1,315 @@
+<?php
+
+namespace Tests\Feature\Payments;
+
+use App\Modules\Identity\Models\Role;
+use App\Modules\Inventory\Models\TicketType;
+use App\Modules\Orders\Models\Order;
+use App\Modules\Orders\Models\Payment;
+use App\Modules\Orders\Payments\Drivers\PayStationGateway;
+use App\Modules\Orders\Payments\InvalidPaymentDriver;
+use App\Modules\Orders\Payments\PaymentGateway;
+use App\Modules\Orders\Payments\PaymentGatewayManager;
+use App\Modules\Orders\Payments\UnknownPaymentDriver;
+use App\Modules\Tickets\Models\Ticket;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request as HttpRequest;
+use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event as Events;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+/**
+ * Task 9: PayStation driver. The provider is replaced by Http::fake() with an in-memory ledger; stray requests
+ * are refused, so no test can reach the network. Credentials here are dummies, never PayStation's published
+ * sandbox values or real merchant values.
+ */
+class PayStationGatewayTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const MERCHANT = 'test-merchant-0001';
+
+    private const PASSWORD = 'test-password-not-real';
+
+    private const SANDBOX = 'https://sandbox.paystation.com.bd';
+
+    /** invoice => provider-side truth (what the Transaction Status API answers) */
+    private array $ledger = [];
+
+    private bool $statusDown = false;
+
+    private ?string $statusOtherInvoice = null;
+
+    private array $initiateOverride = [];
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['app.url' => 'https://tickabo.test']);
+        $this->register();
+        $this->fakeProvider();
+    }
+
+    private function block(array $over = []): array
+    {
+        return array_merge([
+            'class' => PayStationGateway::class,
+            'merchant_id' => self::MERCHANT, 'password' => self::PASSWORD, 'base_url' => self::SANDBOX,
+            'allowed_hosts' => ['sandbox.paystation.com.bd', 'api.paystation.com.bd'], 'production_host' => 'api.paystation.com.bd',
+            'customer_phone_fallback' => '01000000000', 'customer_pays_charge' => false, 'timeout_seconds' => 5,
+        ], $over);
+    }
+
+    private function register(array $over = [], string $active = 'paystation'): void
+    {
+        config(['tickabo.payments.drivers.paystation' => $this->block($over), 'tickabo.payments.driver' => $active]);
+        $this->app->forgetInstance(PaymentGatewayManager::class);
+        $this->app->forgetInstance(PaymentGateway::class);
+    }
+
+    private function fakeProvider(): void
+    {
+        Http::preventStrayRequests();
+        Http::fake([
+            'sandbox.paystation.com.bd/initiate-payment' => function (HttpRequest $r) {
+                if ($this->initiateOverride) {
+                    return Http::response($this->initiateOverride);
+                }
+                $inv = $r['invoice_number'];
+                if (isset($this->ledger[$inv])) {
+                    return Http::response(['status_code' => '1008', 'status' => 'failed', 'message' => 'Duplicate invoice number.']);
+                }
+                $this->ledger[$inv] = ['trx_status' => 'processing', 'payment_amount' => (string) $r['payment_amount'], 'trx_id' => null];
+
+                return Http::response(['status_code' => '200', 'status' => 'success', 'message' => 'Payment Link Created Successfully.',
+                    'payment_amount' => (string) $r['payment_amount'], 'invoice_number' => $inv,
+                    'payment_url' => self::SANDBOX.'/checkout/'.$inv]);
+            },
+            'sandbox.paystation.com.bd/transaction-status' => function (HttpRequest $r) {
+                if ($this->statusDown) {
+                    throw new \Illuminate\Http\Client\ConnectionException('timed out');
+                }
+                $inv = $r['invoice_number'];
+                if (! isset($this->ledger[$inv]) || $r->header('merchantId') !== [self::MERCHANT]) {
+                    return Http::response(['status_code' => '2001', 'status' => 'failed', 'message' => 'Invalid Token.']);
+                }
+                $l = $this->ledger[$inv];
+
+                return Http::response(['status_code' => '200', 'status' => 'success', 'message' => 'Transaction found.', 'data' => [
+                    'invoice_number' => $this->statusOtherInvoice ?? $inv, 'trx_status' => $l['trx_status'], 'trx_id' => $l['trx_id'],
+                    'payment_amount' => $l['payment_amount'], 'order_date_time' => '2026-11-25 10:00:00', 'payment_method' => 'bkash',
+                ]]);
+            },
+        ]);
+    }
+
+    private function settle(Order $order, string $status = 'Success', ?string $amount = null): string
+    {
+        $trx = 'TRX'.strtoupper(substr(md5($order->public_code), 0, 9));
+        $this->ledger[$order->public_code]['trx_status'] = $status;
+        $this->ledger[$order->public_code]['trx_id'] = $trx;
+        if ($amount !== null) {
+            $this->ledger[$order->public_code]['payment_amount'] = $amount;
+        }
+
+        return $trx;
+    }
+
+    private function buy(TicketType $type, int $qty = 1): array
+    {
+        $res = $this->actingAs($this->user(Role::CUSTOMER), 'sanctum')
+            ->postJson('/api/orders', ['items' => [['ticket_type_id' => $type->id, 'quantity' => $qty]]]);
+        $this->app['auth']->forgetGuards();
+
+        return [$res->json('data.public_code') ? Order::query()->where('public_code', $res->json('data.public_code'))->first() : null, $res];
+    }
+
+    /** The customer's browser coming back from PayStation (GET, unsigned hints only). */
+    private function browserReturn(array $params)
+    {
+        return $this->getJson('/api/payments/paystation/callback?'.http_build_query($params));
+    }
+
+    public function test_order_to_checkout_to_confirmed_payment_to_tickets(): void
+    {
+        [, , $type] = $this->publishedEvent(capacity: 10); // 500 taka
+        [$order, $res] = $this->buy($type, 2);
+        $res->assertCreated()
+            ->assertJsonPath('data.payment.provider', 'paystation')
+            ->assertJsonPath('data.payment.redirect_url', self::SANDBOX.'/checkout/'.$order->public_code);
+        $this->assertSame([PayStationGateway::NAME, $order->public_code], [Payment::query()->value('provider'), Payment::query()->value('provider_payment_ref')]);
+
+        Http::assertSent(fn (HttpRequest $r) => $r->url() === self::SANDBOX.'/initiate-payment'
+            && $r['merchantId'] === self::MERCHANT && $r['password'] === self::PASSWORD
+            && $r['invoice_number'] === $order->public_code && (int) $r['payment_amount'] === 1000 && $r['currency'] === 'BDT'
+            && (int) $r['pay_with_charge'] === 0 && $r['callback_url'] === 'https://tickabo.test/api/payments/paystation/callback'
+            && $r['cust_phone'] === '01000000000' && $r['cust_email'] !== '');
+
+        // The customer says "Successful" but PayStation still says processing: nothing happens.
+        $this->browserReturn(['status' => 'Successful', 'invoice_number' => $order->public_code, 'trx_id' => 'FAKE'])->assertStatus(400);
+        $this->assertSame(0, Ticket::query()->count());
+
+        $trx = $this->settle($order);
+        $this->browserReturn(['status' => 'Successful', 'invoice_number' => $order->public_code, 'trx_id' => $trx])
+            ->assertOk()->assertJson(['outcome' => 'paid']);
+        $this->assertSame(Order::STATUS_PAID, $order->fresh()->status);
+        $this->assertSame(2, Ticket::query()->where('order_id', $order->id)->count());
+        Http::assertSent(fn (HttpRequest $r) => $r->url() === self::SANDBOX.'/transaction-status' && $r->header('merchantId') === [self::MERCHANT]);
+
+        // Repeats (another browser hit, then the Merchant IPN, POST JSON) are duplicates: no second set of tickets.
+        $this->browserReturn(['status' => 'Successful', 'invoice_number' => $order->public_code, 'trx_id' => $trx])->assertJson(['outcome' => 'duplicate']);
+        $this->postJson('/api/payments/paystation/callback', ['invoice_number' => $order->public_code, 'trx_status' => 'Success', 'trx_id' => $trx, 'trx_amount' => 1000])
+            ->assertOk()->assertJson(['outcome' => 'duplicate']);
+        $this->assertSame(2, Ticket::query()->where('order_id', $order->id)->count());
+        $this->assertSame('trx:'.$trx, Payment::query()->value('last_provider_event_id'));
+    }
+
+    public function test_callback_parameters_alone_never_issue_tickets(): void
+    {
+        [, , $type] = $this->publishedEvent();
+        [$order] = $this->buy($type);
+        $hint = ['status' => 'Successful', 'invoice_number' => $order->public_code, 'trx_id' => 'X1'];
+
+        $this->statusDown = true; // status API unreachable
+        $this->browserReturn($hint)->assertStatus(400);
+        $this->statusDown = false;
+
+        unset($this->ledger[$order->public_code]); // PayStation has never heard of it
+        $this->browserReturn($hint)->assertStatus(400);
+        $this->postJson('/api/payments/paystation/callback', ['invoice_number' => $order->public_code, 'trx_status' => 'Success', 'trx_amount' => 500])->assertStatus(400);
+
+        $this->ledger[$order->public_code] = ['trx_status' => 'refund', 'payment_amount' => '500', 'trx_id' => 'X1'];
+        $this->browserReturn($hint)->assertStatus(400);
+
+        $this->assertSame(0, Ticket::query()->count());
+        $this->assertSame(Order::STATUS_PENDING_PAYMENT, $order->fresh()->status);
+        $this->assertSame(4, DB::table('audit_logs')->where('action', 'payment.callback_rejected')->count());
+    }
+
+    public function test_a_confirmed_failure_fails_the_order_and_releases_stock(): void
+    {
+        [, , $type] = $this->publishedEvent(capacity: 5);
+        [$order] = $this->buy($type, 2);
+        $this->ledger[$order->public_code]['trx_status'] = 'Failed';
+
+        // Even if the browser claims success, the provider's answer wins.
+        $this->browserReturn(['status' => 'Successful', 'invoice_number' => $order->public_code])->assertOk()->assertJson(['outcome' => 'failed']);
+        $this->assertSame(Order::STATUS_PAYMENT_FAILED, $order->fresh()->status);
+        $this->assertSame(0, $type->fresh()->reserved_quantity);
+        $this->assertSame(0, Ticket::query()->count());
+    }
+
+    public function test_tampered_or_mismatched_callbacks_are_refused(): void
+    {
+        [, , $type] = $this->publishedEvent();
+        [$order] = $this->buy($type);
+        $trx = $this->settle($order);
+        $ok = ['status' => 'Successful', 'invoice_number' => $order->public_code, 'trx_id' => $trx];
+
+        $this->browserReturn(['invoice_number' => 'OR-AAAAAAAAAA'] + $ok)->assertStatus(400);           // not our invoice
+        $this->browserReturn(['invoice_number' => "' OR 1=1 --"] + $ok)->assertStatus(400);              // malformed
+        $this->browserReturn(['trx_id' => 'SOMEONEELSE1'] + $ok)->assertStatus(400);                      // trx_id differs from PayStation's
+        $this->browserReturn($ok + ['currency' => 'USD'])->assertStatus(400);                              // wrong currency
+        $this->statusOtherInvoice = 'OR-BBBBBBBBBB';
+        $this->browserReturn($ok)->assertStatus(400);                                                      // provider answered for another invoice
+        $this->statusOtherInvoice = null;
+        $this->settle($order, 'Success', '499');
+        $this->browserReturn($ok)->assertStatus(400);                                                      // paid less than the order
+        $this->settle($order, 'Success', '500.01');
+        $this->browserReturn($ok)->assertStatus(400);
+
+        $this->assertSame(0, Ticket::query()->count());
+        $this->assertSame(Order::STATUS_PENDING_PAYMENT, $order->fresh()->status);
+
+        // The real answer still completes it afterwards.
+        $this->settle($order, 'success', '500.00');
+        $this->browserReturn($ok)->assertJson(['outcome' => 'paid']);
+    }
+
+    public function test_refunds_are_manual_records_because_paystation_has_no_refund_api(): void
+    {
+        $sim = app(PaymentGatewayManager::class)->driver('paystation');
+        $this->assertSame([false, true, 'redirect', 'paystation'], [$sim->supportsRefunds(), $sim->supportsServerVerification(), $sim->flow(), $sim->name()]);
+
+        [, , $type] = $this->publishedEvent();
+        [$order] = $this->buy($type);
+        $this->browserReturn(['invoice_number' => $order->public_code, 'trx_id' => $this->settle($order)])->assertJson(['outcome' => 'paid']);
+        $sent = count(Http::recorded());
+
+        $this->actingAs($this->user(Role::SUPER_ADMIN), 'sanctum')->postJson("/api/admin/orders/{$order->public_code}/refund", ['reason' => 'Event moved'])
+            ->assertOk()->assertJsonPath('data.refund_mode', 'manual_record')->assertJsonPath('data.status', 'refunded');
+        $this->assertCount($sent, Http::recorded(), 'no provider call on refund');
+    }
+
+    public function test_registry_and_configuration_failures_are_loud(): void
+    {
+        // Not configured at all (the committed default without PAYSTATION_MERCHANT_ID): not a driver, 404 on its callback.
+        config(['tickabo.payments.drivers.paystation' => null, 'tickabo.payments.driver' => 'simulated']);
+        $this->app->forgetInstance(PaymentGatewayManager::class);
+        $this->getJson('/api/payments/paystation/callback?invoice_number=OR-AAAAAAAAAA')->assertNotFound();
+        config(['tickabo.payments.driver' => 'paystation']);
+        $this->app->forgetInstance(PaymentGatewayManager::class);
+        $this->app->forgetInstance(PaymentGateway::class);
+        try {
+            app(PaymentGateway::class);
+            $this->fail('expected UnknownPaymentDriver');
+        } catch (UnknownPaymentDriver) {
+            $this->addToAssertionCount(1);
+        }
+
+        foreach ([['password' => ''], ['base_url' => 'https://evil.example'], ['base_url' => 'http://sandbox.paystation.com.bd'], ['customer_phone_fallback' => null]] as $bad) {
+            $this->register($bad);
+            try {
+                app(PaymentGatewayManager::class)->driver('paystation');
+                $this->fail('expected InvalidPaymentDriver for '.json_encode($bad));
+            } catch (InvalidPaymentDriver $e) {
+                $this->assertStringNotContainsString(self::PASSWORD, $e->getMessage());
+            }
+        }
+        // Production host needs APP_URL on https.
+        config(['app.url' => 'http://tickabo.test']);
+        $this->register(['base_url' => 'https://api.paystation.com.bd']);
+        $this->expectException(InvalidPaymentDriver::class);
+        app(PaymentGatewayManager::class)->driver('paystation');
+    }
+
+    public function test_a_refused_or_odd_initiation_writes_nothing(): void
+    {
+        [, , $type] = $this->publishedEvent(capacity: 5);
+        $this->initiateOverride = ['status_code' => '1008', 'status' => 'failed', 'message' => 'Duplicate invoice number.'];
+        $this->buy($type)[1]->assertStatus(503);
+        $this->initiateOverride = ['status_code' => '200', 'payment_url' => 'https://phish.example/checkout/x'];
+        $this->buy($type)[1]->assertStatus(503);
+        $this->assertSame([0, 0, 0], [Order::query()->count(), Payment::query()->count(), $type->fresh()->reserved_quantity]);
+
+        // PayStation takes whole taka only.
+        $this->initiateOverride = [];
+        [, , $odd] = $this->publishedEvent(priceMinor: 50050);
+        $this->buy($odd)[1]->assertUnprocessable()->assertJsonValidationErrors('items');
+        $this->assertSame(0, Order::query()->count());
+    }
+
+    public function test_simulated_still_works_and_secrets_never_reach_logs_or_audit(): void
+    {
+        $logged = [];
+        Events::listen(MessageLogged::class, function (MessageLogged $m) use (&$logged) {
+            $logged[] = $m->message.json_encode($m->context);
+        });
+        [, , $type] = $this->publishedEvent(capacity: 10);
+        [$order] = $this->buy($type);
+        $this->browserReturn(['invoice_number' => $order->public_code])->assertStatus(400);
+        $this->browserReturn(['invoice_number' => $order->public_code, 'trx_id' => $this->settle($order)])->assertJson(['outcome' => 'paid']);
+
+        // Switch back to simulated (rollback): new orders are simulated, nothing else changes.
+        $this->register([], 'simulated');
+        $simOrder = $this->order($this->user(Role::CUSTOMER), $type);
+        $this->payCallback($simOrder)->assertJson(['outcome' => 'paid']);
+        $this->assertSame(['paystation', 'simulated'], Payment::query()->orderBy('created_at')->orderBy('id')->pluck('provider')->sort()->values()->all());
+
+        $dump = json_encode(DB::table('audit_logs')->get()).json_encode(DB::table('payments')->get()).implode("\n", $logged);
+        $this->assertStringNotContainsString(self::PASSWORD, $dump);
+        $this->assertStringNotContainsString(self::MERCHANT, $dump);
+    }
+}

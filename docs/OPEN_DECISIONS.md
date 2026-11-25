@@ -98,3 +98,19 @@ Decision (owner, 2026-11-25): gate staff are approved by the event organizer wit
 - **Audit actions.**
   - New: `gate_code.issued` and `gate_code.revoked` (both approval actions in the activity history), `gate_code.joined`, `gate_code.join_failed`, `staff.role_granted`.
   - Reused: `staff.assigned`, `staff.revoked`, `device.registered` and `device.approved`, all with `via: gate_code`.
+
+## OD-003 / OD-006 / OD-029 — provider decided (Task 9)
+
+- **Provider (owner, 2026-11-25): PayStation** (Hosted Checkout; cards, bKash, Nagad, Rocket, Upay, bank). This supersedes the PM's SSLCommerz recommendation. Driver name `paystation`. OD-003 and OD-006 are now decided except for the items below.
+- **Verification:** PayStation signs no callback, so the Transaction Status API is the only, and authoritative, check (docs/PAYMENT_GATEWAYS.md, "PayStation").
+- **Refunds:** PayStation documents no refund API, so refunds stay manual records and finance refunds in the PayStation dashboard.
+- **Settlement (OD-029, owner):**
+  - Payments go to the platform, never the organizer; the organizer has a balance on the platform and asks for payouts during or after the event.
+  - The platform fee is 10% of the gross order value, deducted first; then the gateway charge; the remainder goes to the organizer. Example: ৳2,500 ticket → ৳250 platform → about ৳62.50 PayStation at 2.5% → about ৳2,187.50 organizer.
+  - Recorded as config (`PLATFORM_FEE_PERCENT=10`, `PAYSTATION_CHARGE_PERCENT`); nothing computes balances or payouts yet (separate task).
+  - `pay_with_charge=0`: the platform pays PayStation's charge, consistent with deducting it from proceeds.
+- **Still open:**
+  - PayStation's actual charge rate: the owner to confirm from the merchant agreement and record here.
+  - Partial refunds: out of scope.
+  - Customer phone: PayStation requires `cust_phone` but accounts have no phone, so the configured `PAYSTATION_CUSTOMER_PHONE_FALLBACK` (the platform's support number) is sent; the payer enters their own number at checkout. Collecting a phone at checkout is a product decision for later.
+  - Whole-taka prices: PayStation's `payment_amount` is an integer, so a ticket priced with paisa cannot be paid through it (422 at checkout). Organizers should price in whole taka, or a later task can round.
