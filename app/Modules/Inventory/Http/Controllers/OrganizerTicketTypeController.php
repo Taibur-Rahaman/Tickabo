@@ -53,7 +53,7 @@ final class OrganizerTicketTypeController
         $type = $this->type($model, $ticketType);
         $max = config('tickabo.orders.max_items_per_order');
         $data = $request->validate([
-            'price_minor' => ['sometimes', 'required', 'integer', 'min:1', 'max:100000000'],
+            'price_minor' => ['sometimes', 'required', 'integer', 'min:0', 'max:100000000'], // 0 = complimentary (OD-019)
             'total_quantity' => ['sometimes', 'required', 'integer', 'min:0', 'max:1000000'],
             'max_per_order' => ['sometimes', 'required', 'integer', 'min:1', "max:{$max}"],
             'sale_starts_at' => ['sometimes', 'nullable', 'date'],
@@ -76,6 +76,16 @@ final class OrganizerTicketTypeController
             $terms = [];
             if (array_key_exists('price_minor', $data) && $data['price_minor'] !== $locked->price_minor) {
                 $terms['price_minor'] = $data['price_minor'];
+                $free = TicketType::isComplimentaryPrice($data['price_minor']);
+                if ($free !== $locked->is_complimentary) {
+                    // OD-019: switching between complimentary and paid is stricter than a price change. It is refused
+                    // once ANY order has been placed for the type, even if every unit was later refunded or released,
+                    // so one type never has both free and paid orders behind it.
+                    if (DB::table('order_items')->where('ticket_type_id', $locked->id)->exists()) {
+                        throw ValidationException::withMessages(['price_minor' => 'A ticket type cannot switch between complimentary (price 0) and paid once orders exist for it.']);
+                    }
+                    $terms['is_complimentary'] = $free;
+                }
             }
             foreach (['sale_starts_at', 'sale_ends_at'] as $k) {
                 if (array_key_exists($k, $data)) {
@@ -159,6 +169,7 @@ final class OrganizerTicketTypeController
             'name' => $t->name,
             'status' => $t->status,
             'price_minor' => $t->price_minor,
+            'is_complimentary' => $t->is_complimentary,
             'currency' => $t->currency,
             'total_quantity' => $t->total_quantity,
             'reserved_quantity' => $t->reserved_quantity,

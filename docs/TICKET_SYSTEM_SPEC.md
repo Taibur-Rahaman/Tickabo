@@ -86,7 +86,18 @@ No policy is assumed here. Before implementation, decide:
 - how partial order refunds affect individual tickets;
 - how already-validated tickets are handled;
 - how offline devices learn about revocation;
-- whether complimentary/zero-price tickets are allowed and under what permissions.
+- whether complimentary/zero-price tickets are allowed and under what permissions (decided: see below).
+
+### 8.1 Complimentary (zero-price) tickets — OD-019, Task 11
+
+Allowed, under these rules:
+- **Who:** only an organizer (or a Super Admin / Admin holding `ticket_types.manage` for that organizer) creates a complimentary type, on its own event, through the normal ticket-type endpoint with `price_minor: 0`. Customers and other organizers get 404. There are no discount, promo or partial-discount codes in v1, no bulk issue and no transfer.
+- **What it is:** a normal ticket type with `price_minor = 0` and `is_complimentary = true`. The flag follows the price and the database enforces price 0 ⇔ complimentary; negative prices are impossible.
+- **Ordering:** customers order it like any type, within `max_per_order` and stock. If the order total is 0, no payment driver is called and no payment row is created; the order is `paid` immediately (`"payment": null`) and tickets are issued in the same transaction by the same issuance path as paid orders (same ticket records, HMAC credentials, inventory commit; idempotent per order).
+- **Validation:** identical to paid tickets: in gate snapshots, first-scan-wins online and offline, `already_used` on repeat, OD-018 admit-only override, never for refunded/cancelled tickets.
+- **Changes:** price and sale window lock once any unit is sold or reserved. A type never switches between free and paid once any order exists for it.
+- **Refunds:** organizer/admin only, recorded as `manual_record` (no money moved). Credentials are revoked; a consumed ticket stays counted as sold.
+- **Audit:** `ticket_type.created` (with `is_complimentary`), and for each zero-total order `order.created` and `tickets.issued` (`complimentary: true`, `payment: none`). All appear in the organizer's activity history.
 
 ## 9. Acceptance criteria
 

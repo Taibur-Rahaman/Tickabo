@@ -15,8 +15,9 @@ use App\Modules\Tickets\Services\TicketIssuer;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Applies VERIFIED payment events. This is the only path that marks an order paid and the only
- * caller of TicketIssuer. It accepts a VerifiedPaymentEvent, which only a PaymentGateway can
+ * Applies VERIFIED payment events. This is the only path that marks an order WITH MONEY DUE paid and
+ * the only caller of TicketIssuer for such orders (zero-total complimentary orders, OD-019, are paid and
+ * issued by OrderService::create because there is nothing to verify). It accepts a VerifiedPaymentEvent, which only a PaymentGateway can
  * produce after authenticating the callback — a browser redirect cannot reach this code.
  *
  * Idempotent: duplicate or replayed callbacks are recognised under a row lock and change nothing.

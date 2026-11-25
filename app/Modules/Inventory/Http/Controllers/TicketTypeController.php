@@ -24,7 +24,8 @@ final class TicketTypeController
         $data = $request->validate([
             'name' => ['required', 'string', 'max:100'],
             // Integer paisa only. 'integer' + 'decimal:0' style strictness: floats like 10.5 are rejected.
-            'price_minor' => ['required', 'integer', 'min:1', 'max:100000000'],
+            // 0 = complimentary type (OD-019); negative prices are rejected here and impossible in the schema.
+            'price_minor' => ['required', 'integer', 'min:0', 'max:100000000'],
             'total_quantity' => ['required', 'integer', 'min:1', 'max:1000000'],
             'max_per_order' => ['nullable', 'integer', 'min:1', 'max:'.config('tickabo.orders.max_items_per_order')],
             'sale_starts_at' => ['nullable', 'date'],
@@ -38,6 +39,7 @@ final class TicketTypeController
             'event_id' => $model->id,
             'name' => $data['name'],
             'price_minor' => $data['price_minor'],
+            'is_complimentary' => TicketType::isComplimentaryPrice($data['price_minor']),
             'currency' => config('tickabo.currency'),
             'total_quantity' => $data['total_quantity'],
             'max_per_order' => $data['max_per_order'] ?? config('tickabo.orders.max_items_per_order'),
@@ -46,12 +48,13 @@ final class TicketTypeController
             'status' => 'on_sale',
         ]);
         $this->audit->record('ticket_type.created', 'success', $request->user()->id, 'ticket_type', $type->id, [
-            'event_id' => $model->id, 'price_minor' => $type->price_minor, 'total_quantity' => $type->total_quantity,
+            'event_id' => $model->id, 'price_minor' => $type->price_minor, 'is_complimentary' => $type->is_complimentary,
+            'total_quantity' => $type->total_quantity,
         ]);
 
         return response()->json(['data' => [
             'id' => $type->id, 'name' => $type->name, 'price_minor' => $type->price_minor,
-            'currency' => $type->currency, 'total_quantity' => $type->total_quantity, 'available' => $type->total_quantity,
+            'is_complimentary' => $type->is_complimentary, 'currency' => $type->currency, 'total_quantity' => $type->total_quantity, 'available' => $type->total_quantity,
         ]], 201);
     }
 }

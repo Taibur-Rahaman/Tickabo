@@ -38,6 +38,8 @@ final class OrderController
         }
 
         $data = $this->present($order->fresh());
+        // OD-019: a zero-total order comes back already paid with "payment": null (no driver, no payment row,
+        // nothing to redirect to). Its tickets are listed by GET /api/orders/{code} and GET /api/tickets.
         if ($data['payment']) {
             // OD-026: redirect gateways (EPS, SSLCommerz, ...) send the browser here. Null for simulated.
             $data['payment']['redirect_url'] = $order->paymentRedirectUrl;

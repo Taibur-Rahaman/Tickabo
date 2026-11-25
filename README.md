@@ -157,3 +157,7 @@ Requires `OFFLINE_SNAPSHOT_SIGNING_SECRET_KEY` to be set: its public half is pin
 
 - Payments go through `PaymentGatewayManager` (OD-026). A gateway is a driver class + a `payments.drivers.<name>` config block + `PAYMENT_DRIVER=<name>`; unknown or mis-declared drivers fail loudly. `simulated` is still the only live driver. Callbacks: `POST /api/payments/{driver}/callback` (the simulated URL is unchanged). `POST /api/orders` now also returns `data.payment.redirect_url` (null for simulated); refund responses include `refund_mode` (`manual_record` for simulated). Guide: `docs/PAYMENT_GATEWAYS.md`.
 - Activity history (OD-027), read-only: `GET /api/organizer/activity`, `GET /api/organizer/events/{event}/activity`, `GET /api/admin/activity` (Super Admin or explicit `admin.activity.view`). Filters: `action` (comma list), `approvals=1`, `resource_type`, `event_id`, `actor_user_id`, `from`, `to`, `result`, `per_page` (≤100). See `docs/AUTH_RBAC.md` "Activity history".
+
+## Task 11 — complimentary tickets (OD-019)
+
+- An organizer creates a free type with `price_minor: 0` on the normal ticket-type endpoint; responses carry `is_complimentary`. Orders whose total is 0 are paid on creation with `"payment": null`, with no payment driver and no payment row, and the tickets are issued immediately. Everything else (validation, snapshots, overrides, refunds, price lock) is the same as paid tickets. Migration: `2026_11_25_000100_add_complimentary_ticket_types`. See `docs/TICKET_SYSTEM_SPEC.md` §8.1.
