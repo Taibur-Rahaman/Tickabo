@@ -13,6 +13,19 @@ return [
         // How long reserved inventory is held while the customer pays.
         'reservation_ttl_minutes' => (int) env('TICKABO_RESERVATION_TTL_MINUTES', 15),
         'max_items_per_order' => (int) env('TICKABO_MAX_ITEMS_PER_ORDER', 10),
+        // OD-028 (Task 12): POST /api/orders is limited per signed-in user AND per client IP; both must pass.
+        // Per user stops one account hammering checkout. Per IP stops one machine cycling many accounts, and is
+        // set well above the per-user limit because Bangladeshi mobile carriers put many real buyers behind
+        // one carrier-grade NAT address. Lower it only if attacks come from single IPs.
+        'rate_limit_per_user_per_minute' => (int) env('RATE_LIMIT_ORDERS_PER_USER_PER_MINUTE', env('RATE_LIMIT_ORDERS_PER_MINUTE', 10)),
+        'rate_limit_per_ip_per_minute' => (int) env('RATE_LIMIT_ORDERS_PER_IP_PER_MINUTE', 60),
+    ],
+
+    // OD-028 (Task 12): GET /api/events is cached for this many seconds (0 = off) in the app's normal cache
+    // store (CACHE_STORE). Any event write invalidates it at once. It never affects ordering: OrderService
+    // always reads and locks the ticket_type rows itself.
+    'events' => [
+        'list_cache_ttl_seconds' => (int) env('TICKABO_EVENT_LIST_CACHE_TTL', 60),
     ],
 
     'payments' => [
@@ -66,11 +79,13 @@ return [
         'scan_per_minute' => (int) env('RATE_LIMIT_SCAN_PER_MINUTE', 120),
         'sync_per_minute' => (int) env('RATE_LIMIT_SYNC_PER_MINUTE', 30),
         'payment_callback_per_minute' => (int) env('RATE_LIMIT_PAYMENT_CALLBACK_PER_MINUTE', 60),
-        'orders_per_minute' => (int) env('RATE_LIMIT_ORDERS_PER_MINUTE', 10),
+        'orders_per_minute' => (int) env('RATE_LIMIT_ORDERS_PER_MINUTE', 10), // superseded by orders.rate_limit_per_user_per_minute (Task 12); kept so old .env files still work
         'register_per_minute' => (int) env('RATE_LIMIT_REGISTER_PER_MINUTE', 5),
         'password_reset_per_minute' => (int) env('RATE_LIMIT_PASSWORD_RESET_PER_MINUTE', 3),
         'password_change_per_minute' => (int) env('RATE_LIMIT_PASSWORD_CHANGE_PER_MINUTE', 5),
         'admin_per_minute' => (int) env('RATE_LIMIT_ADMIN_PER_MINUTE', 60),
+        // Public event pages (list, detail, ticket types), per IP. Same 60/min as the previous inline throttle:60,1.
+        'public_read_per_minute' => (int) env('RATE_LIMIT_PUBLIC_READ_PER_MINUTE', 60),
         'ticket_rotate_per_minute' => (int) env('RATE_LIMIT_TICKET_ROTATE_PER_MINUTE', 5),
     ],
 

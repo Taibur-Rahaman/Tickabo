@@ -34,9 +34,9 @@ Route::post('auth/login', [AuthController::class, 'login'])->middleware('throttl
 Route::post('auth/register', [AccountController::class, 'register'])->middleware('throttle:register')->name('auth.register');
 Route::post('auth/password/forgot', [PasswordResetController::class, 'forgot'])->middleware('throttle:password-forgot')->name('auth.password.forgot');
 Route::post('auth/password/reset', [PasswordResetController::class, 'reset'])->middleware('throttle:password-reset')->name('auth.password.reset');
-Route::get('events', [PublicEventController::class, 'index'])->middleware('throttle:60,1')->name('events.public.index');
-Route::get('events/{code}', [PublicEventController::class, 'show'])->middleware('throttle:60,1')->name('events.public.show');
-Route::get('events/{code}/ticket-types', [PublicEventController::class, 'ticketTypes'])->middleware('throttle:60,1')->name('events.public.ticket-types');
+Route::get('events', [PublicEventController::class, 'index'])->middleware('throttle:public-read')->name('events.public.index');
+Route::get('events/{code}', [PublicEventController::class, 'show'])->middleware('throttle:public-read')->name('events.public.show');
+Route::get('events/{code}/ticket-types', [PublicEventController::class, 'ticketTypes'])->middleware('throttle:public-read')->name('events.public.ticket-types');
 // Server-to-server payment provider callback: HMAC signature required, rate limited.
 Route::post('payments/simulated/callback', PaymentCallbackController::class)->defaults('driver', 'simulated')->middleware('throttle:payment-callback')->name('payments.simulated.callback');
 // OD-026: one callback URL per registered driver (e.g. /api/payments/eps/callback), no route edits per gateway.

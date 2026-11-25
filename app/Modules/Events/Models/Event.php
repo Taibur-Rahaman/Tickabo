@@ -2,11 +2,13 @@
 
 namespace App\Modules\Events\Models;
 
+use App\Modules\Events\Services\EventListCache;
 use App\Modules\Inventory\Models\TicketType;
 use App\Support\PublicCode;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\DB;
 
 class Event extends Model
 {
@@ -27,6 +29,12 @@ class Event extends Model
 
     protected static function booted(): void
     {
+        // OD-028: any event write refreshes the cached public list, after the transaction commits (so a reader
+        // can never re-cache the old row under the new generation). Runs at once when there is no transaction.
+        $refreshList = fn () => DB::afterCommit(fn () => EventListCache::invalidate());
+        static::saved($refreshList);
+        static::deleted($refreshList);
+
         static::creating(function (Event $event) {
             // Always server-generated; never accepted from a request.
             $event->public_code = PublicCode::unique('EV', 6, fn ($c) => static::query()->where('public_code', $c)->exists());

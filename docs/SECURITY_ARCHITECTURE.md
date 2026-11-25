@@ -69,3 +69,28 @@ Before production:
 - review dependencies and secrets;
 - verify backup/restore and incident response;
 - document known limitations and obtain product-owner acceptance.
+
+## High-traffic readiness as built (OD-028, Task 12)
+
+**Order creation limits.** `POST /api/orders` must pass two limits, and the first one exhausted answers 429:
+- 10 per minute per signed-in user (`RATE_LIMIT_ORDERS_PER_USER_PER_MINUTE`, falling back to the older `RATE_LIMIT_ORDERS_PER_MINUTE`);
+- 60 per minute per client IP (`RATE_LIMIT_ORDERS_PER_IP_PER_MINUTE`).
+
+The per-IP limit is deliberately loose, because many real buyers on one mobile carrier share a NAT address. Seat holding is still bounded by the 15-minute reservation and `max_per_order`.
+
+**Callbacks and public reads.**
+- Payment callbacks keep their existing per-IP limit.
+- Initiating a payment has no route of its own: it happens inside order creation, so the order limits cover it.
+- Public event pages (list, detail, ticket types) use the named `public-read` limiter: 60 per minute per IP, the same as the previous inline `throttle:60,1`.
+
+**What a throttled request gets.**
+- Every named limiter answers `429` with `Retry-After` and `X-RateLimit-*` headers.
+- The body is `{"message": "Too Many Attempts.", "retry_after": <seconds>}`, the same shape as the other API errors.
+- It also writes one warning log line, `rate_limited`, with `limiter`, `key_type`, `route` and `method`. The line never contains an IP, user id, email or device id.
+
+**Event list cache.**
+- `GET /api/events` is cached for `TICKABO_EVENT_LIST_CACHE_TTL` seconds (default 60; 0 turns it off) in the normal `CACHE_STORE`.
+- It is invalidated after any event write commits: create, update, publish, unpublish, cancel or delete.
+- The list carries no price or availability, and ordering never reads it: `OrderService` locks and re-reads `ticket_types` itself. A stale list can therefore never cause an oversell.
+
+**Out of scope (OD-028).** CAPTCHA, waiting room, WAF, read replica, Redis, and any change to locking or the 15-minute hold.

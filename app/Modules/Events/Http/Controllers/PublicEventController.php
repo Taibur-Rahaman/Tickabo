@@ -3,6 +3,7 @@
 namespace App\Modules\Events\Http\Controllers;
 
 use App\Modules\Events\Models\Event;
+use App\Modules\Events\Services\EventListCache;
 use App\Modules\Inventory\Models\TicketType;
 use App\Support\PublicCode;
 use Illuminate\Http\JsonResponse;
@@ -25,6 +26,14 @@ final class PublicEventController
             'to' => ['nullable', 'date'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:50'],
         ]);
+        $page = max(1, (int) $request->query('page', 1));
+
+        // OD-028: served from a short cache (see EventListCache). Validation runs first, so bad input is never cached.
+        return response()->json(EventListCache::remember($data + ['page' => $page], fn () => $this->listEvents($data, $page)));
+    }
+
+    private function listEvents(array $data, int $pageNumber): array
+    {
         $query = Event::query()
             ->where('status', Event::STATUS_PUBLISHED)
             ->where('starts_at', '>=', now())
@@ -41,9 +50,9 @@ final class PublicEventController
             $to = Carbon::parse($data['to'])->utc();
             $query->where('starts_at', '<=', preg_match('/^\d{4}-\d{2}-\d{2}$/', $data['to']) ? $to->endOfDay() : $to);
         }
-        $page = $query->paginate($data['per_page'] ?? 20, ['id', 'public_code', 'title', 'venue', 'timezone', 'starts_at', 'ends_at']);
+        $page = $query->paginate($data['per_page'] ?? 20, ['id', 'public_code', 'title', 'venue', 'timezone', 'starts_at', 'ends_at'], 'page', $pageNumber);
 
-        return response()->json([
+        return [
             'data' => collect($page->items())->map(fn (Event $e) => [
                 'public_code' => $e->public_code,
                 'title' => $e->title,
@@ -53,7 +62,7 @@ final class PublicEventController
                 'ends_at' => $e->ends_at?->toIso8601ZuluString(),
             ])->all(),
             'meta' => ['current_page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'per_page' => $page->perPage(), 'total' => $page->total()],
-        ]);
+        ];
     }
 
     /** Public ticket types of a PUBLISHED event: active types only, available count only (no reserved/sold). */
