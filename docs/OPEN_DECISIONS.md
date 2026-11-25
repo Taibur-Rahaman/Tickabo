@@ -32,6 +32,14 @@ Still open after Task 1: OD-007 comparator wording (see README "Offline conflict
 
 **Resolved in Task 4 (A2 vs A6):** the hash-only credential could not be shown twice. The QR is now HMAC-derived (A6 row above), so the account page re-derives the same QR from the stored ticket id and active version; nothing raw is stored. Offline snapshots and the scanner still use only the stored hash.
 
+**Task 10 implementation (2026-11-25):** delivery = account page + one email per order, as decided in A2.
+- The email is sent at issuance, after the issuing transaction commits (verified payment, or zero-total order per OD-019), to the order owner only. It carries each ticket's details, its QR (same value as the account page) and a link to the authenticated account page keyed by the public ticket code.
+- A mail failure never blocks, fails or rolls back issuance. Tickets are always on the account page.
+- Per-ticket status `email_status` = pending | sent | failed (NULL for tickets issued before Task 10).
+- Retry is deduped on ticket id: a ticket marked `sent` is never emailed again. Resend is the operator command `tickabo:resend-ticket-email` (one order, or `--all-failed`), rate limited per order per hour. No customer resend button in v1.
+- QR images come from a small in-house encoder (no new dependency, no GD); see TICKET_SYSTEM_SPEC.md §7.1.
+- Open for later: queued delivery (Phase 3), PDF attachment (only if the owner asks), a customer resend action, and whether the scheduler should run `--all-failed` automatically.
+
 ## Blocking decisions
 
 | ID | Decision needed | Why it matters | Suggested owner/status |

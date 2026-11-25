@@ -93,6 +93,12 @@ return [
     'tickets' => [
         // HMAC key for QR credentials (OD-014/A6). Generate per environment: `openssl rand -hex 32`. Never commit a real value.
         'qr_secret' => env('TICKET_QR_SECRET'),
+        // Task 10 (OD-004 / A2): the ticket email links each ticket to this authenticated account page, as
+        // <account_url>/<TK-code>. The page must require sign-in; the code alone grants nothing.
+        // Empty = APP_URL + /account/tickets.
+        'account_url' => env('TICKET_ACCOUNT_URL'),
+        // Operator resends (tickabo:resend-ticket-email) allowed per order per hour, so it cannot spam an address.
+        'email_resend_per_hour' => (int) env('TICKET_EMAIL_RESEND_PER_HOUR', 3),
     ],
 
     'auth' => [

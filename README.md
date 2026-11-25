@@ -181,3 +181,18 @@ Requires `OFFLINE_SNAPSHOT_SIGNING_SECRET_KEY` to be set: its public half is pin
 - New payment driver `paystation` (Hosted Checkout), registered only when `PAYSTATION_MERCHANT_ID` is set. `PAYMENT_DRIVER` stays `simulated` until the go-live checklist in `docs/PAYMENT_GATEWAYS.md` ("PayStation") is complete.
 - Tests never reach the network (`Http::fake`); nothing extra to run.
 - New: `GET /api/payments/{driver}/callback` (the customer's browser coming back from PayStation), handled exactly like the POST callback.
+
+## Task 10 — ticket email delivery
+
+Tickets are emailed to the order owner as soon as they are issued (one email per order, QR images inline). A mail failure never blocks or undoes an order: the tickets stay on the account page and the email is marked `failed` per ticket. Production needs real SMTP in `.env` (`MAIL_MAILER=smtp`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_SCHEME`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM_ADDRESS`). Never use `MAIL_MAILER=log` in production: it writes whole emails, QR images included, into the log.
+
+Run `php artisan migrate` after deploying (adds `tickets.email_status` / `email_sent_at`).
+
+Re-send emails that failed (never re-sends a ticket already sent; max `TICKET_EMAIL_RESEND_PER_HOUR` per order):
+
+    php artisan tickabo:resend-ticket-email OR-XXXXXXXXXX
+    php artisan tickabo:resend-ticket-email --all-failed
+
+Optional: add the sweep to the cron/scheduler next to `tickabo:expire-reservations`, e.g. every 15 minutes.
+
+New `.env` keys: `MAIL_TIMEOUT` (default 10 s), `TICKET_ACCOUNT_URL` (default `APP_URL/account/tickets`), `TICKET_EMAIL_RESEND_PER_HOUR` (default 3). Details: docs/TICKET_SYSTEM_SPEC.md §7.1.
