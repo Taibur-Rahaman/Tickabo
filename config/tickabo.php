@@ -21,6 +21,14 @@ return [
         'rate_limit_per_ip_per_minute' => (int) env('RATE_LIMIT_ORDERS_PER_IP_PER_MINUTE', 60),
     ],
 
+    // OD-030 (Task 14): one-step gate staff onboarding with organizer-issued Gate Codes.
+    'gate_codes' => [
+        // Attempts to join with a code: per signed-in user and per client IP. A code has ~50 bits of entropy,
+        // so these limits make guessing hopeless; they mostly stop scripted probing.
+        'join_per_user_per_minute' => (int) env('RATE_LIMIT_GATE_CODE_JOIN_PER_USER_PER_MINUTE', 5),
+        'join_per_ip_per_minute' => (int) env('RATE_LIMIT_GATE_CODE_JOIN_PER_IP_PER_MINUTE', 30),
+    ],
+
     // OD-028 (Task 12): GET /api/events is cached for this many seconds (0 = off) in the app's normal cache
     // store (CACHE_STORE). Any event write invalidates it at once. It never affects ordering: OrderService
     // always reads and locks the ticket_type rows itself.

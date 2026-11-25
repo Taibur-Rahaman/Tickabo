@@ -29,6 +29,7 @@ final class ActivityQuery
         'event.published', 'event.unpublished', 'event.cancelled',
         'order.refunded',
         'validation.override_admit',
+        'gate_code.issued', 'gate_code.revoked', // Task 14 (OD-030): issuing a Gate Code approves its holders
     ];
 
     /** Tables whose rows belong to exactly one event via event_id. */
@@ -39,11 +40,12 @@ final class ActivityQuery
         'order' => 'orders',
         'ticket' => 'tickets',
         'validation_event' => 'validation_events',
+        'gate_code' => 'gate_codes', // Task 14
     ];
 
     public const RESOURCE_TYPES = [
         'organizer', 'event', 'ticket_type', 'gate', 'staff_assignment', 'order', 'ticket',
-        'validation_event', 'payment', 'device', 'sync_batch', 'user',
+        'validation_event', 'payment', 'device', 'sync_batch', 'user', 'gate_code',
     ];
 
     public const RESULTS = ['success', 'denied', 'failure', 'info'];

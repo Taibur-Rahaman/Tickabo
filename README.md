@@ -168,3 +168,10 @@ Requires `OFFLINE_SNAPSHOT_SIGNING_SECRET_KEY` to be set: its public half is pin
 - Throttled requests on any named limiter get 429 + `Retry-After` and one `rate_limited` warning log line, with no personal data.
 - `GET /api/events` is cached for 60 s and refreshed on any event change.
 - New env keys are in `.env.example`; details in `docs/SECURITY_ARCHITECTURE.md` (last section).
+
+## Task 14 — one-code gate staff onboarding (OD-030)
+
+- An organizer issues a Gate Code per event + gate (`POST /api/organizer/events/{event}/gate-codes`); the response shows the code once.
+- Staff open `/scanner`, sign in, enter the code under "2 · Gate code", and can scan straight away, online and offline.
+- Revoking the code (`…/gate-codes/{id}/revoke`) or removing the staff member stops validation immediately.
+- Migration: `2026_11_25_000200_create_gate_codes_table`. Details: `docs/OPEN_DECISIONS.md` (OD-030 implementation notes) and `docs/AUTH_RBAC.md`.

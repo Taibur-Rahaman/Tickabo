@@ -117,3 +117,19 @@ Device keys: `PATCH /api/admin/devices/{device}` (Super Admin, or an Admin with 
 - Use it when the phone generated its keypair after the device was registered.
 - Offline events already signed with the previous key fail verification on sync, because the server always checks the current key. Sync the phone's queue before changing its key.
 - A revoked device cannot get a new key (409); register a new device instead.
+
+### Gate Codes (Task 14, OD-030)
+
+**Organizer** (`staff.manage` on the event's organizer; same 403-and-audit convention as the Task 5 staff endpoints):
+- `POST /api/organizer/events/{event}/gate-codes` `{gate_id, expires_at?}` issues the code and returns the plain code once.
+- `GET /api/organizer/events/{event}/gate-codes` lists codes (never the code itself or its hash).
+- `POST /api/organizer/events/{event}/gate-codes/{id}/revoke` `{reason}` revokes the code and every assignment made with it.
+
+**Staff (any signed-in, active account):** `POST /api/scanner/join` `{code, public_key?, device_name?, event_id?, gate_id?}`.
+- It sends no device headers, or the phone's current ones.
+- One transaction: staff role if missing, device (reused or new, approved automatically), assignment for the code's event + gate.
+- It returns the device token (new devices only, once) and the signed snapshot.
+
+Nobody can self-assign without a code: the Task 5 assignment endpoint still needs `staff.manage`.
+
+Validation checks are unchanged. Every online scan and snapshot request needs an active assignment within its window, and offline sync re-checks the assignment when the batch arrives. So removal or code revocation stops validation at once, including scans made from a still-valid snapshot.

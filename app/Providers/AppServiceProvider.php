@@ -76,6 +76,11 @@ class AppServiceProvider extends ServiceProvider
             return $this->app->isProduction() ? $rule->uncompromised() : $rule;
         });
 
+        // OD-030 (Task 14): staff joining a gate with a Gate Code.
+        RateLimiter::for('gate-code-join', fn (Request $r) => [
+            Limit::perMinute(config('tickabo.gate_codes.join_per_user_per_minute'))->by('gatejoin:'.($r->user()?->id ?: $r->ip()))->response(self::throttled('gate-code-join', 'user')),
+            Limit::perMinute(config('tickabo.gate_codes.join_per_ip_per_minute'))->by('gatejoin-ip:'.$r->ip())->response(self::throttled('gate-code-join', 'ip')),
+        ]);
         RateLimiter::for('public-read', fn (Request $r) => Limit::perMinute($limits['public_read_per_minute'])->by('public:'.$r->ip())->response(self::throttled('public-read', 'ip')));
         // OD-028 (Task 12): both limits apply; the first one exhausted answers 429.
         RateLimiter::for('orders', fn (Request $r) => [
