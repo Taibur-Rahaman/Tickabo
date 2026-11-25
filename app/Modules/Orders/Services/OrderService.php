@@ -12,6 +12,7 @@ use App\Modules\Orders\Models\OrderItem;
 use App\Modules\Orders\Models\Payment;
 use App\Modules\Orders\Payments\PaymentDriver;
 use App\Modules\Orders\Payments\PaymentGatewayManager;
+use App\Modules\Tickets\Services\TicketIssuer;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -21,19 +22,22 @@ final class OrderService
         private readonly InventoryService $inventory,
         private readonly PaymentGatewayManager $gateways,
         private readonly AuditLogger $audit,
+        private readonly TicketIssuer $issuer,
     ) {}
 
     /**
      * Creates a pending order, reserves inventory and opens a payment attempt — all or nothing.
      * Prices and totals come from the database, never from the request.
      *
+     * OD-019: when the total is 0 (every line is a complimentary type) there is nothing to pay. No payment
+     * driver is resolved or called and no Payment row is written; the order is paid and its tickets are
+     * issued in the same transaction, through the same InventoryService::commit + TicketIssuer path a
+     * verified payment uses.
+     *
      * @param  array<string,int>  $lines  ticket_type_id => quantity
      */
     public function create(User $customer, array $lines): Order
     {
-        // Resolved per order (not per service instance), so a PAYMENT_DRIVER change applies to the next order
-        // and a misconfigured driver fails here, loudly, before anything is reserved or written.
-        $gateway = $this->gateways->active();
         $types = TicketType::query()->whereIn('id', array_keys($lines))->get()->keyBy('id');
         if ($types->count() !== count($lines)) {
             throw ValidationException::withMessages(['items' => 'Unknown ticket type.']);
@@ -58,8 +62,15 @@ final class OrderService
             }
             $total += $t->price_minor * $qty; // integer arithmetic only
         }
+        $free = $total === 0;
+        // Resolved per order (not per service instance), so a PAYMENT_DRIVER change applies to the next order
+        // and a misconfigured driver fails here, loudly, before anything is reserved or written.
+        // A zero-total order never touches the payment module.
+        $gateway = $free ? null : $this->gateways->active();
+        $issuedIds = [];
 
-        $order = DB::transaction(function () use ($customer, $event, $lines, $types, $total, $currency, $gateway) {
+        $order = DB::transaction(function () use ($customer, $event, $lines, $types, $total, $currency, $gateway, $free, &$issuedIds) {
+            $issuedIds = []; // reset on a deadlock retry: the rolled-back attempt issued nothing
             $order = Order::create([
                 'user_id' => $customer->id,
                 'event_id' => $event->id,
@@ -79,6 +90,16 @@ final class OrderService
                     'unit_price_minor' => $types[$id]->price_minor,
                     'line_total_minor' => $types[$id]->price_minor * $qty,
                 ]);
+            }
+
+            if ($free) {
+                // Same issuance path as a verified payment. Idempotent per order: commit() skips converted
+                // reservations and TicketIssuer skips existing (order_item_id, sequence) slots.
+                $this->inventory->commit($order->id);
+                $issuedIds = array_map(fn ($i) => $i['ticket']->id, $this->issuer->issueForOrder($order));
+                $order->forceFill(['status' => Order::STATUS_PAID, 'paid_at' => now()])->save();
+
+                return $order;
             }
 
             $init = $gateway->initiate($order);
@@ -103,7 +124,13 @@ final class OrderService
             return $order;
         }, attempts: 3); // retried automatically if the database reports a deadlock
 
-        $this->audit->record('order.created', 'success', $customer->id, 'order', $order->id, ['total_minor' => $total, 'event_id' => $event->id]);
+        $this->audit->record('order.created', 'success', $customer->id, 'order', $order->id,
+            ['total_minor' => $total, 'event_id' => $event->id] + ($free ? ['complimentary' => true] : []));
+        if ($free) {
+            $this->audit->record('tickets.issued', 'success', $customer->id, 'order', $order->id, [
+                'ticket_ids' => $issuedIds, 'complimentary' => true, 'payment' => 'none',
+            ]);
+        }
 
         return $order;
     }

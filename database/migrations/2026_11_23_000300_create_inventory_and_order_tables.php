@@ -31,7 +31,7 @@ return new class extends Migration
         });
 
         Constraints::check('ticket_types', 'chk_ticket_types_inventory', 'reserved_quantity + sold_quantity <= total_quantity');
-        // Zero price is blocked until a complimentary-ticket policy is approved (OD-019).
+        // Zero price was blocked until OD-019; 2026_11_25_000100 replaces this with chk_ticket_types_price_kind.
         Constraints::check('ticket_types', 'chk_ticket_types_price_positive', 'price_minor > 0');
         Constraints::check('ticket_types', 'chk_ticket_types_max_per_order', 'max_per_order >= 1');
 

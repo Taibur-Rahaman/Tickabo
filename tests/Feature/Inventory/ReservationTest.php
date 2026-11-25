@@ -48,7 +48,8 @@ class ReservationTest extends TestCase
         ])->assertCreated()->assertJsonPath('data.total_minor', 370368)->assertJsonPath('data.currency', 'BDT');
     }
 
-    public function test_fractional_prices_and_zero_prices_are_rejected(): void
+    /** Task 11 (OD-019) changed this test: price 0 used to be rejected and now creates a complimentary type. */
+    public function test_fractional_and_negative_prices_are_rejected_and_zero_is_complimentary(): void
     {
         $org = $this->organizer();
         [$event] = $this->publishedEvent($org);
@@ -58,8 +59,11 @@ class ReservationTest extends TestCase
             'name' => 'VIP', 'price_minor' => 1500.5, 'total_quantity' => 10,
         ])->assertStatus(422);
         $this->actingAs($organizer, 'sanctum')->postJson("/api/organizer/events/{$event->id}/ticket-types", [
-            'name' => 'Free', 'price_minor' => 0, 'total_quantity' => 10,
+            'name' => 'Minus', 'price_minor' => -1, 'total_quantity' => 10,
         ])->assertStatus(422);
+        $this->actingAs($organizer, 'sanctum')->postJson("/api/organizer/events/{$event->id}/ticket-types", [
+            'name' => 'Free', 'price_minor' => 0, 'total_quantity' => 10,
+        ])->assertCreated()->assertJsonPath('data.is_complimentary', true);
         $this->actingAs($organizer, 'sanctum')->postJson("/api/organizer/events/{$event->id}/ticket-types", [
             'name' => 'VIP', 'price_minor' => 150000, 'total_quantity' => 10,
         ])->assertCreated();

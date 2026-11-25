@@ -42,4 +42,30 @@ final class Constraints
 
         throw new InvalidArgumentException("Unsupported database driver for CHECK constraints: {$driver}");
     }
+
+    /** Removes a constraint created by check(). Used when a later decision replaces a rule (e.g. OD-019). */
+    public static function drop(string $table, string $name): void
+    {
+        if (! preg_match('/^[a-z_]+$/', $table) || ! preg_match('/^[a-z_]+$/', $name)) {
+            throw new InvalidArgumentException('Invalid identifier.');
+        }
+
+        $driver = DB::connection()->getDriverName();
+
+        if (in_array($driver, ['mysql', 'mariadb'], true)) {
+            DB::statement("ALTER TABLE `{$table}` DROP CONSTRAINT `{$name}`");
+
+            return;
+        }
+
+        if ($driver === 'sqlite') {
+            foreach (['insert', 'update'] as $op) {
+                DB::unprepared("DROP TRIGGER IF EXISTS {$name}_{$op}");
+            }
+
+            return;
+        }
+
+        throw new InvalidArgumentException("Unsupported database driver for CHECK constraints: {$driver}");
+    }
 }

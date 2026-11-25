@@ -9,8 +9,9 @@ use Illuminate\Support\Facades\DB;
 use LogicException;
 
 /**
- * Creates one ticket per entry unit. Only PaymentService calls this, and only after a verified
- * payment success inside the same transaction. Idempotent: the (order_item_id, sequence) unique
+ * Creates one ticket per entry unit. Two callers, both inside the transaction that marks the order paid:
+ * PaymentService after a verified payment success, and OrderService for a zero-total (complimentary,
+ * OD-019) order, which has nothing to verify. Idempotent: the (order_item_id, sequence) unique
  * index makes a second issuance for the same slot impossible even if called twice.
  */
 final class TicketIssuer
