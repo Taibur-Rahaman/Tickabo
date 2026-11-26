@@ -3,12 +3,11 @@
 namespace App\Modules\Events\Http\Controllers;
 
 use App\Modules\Events\Models\Event;
-use App\Modules\Events\Services\EventListCache;
+use App\Modules\Events\Services\PublicEventListing;
 use App\Modules\Inventory\Models\TicketType;
 use App\Support\PublicCode;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Carbon;
 
 /** Public read-only view of a PUBLISHED event. The EV code is a lookup key, not a permission. */
 final class PublicEventController
@@ -29,40 +28,8 @@ final class PublicEventController
         $page = max(1, (int) $request->query('page', 1));
 
         // OD-028: served from a short cache (see EventListCache). Validation runs first, so bad input is never cached.
-        return response()->json(EventListCache::remember($data + ['page' => $page], fn () => $this->listEvents($data, $page)));
-    }
-
-    private function listEvents(array $data, int $pageNumber): array
-    {
-        $query = Event::query()
-            ->where('status', Event::STATUS_PUBLISHED)
-            ->where('starts_at', '>=', now())
-            ->orderBy('starts_at')->orderBy('id');
-
-        if (! empty($data['q'])) {
-            $like = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $data['q']).'%';
-            $query->where(fn ($q) => $q->where('title', 'like', $like)->orWhere('venue', 'like', $like));
-        }
-        if (! empty($data['from'])) {
-            $query->where('starts_at', '>=', Carbon::parse($data['from'])->utc());
-        }
-        if (! empty($data['to'])) {
-            $to = Carbon::parse($data['to'])->utc();
-            $query->where('starts_at', '<=', preg_match('/^\d{4}-\d{2}-\d{2}$/', $data['to']) ? $to->endOfDay() : $to);
-        }
-        $page = $query->paginate($data['per_page'] ?? 20, ['id', 'public_code', 'title', 'venue', 'timezone', 'starts_at', 'ends_at'], 'page', $pageNumber);
-
-        return [
-            'data' => collect($page->items())->map(fn (Event $e) => [
-                'public_code' => $e->public_code,
-                'title' => $e->title,
-                'venue' => $e->venue,
-                'timezone' => $e->timezone,
-                'starts_at' => $e->starts_at?->toIso8601ZuluString(),
-                'ends_at' => $e->ends_at?->toIso8601ZuluString(),
-            ])->all(),
-            'meta' => ['current_page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'per_page' => $page->perPage(), 'total' => $page->total()],
-        ];
+        // Task 22: the query lives in PublicEventListing so the marketplace home page reads the same cached list.
+        return response()->json(PublicEventListing::cached($data, $page));
     }
 
     /** Public ticket types of a PUBLISHED event: active types only, available count only (no reserved/sold). */

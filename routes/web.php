@@ -1,11 +1,17 @@
 <?php
 
 use App\Modules\Audit\Http\Controllers\HistoryController;
+use App\Modules\Marketplace\Http\Controllers\CalendarFileController;
+use App\Modules\Marketplace\Http\Controllers\HomePageController;
 use App\Modules\Validation\Http\Controllers\ScannerPageController;
 use Illuminate\Support\Facades\Route;
 
-// Task 1 is API-only. Customer/organizer/admin UIs and the PWA scanner come in later tasks.
-Route::get('/', fn () => response()->json(['app' => config('app.name'), 'api' => url('/api')]));
+// Task 22 (OD-033): public marketplace home page (Phase A sample, pending owner approval). Replaces the old JSON
+// pointer. Read-only and cookie-free, so no session row or CSRF token per visitor; Phase B signup/checkout pages
+// will need the 'web' middleware. /?preview=demo shows labelled sample events (config tickabo.marketplace).
+Route::get('/', HomePageController::class)->withoutMiddleware('web');
+// Task 22: "Add to Apple Calendar" (.ics with the ticket purchase link) for a published, upcoming event; 404 otherwise.
+Route::get('/events/{code}/calendar.ics', CalendarFileController::class)->withoutMiddleware('web')->middleware('throttle:public-read');
 
 // Task 6: PWA gate scanner. Public shell (no secrets in it); every API call it makes is authenticated.
 // No session/cookie/CSRF middleware: the scanner talks to the API with bearer + device tokens only.

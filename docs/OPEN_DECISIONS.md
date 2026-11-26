@@ -191,3 +191,17 @@ Decision (owner, 2026-11-25): block ticket validation after the event ends, afte
   - Demo orders are ordinary order rows. They are identifiable by `payments.provider = fake`, `FAKE-` transaction ids, `[DEMO]` event, organizer and customer names from the command, and `fake_paystation.*` log lines with `demo: true`.
   - The demo needs MySQL/MariaDB and a server that handles 2+ requests at once (see the PAYMENT_GATEWAYS note).
 - **Grant-token:** PayStation's documentation shows no grant-token endpoint for v1 or v2. Initiate takes `merchantId` + `password` in the body; status takes `merchantId` in a header. So the fake has no token step.
+
+## OD-033 — Public marketplace: design system + sample home page (Task 22, redo)
+
+Status: **Proposed, pending owner approval of the sample.** v1 of the sample was rejected by the owner as generic; this is v2.
+
+- **Design system:** `design-system/MASTER.md` (v2). UI/UX Pro Max workflow followed by hand (its search script/data were not available; no database match claimed), checked against the frontend-design tell list. Built only from the owner's verified resources (MotionSites timing note, Lightswind 3d-hover-gallery, ThreeUI shader techniques, FeralUI spring/hologram feel; Originkit and 21st could not be read in enough detail to borrow from). Not used: "bohurup" Figma post (no verified link), "Agent Router" (ambiguous, not a design resource), liquid glass (glassmorphism is banned by the brief).
+- **Sample page `GET /`:** hero with a WebGL stage-light background and a featured-events 3D gallery; event calendar (date → that day's events + next dates with counts); all-events card grid; Add to Calendar per event (Google Calendar link + Apple `.ics`, both carrying the purchase link); "Become an Event Organizer" section with facilities and a sign-up form. The form is **not wired** (button disabled, labelled as sample): organizer accounts are admin-approved and the sign-up backend is Phase B. Organizer pricing terms never appear on public pages (test-enforced).
+- **`GET /` changed** from JSON to HTML (200); deploy/uptime checks that parsed JSON must be updated (PM). Runs without the `web` middleware (no session/cookie per visitor).
+- **New route:** `GET /events/{code}/calendar.ics` (published, upcoming events only; 404 otherwise; `throttle:public-read`; no session).
+- **One listing path:** same cached query as `GET /api/events` (moved unchanged into `PublicEventListing`); prices/availability read fresh (OD-028).
+- **Purchase link:** cards and calendar entries point at `/events/{EV code}`. That page does not exist yet (Phase B), so the link 404s until it is built; buying still needs Task 20 (fake payment) first.
+- **Demo preview:** `/?preview=demo` shows test-style sample events ("Tickabo Test Concert" etc.), each labelled "নমুনা (Sample)", no purchase links, `noindex`; never reads or writes the database. Switch: `TICKABO_MARKETPLACE_DEMO_PREVIEW`. `MarketplaceDemoSeeder` (local/staging only, refuses production) writes the same samples with a `[Sample]` title prefix.
+- **Open: event imagery.** Events have no poster/photo field and no owner photos were supplied, so covers are typographic, built from each event's own data. Owner to decide on organizer poster uploads (field, limits, storage, moderation).
+- **Open: organizer facilities.** The section lists only built features. Owner-listed but unbuilt (PDF entry passes, custom ticket themes, payouts on request) are left out until they exist.
