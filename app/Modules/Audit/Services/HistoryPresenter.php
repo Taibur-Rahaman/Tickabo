@@ -168,6 +168,13 @@ final class HistoryPresenter
                     'amount_minor' => $m['amount_minor'] ?? null, 'currency' => $m['currency'] ?? null,
                     'status' => $r['result'] === 'success' ? 'Refunded' : null];
 
+            case 'refund.request.approved':
+                return ['summary' => 'Approved the refund request for order '.($m['order_code'] ?? 'order').' (refund executed).'.$reason,
+                    'status' => $r['result'] === 'success' ? 'Approved' : null];
+            case 'refund.request.rejected':
+                return ['summary' => 'Rejected the refund request for order '.($m['order_code'] ?? 'order').' (order stays paid).'.$reason,
+                    'status' => $r['result'] === 'success' ? 'Rejected' : null];
+
             case 'staff.assigned':
                 $staff = $this->user($m['user_id'] ?? $this->names['assignments'][$rid]['user_id'] ?? null) ?? 'a staff member';
                 $gate = $this->gate($m['gate_id'] ?? $this->names['assignments'][$rid]['gate_id'] ?? null);

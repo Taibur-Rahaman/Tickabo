@@ -28,7 +28,7 @@ final class OrganizerHistory
 
     private const TICKETS = ['ticket_type.created', 'ticket_type.updated', 'ticket_type.deactivated'];
 
-    private const MONEY = ['order.refunded'];
+    private const MONEY = ['order.refunded', 'refund.request.approved', 'refund.request.rejected'];
 
     private const STAFF = ['staff.assigned', 'staff.revoked', 'gate_code.issued', 'gate_code.revoked',
         'device.registered', 'device.approved', 'device.revoked', 'device.key_updated'];
