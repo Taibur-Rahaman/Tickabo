@@ -1,0 +1,205 @@
+/* Tickabo organizer history page (Task 17). Vanilla JS, no build step.
+ * The bearer token lives in memory only (never Web Storage, never a URL): reloading the page asks to sign in again.
+ * All data comes from the authenticated API; the page itself holds nothing.
+ */
+(function () {
+    'use strict';
+    const $ = (id) => document.getElementById(id);
+    const meta = (n) => (document.querySelector('meta[name="' + n + '"]') || {}).content || '';
+    const API = meta('tickabo-api');
+    const CSV = meta('tickabo-csv');
+    const COLS = Array.from(document.querySelectorAll('#historyTable thead th')).map((th) => th.dataset.col);
+    const S = { token: null, page: 1, lastPage: 1, summary: [] };
+
+    function banner(text, kind) {
+        const b = $('banner');
+        b.textContent = text || '';
+        b.className = 'banner ' + (kind || '');
+        b.hidden = !text;
+    }
+
+    async function api(path, opts) {
+        opts = opts || {};
+        const headers = { Accept: 'application/json' };
+        if (S.token) headers.Authorization = 'Bearer ' + S.token;
+        if (opts.body) headers['Content-Type'] = 'application/json';
+        const res = await fetch((opts.absolute ? '' : API) + path, {
+            method: opts.method || 'GET', headers, body: opts.body ? JSON.stringify(opts.body) : undefined,
+            credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
+        });
+        if (opts.raw) return res;
+        let data = null;
+        try { data = await res.json(); } catch (e) { /* empty */ }
+        return { status: res.status, ok: res.ok, data: data || {} };
+    }
+
+    function handleError(r) {
+        if (r.status === 401) { signedOut('Your sign-in expired. Please sign in again.'); return true; }
+        if (r.status === 403) { banner('This account cannot see organizer history.', 'bad'); return true; }
+        if (r.status === 422) { banner((r.data && r.data.message) || 'Check the filters.', 'warn'); return true; }
+        if (r.status === 429) { banner('Too many requests. Wait a minute.', 'warn'); return true; }
+        if (!r.ok) { banner('Something went wrong (' + r.status + ').', 'bad'); return true; }
+        return false;
+    }
+
+    function params(extra) {
+        const p = new URLSearchParams();
+        const set = (k, v) => { if (v) p.set(k, v); };
+        set('event_id', $('fEvent').value);
+        set('group', $('fGroup').value);
+        set('from', $('fFrom').value);
+        set('to', $('fTo').value);
+        Object.keys(extra || {}).forEach((k) => set(k, String(extra[k])));
+        return p.toString();
+    }
+
+    function cell(tr, text, cls) {
+        const td = document.createElement('td');
+        td.textContent = text === null || text === undefined ? '' : String(text);
+        if (cls) td.className = cls;
+        tr.appendChild(td);
+        return td;
+    }
+
+    function localTime(iso) {
+        const d = new Date(iso);
+        return isNaN(d) ? iso : d.toLocaleString();
+    }
+
+    async function loadSummary() {
+        const r = await api('/organizer/history/scan-summary');
+        if (handleError(r)) return;
+        S.summary = r.data.data || [];
+        const sel = $('fEvent');
+        const keep = sel.value;
+        sel.length = 1;
+        S.summary.forEach((e) => {
+            const o = document.createElement('option');
+            o.value = e.event_id;
+            o.textContent = e.event_code + ' · ' + e.title;
+            sel.appendChild(o);
+        });
+        sel.value = keep;
+        renderSummary();
+    }
+
+    function renderSummary() {
+        const body = $('summaryBody');
+        body.textContent = '';
+        const ev = $('fEvent').value;
+        const rows = S.summary.filter((e) => !ev || e.event_id === ev);
+        if (!rows.length) {
+            const tr = body.insertRow();
+            cell(tr, 'No events yet.', 'muted').colSpan = 6;
+            return;
+        }
+        rows.forEach((e) => {
+            const tr = body.insertRow();
+            cell(tr, e.event_code + ' · ' + e.title);
+            cell(tr, e.status);
+            cell(tr, e.tickets_sold, 'num');
+            cell(tr, e.tickets_validated, 'num');
+            cell(tr, e.tickets_unused, 'num');
+            cell(tr, e.total_scans, 'num');
+        });
+    }
+
+    async function loadHistory() {
+        const r = await api('/organizer/history?' + params({ page: S.page, per_page: 25 }));
+        if (handleError(r)) return;
+        banner('');
+        const body = $('historyBody');
+        body.textContent = '';
+        const entries = r.data.data || [];
+        S.lastPage = (r.data.meta && r.data.meta.last_page) || 1;
+        const total = (r.data.meta && r.data.meta.total) || 0;
+        $('pageInfo').textContent = total ? ('Page ' + S.page + ' of ' + S.lastPage + ' · ' + total + ' entries, newest first') : 'Nothing matches these filters.';
+        $('prevBtn').disabled = S.page <= 1;
+        $('nextBtn').disabled = S.page >= S.lastPage;
+        entries.forEach((e) => {
+            const tr = body.insertRow();
+            if (e.is_approval) tr.className = 'approval';
+            const values = {
+                when: localTime(e.created_at),
+                event: e.event ? (e.event.code + (e.event.title ? ' · ' + e.event.title : '')) : '',
+                type: e.type,
+                summary: e.summary,
+                actor: e.actor,
+                approved_by: e.approved_by || '',
+                amount: e.amount || '',
+                status: e.status,
+                change: e.change || '',
+            };
+            COLS.forEach((c) => {
+                const td = cell(tr, values[c], c === 'amount' ? 'num' : '');
+                if (c === 'when') td.title = e.created_at;
+            });
+        });
+    }
+
+    async function downloadCsv() {
+        try {
+            const res = await api(CSV + '?' + params(), { raw: true, absolute: true });
+            if (!res.ok) {
+                let data = {};
+                try { data = await res.json(); } catch (e) { /* not json */ }
+                handleError({ status: res.status, ok: false, data });
+                return;
+            }
+            const blob = await res.blob();
+            const name = ((res.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/) || [])[1] || 'tickabo-history.csv';
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = name;
+            document.body.appendChild(a);
+            a.click();
+            setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+            if (res.headers.get('X-Tickabo-Truncated') === '1') banner('The CSV holds the newest 10,000 entries. Narrow the filters to export the rest.', 'warn');
+        } catch (e) { banner('No connection.', 'warn'); }
+    }
+
+    function signedOut(msg) {
+        S.token = null;
+        $('view-login').hidden = false;
+        $('view-history').hidden = true;
+        $('logoutBtn').hidden = true;
+        $('who').textContent = '';
+        banner(msg || '', msg ? 'warn' : '');
+    }
+
+    async function login(ev) {
+        ev.preventDefault();
+        const email = $('loginEmail').value.trim();
+        const password = $('loginPassword').value;
+        $('loginPassword').value = '';
+        try {
+            S.token = null;
+            const r = await api('/auth/login', { method: 'POST', body: { email, password, token_name: 'history' } });
+            if (r.status !== 200) return banner(r.status === 429 ? 'Too many attempts. Wait a minute.' : 'Sign-in failed.', 'bad');
+            S.token = r.data.token;
+            const me = await api('/auth/me');
+            $('who').textContent = me.ok ? (me.data.data.name || '') : '';
+            $('view-login').hidden = true;
+            $('view-history').hidden = false;
+            $('logoutBtn').hidden = false;
+            banner('');
+            S.page = 1;
+            await loadSummary();
+            await loadHistory();
+        } catch (e) { banner('No connection.', 'warn'); }
+    }
+
+    async function logout() {
+        try { if (S.token) await api('/auth/logout', { method: 'POST' }); } catch (e) { /* offline */ }
+        signedOut();
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        $('loginForm').addEventListener('submit', login);
+        $('logoutBtn').addEventListener('click', logout);
+        $('filters').addEventListener('submit', (ev) => { ev.preventDefault(); S.page = 1; renderSummary(); loadHistory(); });
+        $('csvBtn').addEventListener('click', downloadCsv);
+        $('prevBtn').addEventListener('click', () => { if (S.page > 1) { S.page--; loadHistory(); } });
+        $('nextBtn').addEventListener('click', () => { if (S.page < S.lastPage) { S.page++; loadHistory(); } });
+    });
+})();

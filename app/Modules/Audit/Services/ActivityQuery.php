@@ -144,10 +144,7 @@ final class ActivityQuery
 
     public function paginate(Builder $q, int $perPage, bool $withOrganizer = false): array
     {
-        $page = $q->leftJoin('users as u', 'u.id', '=', 'a.actor_user_id')
-            ->select(['a.id', 'a.action', 'a.result', 'a.actor_user_id', 'a.actor_device_id', 'a.resource_type', 'a.resource_id', 'a.metadata', 'a.created_at', 'u.name as actor_name'])
-            ->orderByDesc('a.created_at')->orderByDesc('a.id')
-            ->paginate($perPage);
+        $page = $this->ordered($q)->paginate($perPage);
 
         return [
             'data' => $this->present($page, $withOrganizer),
@@ -155,9 +152,27 @@ final class ActivityQuery
         ];
     }
 
+    /** Task 17: the same row shape as paginate(), for a plain offset/limit slice (CSV export walks the history in chunks). */
+    public function slice(Builder $q, int $offset, int $limit, bool $withOrganizer = false): array
+    {
+        return $this->presentRows(collect($this->ordered($q)->offset($offset)->limit($limit)->get()->all()), $withOrganizer);
+    }
+
+    /** Selected columns + newest-first order, shared by paginate() and slice(). */
+    private function ordered(Builder $q): Builder
+    {
+        return $q->leftJoin('users as u', 'u.id', '=', 'a.actor_user_id')
+            ->select(['a.id', 'a.action', 'a.result', 'a.actor_user_id', 'a.actor_device_id', 'a.resource_type', 'a.resource_id', 'a.metadata', 'a.created_at', 'u.name as actor_name'])
+            ->orderByDesc('a.created_at')->orderByDesc('a.id');
+    }
+
     private function present(LengthAwarePaginator $page, bool $withOrganizer): array
     {
-        $rows = collect($page->items());
+        return $this->presentRows(collect($page->items()), $withOrganizer);
+    }
+
+    private function presentRows($rows, bool $withOrganizer): array
+    {
         $events = $this->resolveEvents($rows);
 
         return $rows->map(function ($r) use ($events, $withOrganizer) {
