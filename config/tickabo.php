@@ -52,6 +52,21 @@ return [
             // Task 9: PayStation Hosted Checkout (docs/PAYMENT_GATEWAYS.md). Registered only when its merchant id is
             // set, so a server without PayStation credentials answers 404 on /api/payments/paystation/callback and
             // PAYMENT_DRIVER=paystation fails loudly (UnknownPaymentDriver). Selecting it is the PM's go-live step.
+            // Task 20 (OD-033): FAKE PayStation for demos. Same flow and request/response shapes as the real
+            // driver, but every call goes to the in-app fake provider (/api/fake-paystation/*) on APP_URL's own host.
+            // Demo data only; never a go-live driver. Registered only when selected or explicitly enabled; refuses
+            // to boot in production unless FAKE_PAYMENTS_ENABLED=true.
+            'fake' => (env('PAYMENT_DRIVER') === 'fake' || filter_var(env('FAKE_PAYMENTS_ENABLED', false), FILTER_VALIDATE_BOOLEAN)) ? [
+                'class' => \App\Modules\Orders\Payments\Drivers\FakePayStationGateway::class,
+                'merchant_id' => env('FAKE_PAYMENT_MERCHANT_ID', 'demo-merchant'),   // obviously fake placeholders
+                'password' => env('FAKE_PAYMENT_PASSWORD', 'demo-password'),
+                'base_url' => env('FAKE_PAYMENT_BASE_URL'),                          // default: APP_URL/api/fake-paystation
+                'customer_phone_fallback' => env('FAKE_PAYMENT_CUSTOMER_PHONE', '01000000000'),
+                'timeout_seconds' => (int) env('FAKE_PAYMENT_TIMEOUT_SECONDS', 10),
+                'enabled_in_production' => filter_var(env('FAKE_PAYMENTS_ENABLED', false), FILTER_VALIDATE_BOOLEAN),
+                // OD-029 split shown on the demo checkout for reporting only (nothing deducts or pays out).
+                'charge_percent' => env('FAKE_PAYMENT_CHARGE_PERCENT', 2.5),
+            ] : null,
             'paystation' => env('PAYSTATION_MERCHANT_ID') ? [
                 'class' => \App\Modules\Orders\Payments\Drivers\PayStationGateway::class,
                 'merchant_id' => env('PAYSTATION_MERCHANT_ID'),

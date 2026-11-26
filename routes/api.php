@@ -47,6 +47,14 @@ Route::post('payments/{driver}/callback', PaymentCallbackController::class)->whe
 // Task 9: some providers (PayStation) send the customer's browser back with a GET carrying only unsigned hints.
 // Same controller and driver verification: the driver confirms with the provider's status API before anything changes.
 Route::get('payments/{driver}/callback', PaymentCallbackController::class)->where('driver', '[a-z][a-z0-9_-]{0,29}')->middleware('throttle:payment-callback')->name('payments.callback.redirect');
+// Task 20 (OD-033): the FAKE PayStation provider, in-app, for demos. 404 unless the `fake` driver is registered and
+// allowed to boot. Same request/response shapes as PayStation; demo data only.
+Route::prefix('fake-paystation')->middleware('throttle:payment-callback')->group(function () {
+    Route::post('initiate-payment', [\App\Modules\Orders\Payments\FakeProvider\FakePayStationController::class, 'initiate'])->name('fake-paystation.initiate');
+    Route::post('transaction-status', [\App\Modules\Orders\Payments\FakeProvider\FakePayStationController::class, 'status'])->name('fake-paystation.status');
+    Route::get('checkout/{invoice}', [\App\Modules\Orders\Payments\FakeProvider\FakePayStationController::class, 'checkout'])->name('fake-paystation.checkout');
+    Route::post('checkout/{invoice}', [\App\Modules\Orders\Payments\FakeProvider\FakePayStationController::class, 'act'])->name('fake-paystation.act');
+});
 
 // ---- Authenticated (Sanctum token + active account, re-checked on every request) ----
 Route::middleware(['auth:sanctum', 'active'])->group(function () {

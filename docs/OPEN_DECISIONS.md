@@ -122,3 +122,22 @@ Decision (owner, 2026-11-25): gate staff are approved by the event organizer wit
   - Partial refunds: out of scope.
   - Customer phone: PayStation requires `cust_phone` but accounts have no phone, so the configured `PAYSTATION_CUSTOMER_PHONE_FALLBACK` (the platform's support number) is sent; the payer enters their own number at checkout. Collecting a phone at checkout is a product decision for later.
   - Whole-taka prices: PayStation's `payment_amount` is an integer, so a ticket priced with paisa cannot be paid through it (422 at checkout). Organizers should price in whole taka, or a later task can round.
+
+## OD-033 — fake PayStation payment system for demos (Task 20)
+
+- **Decision (owner, voice call 2026-11-26):** the real gateway stays skipped for now. Tickabo gets a FAKE payment API system so the whole flow can be demoed end to end: order → hosted checkout → pay/fail/cancel → browser return → server-side status check → paid/failed → tickets. The fake mirrors PayStation's request/response shapes, uses demo data only, never calls PayStation and never uses real credentials.
+- **Built as:**
+  - A third driver, `fake`, next to `simulated` and `paystation`; neither of those changed.
+  - An in-app fake provider (`/api/fake-paystation/*`) with its own ledger table, `fake_payment_transactions`.
+  - A demo checkout page.
+  - A walkthrough command, `tickabo:demo-payment`.
+  - Details: docs/PAYMENT_GATEWAYS.md, "Fake PayStation".
+- **Fee split:** the fake uses the same OD-029 split (10% platform first, then the gateway charge, the rest to the organizer) for reporting only. `FAKE_PAYMENT_CHARGE_PERCENT` (default 2.5) is config like `PAYSTATION_CHARGE_PERCENT`; nothing computes balances or payouts.
+- **Choices made where the decision was silent:**
+  - Cancel maps to `trx_status: canceled`, which the driver treats as not final. The order stays pending until its reservation expires, as the decision says.
+  - `1001` is the fake's code for a missing or invalid field; PayStation publishes none.
+  - The checkout link carries a random one-time token, so only the browser sent there can act on that demo invoice.
+  - A `callback_url` outside this app is refused (no open redirect).
+  - Demo orders are ordinary order rows. They are identifiable by `payments.provider = fake`, `FAKE-` transaction ids, `[DEMO]` event, organizer and customer names from the command, and `fake_paystation.*` log lines with `demo: true`.
+  - The demo needs MySQL/MariaDB and a server that handles 2+ requests at once (see the PAYMENT_GATEWAYS note).
+- **Grant-token:** PayStation's documentation shows no grant-token endpoint for v1 or v2. Initiate takes `merchantId` + `password` in the body; status takes `merchantId` in a header. So the fake has no token step.

@@ -196,3 +196,21 @@ Re-send emails that failed (never re-sends a ticket already sent; max `TICKET_EM
 Optional: add the sweep to the cron/scheduler next to `tickabo:expire-reservations`, e.g. every 15 minutes.
 
 New `.env` keys: `MAIL_TIMEOUT` (default 10 s), `TICKET_ACCOUNT_URL` (default `APP_URL/account/tickets`), `TICKET_EMAIL_RESEND_PER_HOUR` (default 3). Details: docs/TICKET_SYSTEM_SPEC.md §7.1.
+
+## Task 20 — demo payments with the fake PayStation (OD-033)
+
+Walk the whole payment flow with demo data, no real money and no PayStation account.
+
+**Needs:**
+- MySQL/MariaDB (SQLite cannot do this flow).
+- The app served at `APP_URL` by a server that handles 2+ requests at once, because the app calls its own fake provider:
+  - Locally: `cd public && PHP_CLI_SERVER_WORKERS=4 php -S 127.0.0.1:8000 ../vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php`, with `APP_URL=http://127.0.0.1:8000`.
+  - Apache/LiteSpeed is fine as is.
+
+**Steps:**
+1. `.env`: `PAYMENT_DRIVER=fake` (never in production; there it refuses to boot unless `FAKE_PAYMENTS_ENABLED=true`). Then `php artisan migrate`.
+2. Automatic walk: `php artisan tickabo:demo-payment pay` (or `fail`, `cancel`). It creates a `[DEMO]` organizer, event and customer the first time, places an order, opens the demo checkout, makes the choice, follows the browser return, and prints the final order status and the number of tickets.
+3. In a browser instead: `php artisan tickabo:demo-payment --manual` prints the demo checkout link. Open it, choose Pay / Fail / Cancel, and the browser lands on the callback. The customer's login is printed once, when the demo customer is first created.
+4. Inspect: `fake_payment_transactions` (the fake provider's ledger); `payments` where `provider = 'fake'` (ids `trx:FAKE-…`); `audit_logs`.
+
+Switch back with `PAYMENT_DRIVER=simulated`. Details: `docs/PAYMENT_GATEWAYS.md`, "Fake PayStation".

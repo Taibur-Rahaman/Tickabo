@@ -26,6 +26,10 @@ class RouteProtectionTest extends TestCase
         'payments.simulated.callback',   // HMAC-signed, rate limited
         'payments.callback',             // OD-026: per-driver callback; driver must verify signature + confirm server-side
         'payments.callback.redirect',    // Task 9: same controller for browser GET returns (PayStation); driver confirms server-side
+        'fake-paystation.initiate',      // Task 20: in-app FAKE provider (demo); 404 unless the fake driver is registered
+        'fake-paystation.status',
+        'fake-paystation.checkout',
+        'fake-paystation.act',
     ];
 
     public function test_every_api_route_requires_authentication_unless_explicitly_public(): void
