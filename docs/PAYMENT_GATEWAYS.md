@@ -113,6 +113,8 @@ Copy the pattern in `tests/Feature/Payments/PaymentGatewayModuleTest.php` (its `
 - [ ] Reconciliation: a daily job (or manual runbook until then) compares provider settlement reports with `payments` rows (`provider`, `provider_payment_ref`, amount, status); mismatches go to Super Admin. Stale `pending_payment` orders are expired by the existing expiry command.
 - [ ] Refund path tested end to end if `supportsRefunds()`; otherwise refunds stay manual records and finance refunds at the provider dashboard.
 - [ ] Rate limits on the callback route reviewed for the provider's retry behaviour.
+- [ ] **Task 27 (OD-034) live guard:** a passing sandbox Test connection is recorded in the admin panel (`/admin/payment-gateways`) for the gateway. Enforced in code: the panel refuses live mode without it, and the driver refuses to boot against its production host without it, whatever `.env` says.
+- [ ] **Task 27 (OD-034):** each event that should take payments has the gateway selected (organizer or Super Admin API). An event with no gateway has no paid checkout.
 - [ ] `PAYMENT_DRIVER=<name>` set only after all of the above; keep `simulated` configured until in-flight simulated payments are done.
 - [ ] Rollback: set `PAYMENT_DRIVER` back. In-flight payments on the new driver still complete through their own callback URL.
 
@@ -206,3 +208,93 @@ Its code path is the PayStation driver's, step for step: the same `initiate-paym
 **Hosting needs:**
 - The app calls its own fake provider while serving a request, so the server must handle at least 2 requests at once. Apache/LiteSpeed on Hostinger does; PHP's built-in server needs `PHP_CLI_SERVER_WORKERS=4`.
 - It also needs MySQL/MariaDB. SQLite locks the whole database file while an order is being created, so the in-app provider cannot write its ledger.
+
+## Task 27 (OD-034) — gateway panel, per-event selection, slots
+
+### How a gateway is added now
+
+1. **Catalog entry** in `config/tickabo.php` → `payments.gateways.<key>`: display name, `driver` (true/false), driver
+   `class`, credential labels, fixed `sandbox_base_url` / `live_base_url`, `allowed_hosts`, `production_host`, the
+   non-charging `test_connection` call (or `null`), accepted currencies. Hosts live here only, never in the panel or `.env`.
+2. **Driver class** implementing `PaymentDriver`, exactly as above (contract, registry checks and tests unchanged).
+3. **Settings:** a Super Admin enters credentials per mode in `/admin/payment-gateways`
+   (`payment_gateway_settings`, passwords encrypted). An `.env` block under `payments.drivers.<key>` still works as the
+   per-field fallback. `GatewaySettings::effectiveConfig()` merges the two at request time and hands the result to
+   `fromConfig()`.
+4. **Sandbox test** from the panel, then live mode (guarded, see below).
+5. **Per-event selection:** the organizer (`PUT /api/organizer/events/{event}/payment-gateways`) or the Super Admin
+   (`PUT /api/admin/events/{event}/payment-gateways`) chooses which configured + enabled gateways the event offers.
+
+Orders, Tickets, Validation and Inventory are still untouched by a new gateway. `simulated` and `fake` are not catalog
+gateways and are read exactly as before.
+
+### Resolution rules
+
+| Situation | Result |
+|---|---|
+| Row value non-empty | wins, per field |
+| Row value empty / no row | `.env` value, but credentials only for the mode `.env`'s base URL points at |
+| No effective merchant id | not registered: `UnknownPaymentDriver`, callback 404 |
+| Stored password won't decrypt | not registered, panel "needs re-entry", warning logged without values |
+| Production host, no `sandbox_test_passed_at` | `InvalidPaymentDriver` on every resolution |
+| Row `enabled = false` | registered (callbacks still work) but never offered or accepted for a new order |
+
+### Checkout
+
+`offered(event)` = the event's list ∩ globally configured + enabled + registered. `POST /api/orders`:
+`gateway` given → must be offered (422 `gateway_not_offered`); omitted + one offered → that one; omitted + several → 422
+`gateway_required` with `offered_gateways`; none → 422 `no_gateway_for_event`. All before reservation. The legacy
+exception (empty list + non-catalog `PAYMENT_DRIVER`) is in OD-034.
+
+### Admin API (Super Admin only; 403 + `admin.payment_gateways` denied audit for everyone else)
+
+- `GET /api/admin/payment-gateways`: every catalog gateway (+ `fake` while registered): `key`, `display_name`, `state`
+  (`configured` | `not_configured` | `needs_reentry`), `configured`, `enabled`, `mode`, `charge_percent`,
+  `sandbox_test_passed_at`, `password_configured`, `password_source` (`db` | `env` | `none`), `test_available`, `note` for slots.
+- `GET /api/admin/payment-gateways/{gateway}`: plus `customer_pays_charge`, `timeout_seconds`, `customer_phone_fallback`,
+  per-mode flags (`modes.sandbox|live.{merchant_id_configured, merchant_id_source, password_configured, password_source, password_needs_reentry}`),
+  fixed hosts, `sandbox_tested_merchant_id_hint` (last four characters).
+- `PUT /api/admin/payment-gateways/{gateway}`: `enabled`, `mode`, `charge_percent` (0–100 or null), `customer_pays_charge`,
+  `timeout_seconds` (1–60), `customer_phone_fallback`, `sandbox_merchant_id`, `sandbox_password`, `live_merchant_id`,
+  `live_password`. `base_url` / `allowed_hosts` / `production_host` are refused. Passwords: omitted = kept, sent = replaced.
+  Null in a fallback field = use `.env`. Refusals answer 422 with a `reason`.
+- `POST /api/admin/payment-gateways/{gateway}/test-connection`: admin throttle + `gateway-test` limiter.
+
+Audit: `payment_gateway.updated` (field names, mode, enabled), `payment_gateway.tested` (mode, result, provider code),
+`event.payment_gateways.updated` (event id, added, removed). Never a value.
+
+### PayStation through the panel (worked example)
+
+- Credentials per mode: Merchant ID + Password. Sandbox `https://sandbox.paystation.com.bd`, live `https://api.paystation.com.bd`.
+- **Test connection:** `POST https://sandbox.paystation.com.bd/transaction-status`, header `merchantId` = the sandbox
+  merchant, field `invoice_number` = `TKBTEST-` + 12 random hex characters (real invoices are `OR-XXXXXXXXXX`, so it can
+  never match an order). It asks about a transaction; it cannot start or charge one, and it sends no password. Pass:
+  `status_code` 200, or `2001` with a "not found" message and no auth/merchant/token wording. Anything else fails with the
+  provider code. So a pass proves **reachability + merchant id only, not the password** (owner decision, option a). The
+  password is first exercised by the first sandbox order.
+- **Docs re-checked 2026-11-26:** initiate and transaction-status shapes match the driver. PayStation documents no
+  grant-token endpoint, no callback or IPN signature, no refund endpoint. `2001` means "invalid token or not found".
+- **Operator step before trusting the pass rule:** call the sandbox Transaction Status once with the sandbox merchant id
+  and an unknown invoice and look at the message. If it says "Invalid Token." rather than "not found", the test can never
+  pass and the rule in `GatewaySettingsService::testPayStation()` must change.
+
+### Slots (`not_configured`)
+
+None of these has a driver class or a registered config block. The admin list shows them with a `note`; saving settings
+answers 422 `driver_not_available`, test-connection 422 `test_not_available`, organizers cannot select them, checkout never offers them.
+
+- **SSLCommerz** (developer.sslcommerz.com/doc/v4): `store_id` + `store_passwd`, a separate store per mode. Session API
+  `POST /gwprocess/v4/api.php` → `GatewayPageURL`; validation `GET /validator/api/validationserverAPI.php` (`val_id`);
+  transaction query `GET /validator/api/merchantTransIDvalidationAPI.php` (`tran_id` or `sessionkey`); refund initiate and
+  query on the same endpoint. IPN carries `verify_sign` / `verify_key`, but the page doesn't give the hash rule, so the
+  validation API must be the authority. Settlement in BDT; `total_amount` 10.00–500000.00. A future non-charging test:
+  transaction query by a synthetic `tran_id`. Missing: the full session-API field list, a reviewed driver, a sandbox store.
+- **EPS:** eps.com.bd's gateway page links no API reference; only a sandbox payment-link host (`sandboxpg.eps.com.bd`)
+  is public. Third-party SDKs mention merchant id, store id, username, password and a hash key; not used, because they
+  are not the provider's docs. Missing: everything.
+- **bKash:** developer.bka.sh refused automated reading. Secondary sources point to Tokenized Checkout with a token-grant
+  step under `tokenized.sandbox.bka.sh` and a refund endpoint. Missing: confirmation from bKash itself.
+- **Nagad:** no public merchant documentation; docs and sandbox are issued on request. Missing: everything.
+- **Bangla QR:** Bangladesh Bank's interoperable QR standard. Merchants get it through an acquirer (EPS, PayStation and
+  SSLCommerz each sell it). There is no public direct merchant API; most likely it ends up as a method inside one of
+  those gateways rather than its own driver.

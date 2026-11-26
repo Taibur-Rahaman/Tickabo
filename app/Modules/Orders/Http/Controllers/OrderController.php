@@ -5,6 +5,7 @@ namespace App\Modules\Orders\Http\Controllers;
 use App\Modules\Inventory\Exceptions\InsufficientInventory;
 use App\Modules\Inventory\Exceptions\SaleConditionsChanged;
 use App\Modules\Orders\Models\Order;
+use App\Modules\Orders\Payments\GatewaySelectionFailed;
 use App\Modules\Orders\Services\ComplimentaryLimitReached;
 use App\Modules\Orders\Services\IdempotencyKeyReused;
 use App\Modules\Orders\Services\OrderIdempotency;
@@ -26,6 +27,8 @@ final class OrderController
             'items' => ['required', 'array', 'min:1', 'max:5'],
             'items.*.ticket_type_id' => ['required', 'uuid', 'distinct'],
             'items.*.quantity' => ['required', 'integer', 'min:1', 'max:'.config('tickabo.orders.max_items_per_order')],
+            // Task 27 (OD-034): optional; one of the event's offered gateway keys (GET /api/events/{code}).
+            'gateway' => ['sometimes', 'nullable', 'string', 'regex:/^[a-z][a-z0-9_-]{0,29}$/'],
         ]);
         $lines = [];
         foreach ($data['items'] as $item) {
@@ -40,7 +43,12 @@ final class OrderController
         }
 
         try {
-            $order = $this->orders->create($request->user(), $lines, $key);
+            $order = $this->orders->create($request->user(), $lines, $key, $data['gateway'] ?? null);
+        } catch (GatewaySelectionFailed $e) {
+            return response()->json([
+                'message' => $e->getMessage(), 'reason' => $e->reason, 'errors' => ['gateway' => [$e->getMessage()]],
+                'offered_gateways' => $e->offered,
+            ], 422);
         } catch (IdempotencyKeyReused $e) {
             return response()->json(['message' => $e->getMessage(), 'errors' => ['idempotency_key' => [$e->getMessage()]]], 422);
         } catch (ComplimentaryLimitReached $e) {

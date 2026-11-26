@@ -221,3 +221,78 @@ Brief (PM, verified 2026-11-25): a second identical `POST /api/orders` created a
 - **Concurrency.** An order with a key or a complimentary line first takes `FOR UPDATE` on the customer's row in `order_customer_locks`, a one-row-per-customer mutex table that nothing else reads or locks, so it cannot form a lock cycle with payments, refunds or issuance. That customer's keyed or free orders then run one at a time: a duplicate waits, then sees the committed key and replays. Their cap count is read after the lock, so parallel requests cannot all slip under it. Other customers never wait on it, and paid orders without a key don't take it at all. The unique index on `(user_id, key_hash)` stays as a second guard. Proven on MariaDB with separate processes: 8 simultaneous duplicates make one order, 8 simultaneous duplicates that all sell out leave no key and no deadlock error, and 10 simultaneous free orders of 1 against a cap of 4 let exactly 4 through.
 - **Audit (organizer activity history).** New `order.replayed` (result `info`, on the original order), `order.complimentary_limit_reached` (denied, on the ticket type, with limit / held / requested) and `order.idempotency_key_reused` (denied, on the original order). `order.created` and these rows carry `idempotency_key`: the first 16 hex characters of the key's hash, never the key, so a replay can be matched to the order it repeated. None of them is an approval action.
 - **Unchanged.** The 15-minute hold, pessimistic locking on ticket types, first-scan-wins, the rate limits (a replay still counts toward the per-user limit) and every other endpoint. Payment callbacks and refunds keep their own idempotency.
+
+## OD-034 — Modular gateway panel + per-event gateway selection (Task 27)
+
+> Numbering note: OD-033 is used twice above (Task 20 fake payments and Task 22 marketplace). Neither is renumbered;
+> this decision takes the next free number.
+
+- **Decision (owner, voice call 2026-11-26 ~12:08–12:09 +06):** PayStation is set up from an admin panel, but the
+  panel is GENERIC and gateways stay modular (OD-026 registry, same `PaymentDriver` interface, registered only when
+  configured, never a silent fallback). PayStation is the first fully working gateway. SSLCommerz, EPS, bKash, Nagad
+  and Bangla QR are slots. **Per-event control:** the organizer picks which gateways each event offers; checkout shows
+  only those, and each payment records the chosen gateway.
+- **PayStation test-connection (owner decision, option a, 2026-11-26 13:15):** the Transaction Status call on a made-up
+  invoice is accepted as a reachability + merchant-id check ONLY. No charge, no payment, `initiate-payment` is never
+  called in a test.
+- **Built as:**
+  - `payment_gateway_settings` (one row per gateway) and `event_payment_gateways` (event ↔ gateway). No column on `events`.
+  - Super Admin API `/api/admin/payment-gateways[/{gateway}[/test-connection]]`, `PUT /api/admin/events/{event}/payment-gateways`,
+    organizer API `GET|PUT /api/organizer/events/{event}/payment-gateways`, page shell `/admin/payment-gateways`.
+  - `POST /api/orders` takes an optional `gateway`; the public event detail and `GET /api/events` list the offered gateways (names only).
+  - Details: docs/PAYMENT_GATEWAYS.md, "Task 27".
+- **Per-mode credentials:** sandbox and live are different merchant accounts, so the row stores
+  `sandbox_merchant_id` / `sandbox_password_encrypted` and `live_merchant_id` / `live_password_encrypted` separately.
+  Passwords are `Crypt::encryptString` (APP_KEY), write-only, never returned, logged or audited. Merchant ids are plain
+  (identifiers), but the API still returns only booleans plus the last four characters of the merchant that passed a test.
+- **DB over .env, per field, at request time:** a non-empty DB value wins; otherwise `.env`; otherwise unset. The `.env`
+  pair belongs to the mode its `PAYSTATION_BASE_URL` points at, so a sandbox `.env` password is never sent to the live host.
+  Nothing is read at boot, so `config:cache` never freezes a panel setting.
+- **Decrypt failure** (APP_KEY rotated, damaged ciphertext): the gateway is unregistered, the panel shows "needs re-entry",
+  a warning without values is logged, checkout answers 422 "no payment gateway enabled for this event". Never a 500,
+  never the `.env` or stored text as a fallback.
+- **No silent fallback:** an event with no offered gateway has no paid checkout (`POST /api/orders` → 422
+  `no_gateway_for_event`, before anything is reserved). Publishing a paid event with no gateway → 422. Free-only events
+  and complimentary orders are unaffected (OD-019).
+- **Legacy backfill:** the migration gives every existing event the current `PAYMENT_DRIVER`, but only if it is a real,
+  configured catalog gateway. With `PAYMENT_DRIVER=simulated` (every committed `.env`), existing events get nothing.
+- **Live guard, enforced in code twice:**
+  1. Panel: switching to live, or enabling a live gateway, needs the live password re-entered in that request, live
+     credentials present, and a recorded passing sandbox test (`sandbox_test_passed_at`).
+  2. Driver resolution: a catalog driver never boots against its production host without that record, so editing
+     `PAYSTATION_BASE_URL` + `PAYMENT_DRIVER` in `.env` alone cannot take an untested gateway live.
+- **Slot status (docs checked 2026-11-26):**
+
+  | Gateway | Status | What is still missing |
+  |---|---|---|
+  | SSLCommerz | `not_configured`, schema + hosts verified, no driver | Full session-API request field list and the `verify_sign` hash rule are not on the public v4 page; needs a reviewed driver, a sandbox store and a sandbox run. Credentials: `store_id` + `store_passwd`, separate store per mode. Hosts: `sandbox.sslcommerz.com` / `securepay.sslcommerz.com`. Validation, transaction-query and refund APIs are documented. |
+  | EPS | `not_configured` | No public API reference on eps.com.bd. Credential fields, hosts, status call, refunds and callback signing all unverified. |
+  | bKash | `not_configured` | developer.bka.sh could not be read; only third-party SDKs seen. To confirm from bKash's merchant docs. |
+  | Nagad | `not_configured` | No public merchant docs; Nagad issues docs and sandbox access on request. |
+  | Bangla QR | `not_configured` | A Bangladesh Bank QR standard acquired through banks/PSPs (EPS, PayStation, SSLCommerz offer it), not a direct merchant API. Likely a payment method inside one of those gateways. |
+
+- **Choices made where the decision was silent (PM to confirm):**
+  - **Non-catalog drivers keep the old path.** When an event's list is empty AND `PAYMENT_DRIVER` is not a catalog
+    gateway (`simulated`, the `fake` demo, or a code-registered test driver), checkout uses `PAYMENT_DRIVER` exactly as
+    before. A real gateway is never used unless the event selected it. Without this, every simulated/demo flow and
+    ~280 existing tests would need a gateway list. The same rule applies to the publishing guard.
+  - **A broken `PAYMENT_DRIVER` still fails loudly** (`UnknownPaymentDriver`) on every paid checkout, even for events
+    with their own gateways.
+  - **Per-event selection beats `PAYMENT_DRIVER`.** An event that selected PayStation keeps PayStation after
+    `PAYMENT_DRIVER` is set back to `simulated`. Rollback for such an event = remove the gateway from the event or
+    disable it globally. In-flight payments still complete through their own callback URL either way.
+  - **Disabled ≠ unregistered.** A globally disabled gateway is no longer offered or accepted for new orders, but stays
+    registered so callbacks for in-flight payments still resolve.
+  - **No row yet = today's behaviour.** An `.env`-registered gateway counts as enabled in its `.env` mode until a Super
+    Admin saves a row; the first save keeps that state.
+  - **Changing a merchant id needs that mode's password in the same request**, so the panel never pairs a new account
+    with an old password.
+  - **A sandbox pass is not cleared** when sandbox credentials change later; the panel shows which merchant passed
+    (last four characters). Clearing it would silently stop a live gateway.
+  - **The `fake` demo is selectable per event while registered**, shown read-only in the panel (`.env` only).
+  - **Test-connection pass rule:** `status_code` 200, or `2001` whose message says "not found" without any
+    auth/merchant/token wording. PayStation documents `2001` as "invalid token or not found", so an ambiguous answer is
+    never a pass. Its own limit: 5 per minute per Super Admin (`RATE_LIMIT_GATEWAY_TEST_PER_MINUTE`), on top of the admin throttle.
+- **Still open:** what PayStation's sandbox really answers for an unknown invoice with a good merchant id (if it is
+  "Invalid Token." the test can never pass and the pass rule must change; one sandbox call by the operator settles it);
+  live merchant agreement (`charge_percent`); drivers for the five slots.

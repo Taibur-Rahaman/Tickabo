@@ -1,0 +1,217 @@
+/* Tickabo payment-gateway panel (Task 27, OD-034). Vanilla JS, no build step.
+ * The bearer token lives in memory only (never Web Storage, never a URL). The page never receives a password or a
+ * full merchant id: it renders "••••••••" from the API's password_configured boolean. The only credential it ever
+ * holds is what the Super Admin is typing, which is sent once and the field is cleared.
+ */
+(function () {
+    'use strict';
+    const $ = (id) => document.getElementById(id);
+    const API = (document.querySelector('meta[name="tickabo-api"]') || {}).content || '';
+    const S = { token: null, current: null };
+
+    function banner(text, kind) {
+        const b = $('banner');
+        b.textContent = text || '';
+        b.className = 'banner ' + (kind || '');
+        b.hidden = !text;
+    }
+
+    async function api(path, opts) {
+        opts = opts || {};
+        const headers = { Accept: 'application/json' };
+        if (S.token) headers.Authorization = 'Bearer ' + S.token;
+        if (opts.body) headers['Content-Type'] = 'application/json';
+        const res = await fetch(API + path, {
+            method: opts.method || 'GET', headers, body: opts.body ? JSON.stringify(opts.body) : undefined,
+            credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
+        });
+        let data = null;
+        try { data = await res.json(); } catch (e) { /* empty */ }
+        return { status: res.status, ok: res.ok, data: data || {} };
+    }
+
+    function handleError(r) {
+        if (r.status === 401) { signedOut('Your sign-in expired. Please sign in again.'); return true; }
+        if (r.status === 403) { signedOut('Only a Super Admin can manage payment gateways.'); return true; }
+        if (r.status === 422) { banner((r.data && r.data.message) || 'Check the form.', 'warn'); return true; }
+        if (r.status === 429) { banner('Too many requests. Wait a minute.', 'warn'); return true; }
+        if (!r.ok) { banner('Something went wrong (' + r.status + ').', 'bad'); return true; }
+        return false;
+    }
+
+    function cell(tr, text, cls) {
+        const td = document.createElement('td');
+        td.textContent = text === null || text === undefined ? '' : String(text);
+        if (cls) td.className = cls;
+        tr.appendChild(td);
+        return td;
+    }
+
+    const STATE = { configured: 'Configured', not_configured: 'Not configured', needs_reentry: 'Password needs re-entry' };
+
+    function pwLabel(g) {
+        if (g.password_needs_reentry) return 'needs re-entry';
+        return g.password_configured ? '•••••••• (' + g.password_source + ')' : 'not set';
+    }
+
+    async function loadList() {
+        const r = await api('/admin/payment-gateways');
+        if (handleError(r)) return;
+        const body = $('listBody');
+        body.textContent = '';
+        (r.data.data || []).forEach((g) => {
+            const tr = document.createElement('tr');
+            cell(tr, g.display_name + (g.kind === 'demo' ? ' (demo)' : ''));
+            cell(tr, STATE[g.state] || g.state, 'state-' + g.state);
+            cell(tr, g.enabled ? 'Yes' : 'No');
+            cell(tr, g.mode || '');
+            cell(tr, g.kind === 'demo' ? '' : pwLabel(g));
+            cell(tr, g.sandbox_test_passed_at ? new Date(g.sandbox_test_passed_at).toLocaleString() : (g.test_available ? 'not yet' : 'not available'));
+            const td = cell(tr, '');
+            if (g.editable) {
+                const b = document.createElement('button');
+                b.className = 'btn'; b.type = 'button'; b.textContent = 'Edit';
+                b.addEventListener('click', () => openGateway(g.key));
+                td.appendChild(b);
+            } else if (g.note) {
+                td.textContent = g.note;
+                td.className = 'muted small';
+            }
+            body.appendChild(tr);
+        });
+        $('view-list').hidden = false;
+        $('view-edit').hidden = true;
+    }
+
+    function credState(m, prefix) {
+        $(prefix + 'IdState').textContent = m.merchant_id_configured ? '(set, ' + m.merchant_id_source + ')' : '(not set)';
+        $(prefix + 'PwState').textContent = m.password_needs_reentry ? 'needs re-entry'
+            : (m.password_configured ? '•••••••• (' + m.password_source + ')' : 'not set');
+    }
+
+    function fill(g) {
+        S.current = g;
+        $('editTitle').textContent = g.display_name;
+        $('editNote').textContent = (g.credentials_per_mode === false ? 'One credential set for both modes. ' : '')
+            + 'Hosts are fixed: sandbox ' + (g.sandbox_host || '?') + ', live ' + (g.live_host || '?') + '.'
+            + (g.sandbox_tested_merchant_id_hint ? ' Last passing sandbox test: merchant ' + g.sandbox_tested_merchant_id_hint + '.' : '');
+        const labels = g.credential_labels || {};
+        ['Sandbox', 'Live'].forEach((p) => {
+            $('lbl' + p + 'Id').textContent = labels.merchant_id || 'Merchant ID';
+            $('lbl' + p + 'Pw').textContent = labels.password || 'Password';
+        });
+        $('sandboxHost').textContent = g.sandbox_host || '';
+        $('liveHost').textContent = g.live_host || '';
+        credState(g.modes.sandbox, 'sandbox');
+        credState(g.modes.live, 'live');
+        ['sandboxMerchant', 'sandboxPassword', 'liveMerchant', 'livePassword'].forEach((id) => { $(id).value = ''; });
+        $('mode').value = g.mode || 'sandbox';
+        $('enabled').checked = !!g.enabled;
+        $('chargePercent').value = g.charge_percent === null || g.charge_percent === undefined ? '' : g.charge_percent;
+        $('timeoutSeconds').value = g.timeout_seconds || '';
+        $('phoneFallback').value = g.customer_phone_fallback || '';
+        $('customerPaysCharge').checked = !!g.customer_pays_charge;
+        $('testBtn').disabled = !g.test_available;
+        $('testResult').textContent = g.sandbox_test_passed_at
+            ? 'Sandbox test passed ' + new Date(g.sandbox_test_passed_at).toLocaleString() + ' (reachability + merchant id; the password is not checked by this call).'
+            : (g.test_available ? 'No passing sandbox test yet. Live mode stays locked until one passes.' : 'No verified sandbox test for this gateway.');
+    }
+
+    async function openGateway(key) {
+        const r = await api('/admin/payment-gateways/' + encodeURIComponent(key));
+        if (handleError(r)) return;
+        banner('');
+        fill(r.data.data);
+        $('view-list').hidden = true;
+        $('view-edit').hidden = false;
+    }
+
+    async function save(ev) {
+        ev.preventDefault();
+        const g = S.current;
+        if (!g) return;
+        const body = {
+            mode: $('mode').value,
+            enabled: $('enabled').checked,
+            charge_percent: $('chargePercent').value === '' ? null : Number($('chargePercent').value),
+            timeout_seconds: $('timeoutSeconds').value === '' ? null : Number($('timeoutSeconds').value),
+            customer_phone_fallback: $('phoneFallback').value.trim() || null,
+            customer_pays_charge: $('customerPaysCharge').checked,
+        };
+        // Credentials are sent only when typed. Empty = keep what is stored.
+        [['sandboxMerchant', 'sandbox_merchant_id'], ['liveMerchant', 'live_merchant_id']].forEach(([id, k]) => {
+            const v = $(id).value.trim();
+            if (v) body[k] = v;
+        });
+        [['sandboxPassword', 'sandbox_password'], ['livePassword', 'live_password']].forEach(([id, k]) => {
+            const v = $(id).value;
+            if (v) body[k] = v;
+            $(id).value = '';
+        });
+        try {
+            const r = await api('/admin/payment-gateways/' + encodeURIComponent(g.key), { method: 'PUT', body });
+            if (handleError(r)) return;
+            fill(r.data.data);
+            banner('Saved.', '');
+        } catch (e) { banner('No connection.', 'warn'); }
+    }
+
+    async function test() {
+        const g = S.current;
+        if (!g) return;
+        $('testResult').textContent = 'Testing against the sandbox…';
+        try {
+            const r = await api('/admin/payment-gateways/' + encodeURIComponent(g.key) + '/test-connection', { method: 'POST' });
+            if (r.status === 422 && r.data && r.data.data) {
+                $('testResult').textContent = 'Test failed: provider code ' + r.data.data.provider_code + (r.data.data.provider_message ? ' (' + r.data.data.provider_message + ')' : '') + '.';
+                return;
+            }
+            if (handleError(r)) { $('testResult').textContent = ''; return; }
+            $('testResult').textContent = 'Test passed (provider code ' + r.data.data.provider_code + '). Reachability and merchant id confirmed; the password is not checked by this call.';
+            await openGateway(g.key);
+        } catch (e) { banner('No connection.', 'warn'); }
+    }
+
+    function signedOut(msg) {
+        S.token = null;
+        S.current = null;
+        $('view-login').hidden = false;
+        $('view-list').hidden = true;
+        $('view-edit').hidden = true;
+        $('logoutBtn').hidden = true;
+        $('who').textContent = '';
+        banner(msg || '', msg ? 'warn' : '');
+    }
+
+    async function login(ev) {
+        ev.preventDefault();
+        const email = $('loginEmail').value.trim();
+        const password = $('loginPassword').value;
+        $('loginPassword').value = '';
+        try {
+            S.token = null;
+            const r = await api('/auth/login', { method: 'POST', body: { email, password, token_name: 'payment-gateways' } });
+            if (r.status !== 200) return banner(r.status === 429 ? 'Too many attempts. Wait a minute.' : 'Sign-in failed.', 'bad');
+            S.token = r.data.token;
+            const me = await api('/auth/me');
+            $('who').textContent = me.ok ? (me.data.data.name || '') : '';
+            $('view-login').hidden = true;
+            $('logoutBtn').hidden = false;
+            banner('');
+            await loadList();
+        } catch (e) { banner('No connection.', 'warn'); }
+    }
+
+    async function logout() {
+        try { if (S.token) await api('/auth/logout', { method: 'POST' }); } catch (e) { /* offline */ }
+        signedOut();
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        $('loginForm').addEventListener('submit', login);
+        $('logoutBtn').addEventListener('click', logout);
+        $('editForm').addEventListener('submit', save);
+        $('testBtn').addEventListener('click', test);
+        $('backBtn').addEventListener('click', () => { banner(''); loadList(); });
+    });
+})();

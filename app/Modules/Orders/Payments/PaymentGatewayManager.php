@@ -17,6 +17,12 @@ use Closure;
  *  - supportsRefunds() without RefundsPayments       -> InvalidPaymentDriver
  *  - unknown flow()                                  -> InvalidPaymentDriver
  * active() additionally refuses a driver that cannot verify payments server-side.
+ *
+ * Task 27 (OD-034): for a CATALOG gateway with a driver (tickabo.payments.gateways, e.g. paystation) the config block is
+ * not read from config directly but from GatewaySettings::effectiveConfig(), at request time: the Super Admin
+ * panel's DB row wins per field, .env is the fallback. Such a driver is registered only when an effective merchant
+ * id exists, and never boots against its production host without a recorded sandbox test (assertBootable).
+ * simulated, fake and code-registered drivers are read exactly as before.
  */
 final class PaymentGatewayManager
 {
@@ -44,7 +50,13 @@ final class PaymentGatewayManager
     /** The driver for NEW payments. Must be able to verify payments server-side. */
     public function active(): PaymentDriver
     {
-        $driver = $this->driver($this->activeName());
+        return $this->forNewPayment($this->activeName());
+    }
+
+    /** Task 27: a named driver for a NEW payment (per-event choice). Same server-verification rule as active(). */
+    public function forNewPayment(string $name): PaymentDriver
+    {
+        $driver = $this->driver($name);
         if (! $driver->supportsServerVerification()) {
             throw new InvalidPaymentDriver("Payment driver '{$driver->name()}' cannot verify payments server-side; Tickabo will not take payments through it.");
         }
@@ -60,7 +72,10 @@ final class PaymentGatewayManager
             throw new UnknownPaymentDriver("Unknown payment driver '{$name}'. Registered drivers: {$known}. Check PAYMENT_DRIVER and config/tickabo.php payments.drivers.");
         }
 
-        $config = (array) config("tickabo.payments.drivers.{$name}", []);
+        $config = $this->configFor($name) ?? [];
+        if (! isset($this->factories[$name]) && $this->settings()->hasDriver($name)) {
+            $this->settings()->assertBootable($name, $config);
+        }
         // Cached per name AND config, so a long-lived worker never keeps using a driver whose config was removed or changed.
         $key = $name.'#'.md5(serialize($config));
         if (isset($this->resolved[$key])) {
@@ -94,15 +109,34 @@ final class PaymentGatewayManager
 
     public function has(string $name): bool
     {
-        return isset($this->factories[$name]) || is_array(config("tickabo.payments.drivers.{$name}"));
+        return isset($this->factories[$name]) || $this->configFor($name) !== null;
     }
 
     /** @return list<string> */
     public function names(): array
     {
         $fromConfig = array_keys(array_filter((array) config('tickabo.payments.drivers', []), 'is_array'));
+        $fromConfig = array_filter($fromConfig, fn ($n) => ! $this->settings()->hasDriver($n));
+        $catalog = array_filter(array_keys($this->settings()->catalog()), fn ($n) => $this->settings()->effectiveConfig($n) !== null);
 
-        return array_values(array_unique(array_merge($fromConfig, array_keys($this->factories))));
+        return array_values(array_unique(array_merge($fromConfig, $catalog, array_keys($this->factories))));
+    }
+
+    /** The driver's config block: catalog gateways through GatewaySettings (DB over .env), the rest from config. */
+    private function configFor(string $name): ?array
+    {
+        // Slots without a driver (driver => false) are read like any config block: unregistered unless one is added.
+        if ($this->settings()->hasDriver($name)) {
+            return $this->settings()->effectiveConfig($name);
+        }
+        $block = config("tickabo.payments.drivers.{$name}");
+
+        return is_array($block) ? $block : null;
+    }
+
+    private function settings(): GatewaySettings
+    {
+        return app(GatewaySettings::class);
     }
 
     private function assertName(string $name): void

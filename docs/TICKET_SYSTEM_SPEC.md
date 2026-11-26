@@ -210,3 +210,12 @@ With `PAYMENT_DRIVER=fake` (demo environments only), payment works exactly like 
    - canceled/processing → nothing changes; the order expires with its reservation.
 
 Refunds stay manual records, as with PayStation. Tickets, QR credentials and validation are identical to paid tickets from any other driver.
+
+## Payments: gateway choice at checkout (Task 27, OD-034)
+
+- `GET /api/events/{code}` and each row of `GET /api/events` carry `payment_gateways`: `[{"key": "paystation", "name": "PayStation"}]`,
+  the gateways this event offers right now (event's own list ∩ globally configured + enabled). Names only.
+- `POST /api/orders` accepts an optional `"gateway": "<key>"`. It must be one the event offers. Omitted: the only offered
+  gateway is used; with several the answer is 422 `gateway_required` listing `offered_gateways`; with none, 422
+  `no_gateway_for_event`. All before any reservation. Free (complimentary) orders never use a gateway (OD-019, unchanged).
+- The payment row's `provider` is the chosen gateway, so callbacks and refunds keep resolving by provider as before.

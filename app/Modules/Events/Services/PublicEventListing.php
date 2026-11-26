@@ -44,6 +44,9 @@ final class PublicEventListing
         }
         $page = $query->paginate($data['per_page'] ?? 20, ['id', 'public_code', 'title', 'venue', 'timezone', 'starts_at', 'ends_at'], 'page', $pageNumber);
 
+        // Task 27 (OD-034): offered gateways per event, names only, one query for the page.
+        $gateways = app(\App\Modules\Orders\Services\EventGatewaySelection::class)->offeredFor(collect($page->items())->pluck('id')->all());
+
         return [
             'data' => collect($page->items())->map(fn (Event $e) => [
                 'public_code' => $e->public_code,
@@ -52,6 +55,7 @@ final class PublicEventListing
                 'timezone' => $e->timezone,
                 'starts_at' => $e->starts_at?->toIso8601ZuluString(),
                 'ends_at' => $e->ends_at?->toIso8601ZuluString(),
+                'payment_gateways' => $gateways[$e->id] ?? [],
             ])->all(),
             'meta' => ['current_page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'per_page' => $page->perPage(), 'total' => $page->total()],
         ];

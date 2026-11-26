@@ -29,3 +29,9 @@ Route::withoutMiddleware('web')->group(function () {
     Route::get('/organizer/history.csv', [HistoryController::class, 'csv'])
         ->middleware(['auth:sanctum', 'active', 'throttle:30,1'])->name('organizer.history.csv');
 });
+
+// Task 27 (OD-034): Super Admin payment-gateway panel. Public shell with no data in it, like /organizer/history: it
+// signs in through /api/auth/login and reads /api/admin/payment-gateways with the bearer token, which only a Super
+// Admin can use. No session/cookie/CSRF middleware.
+Route::get('/admin/payment-gateways', [\App\Modules\Orders\Http\Controllers\Admin\PaymentGatewayAdminController::class, 'page'])
+    ->withoutMiddleware('web')->name('admin.payment-gateways.page');

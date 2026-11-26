@@ -42,6 +42,11 @@ final class OrderService
      * issued in the same transaction, through the same InventoryService::commit + TicketIssuer path a
      * verified payment uses.
      *
+     * Task 27 (OD-034): a paid order uses the gateway the EVENT offers (EventGatewaySelection): $gateway when given
+     * (must be offered), the only offered one when there is exactly one, otherwise GatewaySelectionFailed (422)
+     * before anything is reserved. PAYMENT_DRIVER is used only on the legacy path (event with no list + a
+     * non-catalog driver such as simulated).
+     *
      * Task 18 (OD-033):
      *  - With an $idempotencyKey, a repeat from the same customer within the key's TTL returns the original order
      *    (marked $order->idempotentReplay) and creates, reserves and issues nothing. A failed attempt (sold out,
@@ -57,9 +62,9 @@ final class OrderService
      *
      * @param  array<string,int>  $lines  ticket_type_id => quantity
      *
-     * @throws ComplimentaryLimitReached|IdempotencyKeyReused
+     * @throws ComplimentaryLimitReached|GatewaySelectionFailed|IdempotencyKeyReused
      */
-    public function create(User $customer, array $lines, ?string $idempotencyKey = null): Order
+    public function create(User $customer, array $lines, ?string $idempotencyKey = null, ?string $gateway = null): Order
     {
         $keys = $this->keys ?? app(OrderIdempotency::class);
         $key = null;
@@ -96,10 +101,11 @@ final class OrderService
             $total += $t->price_minor * $qty; // integer arithmetic only
         }
         $free = $total === 0;
-        // Resolved per order (not per service instance), so a PAYMENT_DRIVER change applies to the next order
-        // and a misconfigured driver fails here, loudly, before anything is reserved or written.
+        // Resolved per order (not per service instance), so a settings or PAYMENT_DRIVER change applies to the next
+        // order and a misconfigured driver fails here, loudly, before anything is reserved or written.
         // A zero-total order never touches the payment module.
-        $gateway = $free ? null : $this->gateways->active();
+        $requestedGateway = $gateway;
+        $gateway = $free ? null : app(EventGatewaySelection::class)->driverForCheckout($event, $requestedGateway);
         $issuedIds = [];
         $serialize = $key !== null || $types->contains(fn ($t) => $t->is_complimentary);
         if ($serialize) {
