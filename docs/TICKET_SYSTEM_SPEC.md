@@ -79,7 +79,7 @@ If ticket pages use URLs:
 
 ### 7.1 Ticket delivery by email — Task 10 (OD-004 / A2)
 
-Delivery is the account page (`GET /api/tickets/{code}`, owner-only) plus one email per order. No SMS/WhatsApp, no PDF.
+Delivery is the account page (`GET /api/tickets/{code}`, owner-only) plus one email per order. No SMS/WhatsApp. The PDF entry pass (Task 19) is described in §7.2.
 
 **When.** Right after issuance, on the request path (no queue worker until Phase 3). Both issuance paths call `TicketEmailDelivery::afterIssuance()`: `PaymentService` after a verified payment, and `OrderService` for a zero-total order (OD-019). The email is sent only after the issuing transaction commits; if it rolls back, nothing is sent.
 
@@ -112,6 +112,47 @@ php artisan tickabo:resend-ticket-email --all-failed      # every order with a f
 ```
 
 Rate limit: `TICKET_EMAIL_RESEND_PER_HOUR` (default 3) send attempts per order per hour, so the command cannot be used to flood an address. Output lists order codes and outcomes (`sent`, `failed`, `nothing_to_send`, `busy`, `rate_limited`), never addresses. There is no customer-facing resend button in v1: the account page already shows every ticket.
+
+### 7.2 PDF entry pass — Task 19 (OD-004 / A2)
+
+One PDF per order, one A4 page per ticket, pages numbered "N of M". Generated on demand from the database every time: no stored file, no new table, no new column, no queue.
+
+**Which tickets.** Every ticket of the order whose status is `issued` (a consumed, refunded or cancelled ticket cannot get anyone in and has no QR on the account page either). Same order as the email: by order item, then sequence.
+
+**What each page shows.** Event title, venue, start date/time in the event's timezone, ticket type, public ticket code, order code (`OR-...`), holder name (the order owner's account name) and the ticket's QR, plus a short "show this at the gate, one entry, don't share" line and the event's terms. Optional lines appear only when the data exists, nothing is invented:
+
+| line | shown when |
+|---|---|
+| Phone | the owner's account stores a phone number (`users.phone`; no such column today, so never shown yet) |
+| Gate | the ticket has an assigned gate (tickets get a gate only when scanned, and only unscanned tickets are on the pass, so never shown today) |
+| Terms | the event's own terms text (`events.terms`; no such column today), otherwise a short generic line |
+
+**QR.** Same as the email and the account page: `QrPng::render(CredentialService::reveal())`, so every page's QR scans to exactly the account page's `qr.value`. The PNG is embedded in the PDF unchanged (byte-for-byte the email's image). QR construction (A6) is unchanged.
+
+**Download (owner only).**
+
+```
+GET /api/orders/{OR-code}/tickets.pdf        auth:sanctum + active, throttle 30/min
+```
+
+| case | response |
+|---|---|
+| caller owns the order (`orders.user_id`) and it has usable tickets | `200`, `Content-Type: application/pdf`, `Content-Disposition: attachment; filename="tickabo-tickets-OR-....pdf"`, `Cache-Control: no-store, private` |
+| caller owns the order but it is not paid or has no `issued` ticket | `422 {"message": "This order has no valid tickets to download."}` |
+| another customer's order, unknown or malformed code | `404` (indistinguishable from not found) |
+| not signed in | `401` |
+
+The body is the PDF itself, not the `{"data": ...}` envelope; errors are JSON as usual. The URL carries only the public order code, never a credential or internal id. A front end downloads it with the bearer token (e.g. `fetch` → blob), not with a plain link.
+
+**Email attachment.** The Task 10 email (one per order) carries the same PDF as an attachment, `tickabo-tickets-OR-....pdf`. It is the whole order's pass, byte-identical to the download (rendering is deterministic). The inline QR images stay as they were.
+
+**A PDF failure never blocks anything.** The PDF is built inside the email step, after issuance has committed, in its own try/catch. If it fails: a warning is logged (order code, ticket codes, exception class, scrubbed message; never a credential or address), the audit records `tickets.pdf_failed` (ticket codes, trigger, exception class), and the email goes out without the attachment. The order stays `paid`, tickets stay `issued`, the account page and the download still work. `tickets.emailed` records `pdf_attached: true|false`.
+
+**Code.** `EntryPassBuilder` gathers the data (shared with the email, so email, PDF and account page cannot drift), `EntryPass`/`EntryPassTicket` hold it, `EntryPassPdfRenderer` draws it. All visual choices sit in the renderer's `STYLE` constant so ticket themes (Task 15) can change the look without touching the data side. The PDF is written by `App\Support\Pdf\PdfDocument`, a small in-house writer (PDF 1.4, standard Helvetica fonts, PNG images); it needs only ext-zlib, like `QrPng`, and no composer package.
+
+**Known limit: Bengali text.** The standard PDF fonts cover Windows-1252 only. Characters outside it (Bengali script in an event title, venue or name) print as `?`; the QR, codes and dates are unaffected. Proper Bengali needs an embedded Unicode font with Indic shaping, an open decision for later (see OD-004 notes).
+
+**Not stored, not queued.** The PDF holds raw credentials inside its QR images, so it is never written to disk, cache, logs or a jobs table. Do not run production with `MAIL_MAILER=log` (it would write the attachment into the log, as it already does the inline QR images).
 
 ## 8. Cancellation, refunds, transfer, and resale
 

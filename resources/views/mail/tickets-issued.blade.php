@@ -10,6 +10,7 @@
 <div style="max-width:560px;margin:0 auto;">
     <p>Your tickets for <strong>{{ $eventTitle }}</strong> are confirmed. Order {{ $orderCode }}.</p>
     <p>Show the QR code at the gate. Each QR admits one person, once. Don't share it: whoever scans first gets in.</p>
+    @if (! empty($hasPdf))<p>The same tickets are attached as a PDF, one page per ticket, for printing or offline use.</p>@endif
 
     @foreach ($tickets as $ticket)
     <div style="border:1px solid #cccccc;border-radius:6px;padding:16px;margin:16px 0;">

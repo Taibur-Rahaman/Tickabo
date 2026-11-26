@@ -2,13 +2,18 @@
 
 namespace App\Modules\Tickets\Mail;
 
+use App\Modules\Tickets\EntryPass\EntryPass;
 use Illuminate\Mail\Mailable;
+use Illuminate\Mail\Mailables\Attachment;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
 
 /**
  * Task 10: one email per order with every ticket's details and its QR, embedded inline (cid:) as a PNG.
  * Built only by TicketEmailDelivery.
+ *
+ * Task 19: also carries the order's PDF entry pass as an attachment when it could be generated. Without it the
+ * email is otherwise identical (a PDF failure never blocks the email).
  *
  * Deliberately NOT ShouldQueue: the QR PNGs encode raw credentials and must not be serialized into a jobs
  * table. When queues arrive (Phase 3), queue a job that carries ticket ids and builds this mail in the worker.
@@ -24,6 +29,7 @@ final class TicketsIssuedMail extends Mailable
         public readonly string $venue,
         public readonly string $startsAt,
         public readonly array $tickets,
+        public readonly ?string $entryPassPdf = null, // Task 19: PDF bytes, or null to send without the attachment
     ) {}
 
     public function envelope(): Envelope
@@ -42,8 +48,23 @@ final class TicketsIssuedMail extends Mailable
                 'venue' => $this->venue,
                 'startsAt' => $this->startsAt,
                 'tickets' => $this->tickets,
+                'hasPdf' => $this->entryPassPdf !== null,
             ],
         );
+    }
+
+    public function attachments(): array
+    {
+        if ($this->entryPassPdf === null) {
+            return [];
+        }
+
+        return [Attachment::fromData(fn () => $this->entryPassPdf, EntryPass::filename($this->orderCode))->withMime('application/pdf')];
+    }
+
+    public function hasEntryPassPdf(): bool
+    {
+        return $this->entryPassPdf !== null;
     }
 
     /** Ticket codes in this email, in order (tests and audit use this; never the credential). */
