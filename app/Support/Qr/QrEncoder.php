@@ -76,6 +76,29 @@ final class QrEncoder
         return (new self)->build($data, $ecc, $forceMask);
     }
 
+    /**
+     * Task 15: crisp inline SVG of a matrix from encode(): black modules on white with a 4-module quiet zone
+     * (same quiet zone as QrPng). For web views; email keeps using QrPng (most mail apps drop inline SVG).
+     *
+     * @param  list<list<bool>>  $matrix
+     */
+    public static function svg(array $matrix, int $px = 240): string
+    {
+        $quiet = QrPng::QUIET_ZONE;
+        $n = count($matrix) + 2 * $quiet;
+        $path = '';
+        foreach ($matrix as $y => $row) {
+            foreach ($row as $x => $dark) {
+                if ($dark) {
+                    $path .= 'M'.($x + $quiet).','.($y + $quiet).'h1v1h-1z';
+                }
+            }
+        }
+
+        return '<svg viewBox="0 0 '.$n.' '.$n.'" width="'.$px.'" height="'.$px.'" shape-rendering="crispEdges" role="img" aria-label="Ticket QR code">'
+            .'<rect width="'.$n.'" height="'.$n.'" fill="#ffffff"/><path d="'.$path.'" fill="#000000"/></svg>';
+    }
+
     /** @return list<list<bool>> */
     private function build(string $data, string $ecc, ?int $forceMask): array
     {

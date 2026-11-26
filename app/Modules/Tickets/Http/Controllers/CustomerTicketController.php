@@ -4,10 +4,14 @@ namespace App\Modules\Tickets\Http\Controllers;
 
 use App\Modules\Audit\Services\AuditLogger;
 use App\Modules\Tickets\Models\Ticket;
+use App\Modules\Events\Models\Event;
 use App\Modules\Tickets\Services\CredentialService;
+use App\Modules\Tickets\Services\TicketRenderer;
+use App\Modules\Tickets\Themes\TicketThemes;
 use App\Support\PublicCode;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
@@ -49,6 +53,27 @@ final class CustomerTicketController
         return response()->json(['data' => $this->detail($ticket)]);
     }
 
+    /**
+     * OD-031 (Task 15): the holder's ticket as a themed, self-contained HTML page (the same rendering the
+     * ticket email will use). Same holder-only lookup as show(); QR only while the ticket is usable.
+     */
+    public function view(Request $request, string $code, TicketRenderer $renderer): Response
+    {
+        return self::htmlResponse($renderer->render($this->own($request, $code)));
+    }
+
+    /** Rendered tickets carry no scripts and only embedded images; the policy says so. */
+    public static function htmlResponse(string $html): Response
+    {
+        return response($html, 200, [
+            'Content-Type' => 'text/html; charset=UTF-8',
+            'Cache-Control' => 'no-store, private',
+            'Content-Security-Policy' => "default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+            'X-Content-Type-Options' => 'nosniff',
+            'Referrer-Policy' => 'no-referrer',
+        ]);
+    }
+
     /** New QR for a lost/shared ticket. The old QR stops validating immediately (its hash is revoked). */
     public function rotate(Request $request, string $code): JsonResponse
     {
@@ -86,6 +111,8 @@ final class CustomerTicketController
         $raw = $ticket->status === Ticket::STATUS_ISSUED ? $this->credentials->reveal($ticket) : null;
 
         return $row + [
+            // OD-031: how this ticket should look (presentation only). Additive field.
+            'theme' => TicketThemes::forEvent(Event::query()->find($ticket->event_id)),
             // Encode `value` in the QR image: it is exactly what the scanner's `credential` field accepts.
             'qr' => $raw === null ? null : [
                 'value' => $raw,

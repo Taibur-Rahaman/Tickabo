@@ -92,6 +92,8 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     // Task 4: the holder's own tickets (QR only here, only for the holder)
     Route::get('tickets', [CustomerTicketController::class, 'index'])->name('tickets.index');
     Route::get('tickets/{code}', [CustomerTicketController::class, 'show'])->name('tickets.show');
+    // Task 15 (OD-031): the holder's ticket rendered in its event's theme (HTML).
+    Route::get('tickets/{code}/view', [CustomerTicketController::class, 'view'])->name('tickets.view');
     Route::post('tickets/{code}/rotate', [CustomerTicketController::class, 'rotate'])->middleware('throttle:ticket-rotate')->name('tickets.rotate');
     // Browser return page after payment: read-only, never issues tickets.
     Route::get('payments/return/{code}', PaymentReturnController::class)->name('payments.return');
@@ -105,6 +107,13 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
 
         // Task 3: lifecycle, ticket types, gates, inventory (own organizer only; 403 + audit otherwise)
         Route::patch('events/{event}', [EventLifecycleController::class, 'update'])->name('organizer.events.update');
+        // Task 15 (OD-031): ticket themes. Presentation only.
+        Route::get('ticket-themes', [\App\Modules\Tickets\Http\Controllers\TicketThemeController::class, 'catalogue'])->name('organizer.ticket-themes.index');
+        Route::get('events/{event}/ticket-theme', [\App\Modules\Tickets\Http\Controllers\TicketThemeController::class, 'show'])->name('organizer.ticket-theme.show');
+        Route::put('events/{event}/ticket-theme', [\App\Modules\Tickets\Http\Controllers\TicketThemeController::class, 'update'])->name('organizer.ticket-theme.update');
+        Route::post('events/{event}/ticket-theme/banner', [\App\Modules\Tickets\Http\Controllers\TicketThemeController::class, 'uploadBanner'])->name('organizer.ticket-theme.banner.store');
+        Route::delete('events/{event}/ticket-theme/banner', [\App\Modules\Tickets\Http\Controllers\TicketThemeController::class, 'removeBanner'])->name('organizer.ticket-theme.banner.destroy');
+        Route::get('events/{event}/ticket-theme/preview', [\App\Modules\Tickets\Http\Controllers\TicketThemeController::class, 'preview'])->name('organizer.ticket-theme.preview');
         Route::post('events/{event}/publish', [EventLifecycleController::class, 'publish'])->name('organizer.events.publish');
         Route::post('events/{event}/unpublish', [EventLifecycleController::class, 'unpublish'])->name('organizer.events.unpublish');
         Route::post('events/{event}/cancel', [EventLifecycleController::class, 'cancel'])->name('organizer.events.cancel');

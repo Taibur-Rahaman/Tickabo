@@ -29,7 +29,7 @@ class Event extends Model
 
     protected function casts(): array
     {
-        return ['starts_at' => 'datetime', 'ends_at' => 'datetime', 'validation_grace_minutes' => 'integer'];
+        return ['starts_at' => 'datetime', 'ends_at' => 'datetime', 'validation_grace_minutes' => 'integer', 'ticket_theme_colors' => 'array'];
     }
 
     protected static function booted(): void

@@ -125,6 +125,31 @@ Decision (owner, 2026-11-25): gate staff are approved by the event organizer wit
 
 
 
+
+## OD-031 — implementation notes (Task 15)
+
+Decision (owner, 2026-11-25): the organizer picks a theme for its event's tickets (built-in, or custom colours + banner/logo). Presentation only: QR credential, ticket data and validation never change. Choices made where the decision is silent:
+
+- **Built-in themes (6, data in `config/ticket_themes.php`):** Minimal (default), Concert, Conference, Wedding, Sports, Festival. Each is a name, one of four layouts (`minimal`, `band`, `stub`, `frame`) and two colours. Adding a theme is a config entry; the renderer only knows the layouts.
+- **Custom:** `primary` and `accent` as `#RRGGBB`, plus an optional layout (default `band`).
+- **Legibility is built in, not checked per theme:**
+  - Every ticket detail (event, when, where, type, price, holder, ticket/order/event codes) sits on white with fixed dark text.
+  - Theme colours only fill bands, stubs, borders and rules.
+  - Text placed on a theme colour is black or white, whichever contrasts more; that is always at least 4.5:1, which is WCAG AA.
+  - The QR is always black on white with a 4-module quiet zone, in its own box, never covered or recoloured.
+- **Banner/logo, one image:**
+  - Allowed with any theme, not only custom; an organizer's logo on the Concert theme is a reasonable want.
+  - Limits: PNG, JPEG or WebP, judged by the file's own header (client filename and MIME ignored); at most 2 MB; each side 64–4,000 px; at most 16 million pixels.
+  - The image is decoded and re-encoded with GD: PNG stays PNG for transparency, everything else becomes JPEG. It is resized to at most 1,200 px wide.
+  - If the host has no GD, uploads are refused with 422 (rendering never needs GD). Only the re-encoded copy is stored, under a random name on the private `local` disk (`TICKET_BANNER_DISK`). It is embedded in the rendered ticket, never served by URL.
+  - Replacing or removing it deletes the old file. SVG and GIF are refused.
+- **Rendering:**
+  - `TicketRenderer` produces one self-contained HTML ticket (inline styles, tables, embedded images). The holder gets it at `GET /api/tickets/{code}/view`; Task 10's email calls the same renderer with `qrFormat: 'png'`, because most email apps do not show inline SVG.
+  - `GET /api/tickets/{code}` gains an additive `theme` object.
+  - Used, refunded, cancelled or revoked tickets render without a QR, with a notice.
+- **QR:** no new encoder. `TicketRenderer` uses Task 10's `App\Support\Qr\QrEncoder` (level M) for the matrix, the new `QrEncoder::svg()` for the web view and `QrPng::fromMatrix()` for email; neither needs GD. The credential appears only inside the QR image, never as text in the page.
+- **Access:** the same rule as editing the event (`events.update`, 403 + audit for customers and other organizers). The theme can be changed at any time, including after sales, because it touches nothing but the look.
+- **Audit:** `event.ticket_theme_updated`, `event.ticket_banner_uploaded`, `event.ticket_banner_removed` (event resource, visible in the organizer's activity history).
 ## Task 17 — organizer history notes (builds on OD-027)
 
 - **Source.** A view over OD-027's `ActivityQuery` (the append-only `audit_logs`). No second log, no writes; every route is GET. Own-scope is `ownedByOrganizers()`, exactly as on `GET /api/organizer/activity`, and the filters only narrow it.
