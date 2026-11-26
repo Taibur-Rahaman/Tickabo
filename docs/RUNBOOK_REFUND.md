@@ -85,8 +85,29 @@ The request is only a record — execution is still §2 above.
   the order, tickets or payments, and never moves money. The request is audited as `refund.requested`
   (who/when/order; no PII in the audit metadata). The organizer/admin then acts on it through §2 —
   and the money still goes back by hand (§5).
-- **Status values beyond `Pending`** (approved/rejected etc.) are decided by the organizer/admin
-  when they act on a request — they do not exist yet.
+- **Status values beyond `Pending`** are decided by the organizer/admin through the refund-request
+  queue (§2C): `approved` (the refund was executed) or `rejected` (the order stays paid).
+
+## 2C. Refund-request queue (panels audit §5 finding 2, §10 #2)
+
+The requests §2B collects are visible and decidable here — before this, nobody could see them at all.
+
+- **Page:** `GET /refund-requests` (public shell, same pattern as `/organizer/history`). Sign in, then
+  the page picks the list for your role: Super Admin (or an Admin with a platform-wide
+  `orders.refund` grant) sees every request; an organizer sees only their own events' requests.
+- **API:** `GET /api/admin/refund-requests` and `GET /api/organizer/refund-requests` (filters `status`,
+  `event_id`, `per_page`; newest first). `POST …/refund-requests/{id}/approve` and `…/reject`.
+- **Approve** executes the refund through `RefundService::refund()` — same rules as §2 (only a paid
+  order, whole order, tickets revoked). The reason is optional: without one, the customer's own
+  reason is used as the refund reason. The request becomes `approved` and the order `refunded`.
+- **Reject** only marks the request `rejected`; the order, tickets and payments are untouched. A
+  reason is required — it is the only trace of why the request was refused.
+- **One decision only.** A decided request answers 422 on any further approve/reject. If the order
+  was already refunded directly (§2), approve is refused (422) and the request stays `Pending` —
+  reject it with the real reason instead.
+- **Audit:** `refund.request.approved` / `refund.request.rejected` (who/when/order; no PII in the
+  metadata), plus the usual `order.refunded` on approve. Both decisions show on the organizer's
+  history page under Money. The money still goes back by hand (§5).
 
 ## 3. Cancelling is not refunding
 

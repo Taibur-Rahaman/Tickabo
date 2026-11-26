@@ -22,6 +22,7 @@ use App\Modules\Orders\Http\Controllers\OrganizerOrderController;
 use App\Modules\Orders\Http\Controllers\PaymentCallbackController;
 use App\Modules\Orders\Http\Controllers\PaymentReturnController;
 use App\Modules\Orders\Http\Controllers\RefundRequestController;
+use App\Modules\Orders\Http\Controllers\RefundRequestQueueController;
 use App\Modules\Tickets\Http\Controllers\CustomerTicketController;
 use App\Modules\Tickets\Http\Controllers\OrderTicketPdfController;
 use App\Modules\Validation\Http\Controllers\MyAssignmentsController;
@@ -79,6 +80,11 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::post('devices/{device}/approve', [DeviceAdminController::class, 'approve'])->name('admin.devices.approve');
         Route::post('devices/{device}/revoke', [DeviceAdminController::class, 'revoke'])->name('admin.devices.revoke');
         Route::post('orders/{order}/refund', [OrganizerOrderController::class, 'adminRefund'])->name('admin.orders.refund');
+        // Refund-request queue (panels audit §5 finding 2): list + approve/reject. Approve executes
+        // RefundService; reject only marks the request. Same grant rule as adminRefund.
+        Route::get('refund-requests', [RefundRequestQueueController::class, 'adminIndex'])->name('admin.refund-requests.index');
+        Route::post('refund-requests/{refundRequest}/approve', [RefundRequestQueueController::class, 'adminApprove'])->name('admin.refund-requests.approve');
+        Route::post('refund-requests/{refundRequest}/reject', [RefundRequestQueueController::class, 'adminReject'])->name('admin.refund-requests.reject');
         Route::get('staff-assignments', [StaffAssignmentController::class, 'adminIndex'])->name('admin.staff.index');
         Route::post('staff-assignments/{assignment}/revoke', [StaffAssignmentController::class, 'adminRevoke'])->name('admin.staff.revoke');
         Route::post('validation-events/{validationEvent}/override', [ValidationOpsController::class, 'override'])->name('admin.validation.override');
@@ -145,6 +151,10 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
 
         // Task 4: orders, sold tickets, refunds (own events only; never QR credentials)
         Route::get('orders', [OrganizerOrderController::class, 'index'])->name('organizer.orders.index');
+        // Refund-request queue (panels audit §5 finding 2): own events only, orders.refund scope.
+        Route::get('refund-requests', [RefundRequestQueueController::class, 'organizerIndex'])->name('organizer.refund-requests.index');
+        Route::post('refund-requests/{refundRequest}/approve', [RefundRequestQueueController::class, 'organizerApprove'])->name('organizer.refund-requests.approve');
+        Route::post('refund-requests/{refundRequest}/reject', [RefundRequestQueueController::class, 'organizerReject'])->name('organizer.refund-requests.reject');
         Route::get('events/{event}/tickets', [OrganizerOrderController::class, 'eventTickets'])->name('organizer.tickets.index');
         Route::post('events/{event}/orders/{order}/refund', [OrganizerOrderController::class, 'refund'])->name('organizer.orders.refund');
 

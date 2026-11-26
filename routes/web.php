@@ -1,6 +1,7 @@
 <?php
 
 use App\Modules\Orders\Http\Controllers\RefundRequestController;
+use App\Modules\Orders\Http\Controllers\RefundRequestQueueController;
 use App\Modules\Audit\Http\Controllers\HistoryController;
 use App\Modules\Identity\Http\Controllers\ResetPasswordPageController;
 use App\Modules\Marketplace\Http\Controllers\CalendarFileController;
@@ -28,6 +29,11 @@ Route::get('/account/tickets/{code}', [AccountTicketPageController::class, 'page
 // Task 26: the customer refund-request page. Public shell; the request itself is POST /api/refund-requests.
 // No session/cookie/CSRF middleware.
 Route::get('/refund-request', [RefundRequestController::class, 'page'])->withoutMiddleware('web')->name('refund.request.page');
+
+// Refund-request queue (panels audit §5 finding 2, §10 #2): one page for admin + organizer, same shell
+// pattern as /organizer/history — sign in through /api/auth/login, then the list/approve/reject API
+// above, with the bearer token. No session/cookie/CSRF middleware.
+Route::get('/refund-requests', [RefundRequestQueueController::class, 'page'])->withoutMiddleware('web')->name('refund.requests.page');
 
 // Task 6: PWA gate scanner. Public shell (no secrets in it); every API call it makes is authenticated.
 // No session/cookie/CSRF middleware: the scanner talks to the API with bearer + device tokens only.

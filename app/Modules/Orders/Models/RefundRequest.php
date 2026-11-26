@@ -17,6 +17,10 @@ class RefundRequest extends Model
 
     public const STATUS_PENDING = 'pending';
 
+    public const STATUS_APPROVED = 'approved';
+
+    public const STATUS_REJECTED = 'rejected';
+
     protected $fillable = ['order_id', 'event_id', 'requester_name', 'mobile', 'ticket_price_minor', 'bkash_trxid', 'reason', 'status'];
 
     protected function casts(): array

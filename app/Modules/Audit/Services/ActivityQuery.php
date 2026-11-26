@@ -28,6 +28,7 @@ final class ActivityQuery
         'staff.assigned', 'staff.revoked',
         'event.published', 'event.unpublished', 'event.cancelled',
         'order.refunded',
+        'refund.request.approved', 'refund.request.rejected', // refund-request queue decisions (money)
         'validation.override_admit',
         'gate_code.issued', 'gate_code.revoked', // Task 14 (OD-030): issuing a Gate Code approves its holders
     ];

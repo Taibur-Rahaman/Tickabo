@@ -120,6 +120,7 @@ Decision (owner, 2026-11-25): gate staff are approved by the event organizer wit
   - Payments go to the platform, never the organizer; the organizer has a balance on the platform and asks for payouts during or after the event.
   - The platform fee is 10% of the gross order value, deducted first; then the gateway charge; the remainder goes to the organizer. Example: ৳2,500 ticket → ৳250 platform → about ৳62.50 PayStation at 2.5% → about ৳2,187.50 organizer.
   - Recorded as config (`PLATFORM_FEE_PERCENT=10`, `PAYSTATION_CHARGE_PERCENT`); nothing computes balances or payouts yet (separate task).
+  - Refund-request queue (2026-11-27, panels audit §10 #2): `GET /refund-requests` page + admin/organizer list and approve/reject API. Approve executes `RefundService::refund()`; reject leaves the order paid. Audited as `refund.request.approved` / `refund.request.rejected`, visible on the organizer history Money feed.
   - `pay_with_charge=0`: the platform pays PayStation's charge, consistent with deducting it from proceeds.
 - **Still open:**
   - PayStation's actual charge rate: the owner to confirm from the merchant agreement and record here.
