@@ -19,6 +19,7 @@ use App\Modules\Orders\Http\Controllers\OrganizerOrderController;
 use App\Modules\Orders\Http\Controllers\PaymentCallbackController;
 use App\Modules\Orders\Http\Controllers\PaymentReturnController;
 use App\Modules\Tickets\Http\Controllers\CustomerTicketController;
+use App\Modules\Tickets\Http\Controllers\OrderTicketPdfController;
 use App\Modules\Validation\Http\Controllers\MyAssignmentsController;
 use App\Modules\Validation\Http\Controllers\GateJoinController;
 use App\Modules\Validation\Http\Controllers\ScannerController;
@@ -76,6 +77,8 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('orders', [OrderController::class, 'index'])->name('orders.index');
     Route::get('orders/{code}', [OrderController::class, 'show'])->name('orders.show');
     Route::post('orders/{code}/cancel', [OrderController::class, 'cancel'])->name('orders.cancel');
+    // Task 19 (OD-004 / A2): the order owner's PDF entry pass, one page per usable ticket. Generated on demand.
+    Route::get('orders/{code}/tickets.pdf', OrderTicketPdfController::class)->middleware('throttle:30,1')->name('orders.tickets.pdf');
 
     // Task 4: the holder's own tickets (QR only here, only for the holder)
     Route::get('tickets', [CustomerTicketController::class, 'index'])->name('tickets.index');

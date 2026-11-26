@@ -3,14 +3,11 @@
 namespace App\Modules\Tickets\Services;
 
 use App\Modules\Audit\Services\AuditLogger;
-use App\Modules\Events\Models\Event;
 use App\Modules\Identity\Models\User;
-use App\Modules\Inventory\Models\TicketType;
 use App\Modules\Orders\Models\Order;
+use App\Modules\Tickets\EntryPass\EntryPass;
 use App\Modules\Tickets\Mail\TicketsIssuedMail;
 use App\Modules\Tickets\Models\Ticket;
-use App\Support\Qr\QrPng;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -34,6 +31,9 @@ use Throwable;
  *   line or audit metadata. The only link points at the authenticated account page, keyed by the public
  *   ticket code (which grants nothing on its own, spec §7).
  * - Per-order cache lock: two deliveries of the same order cannot run at once.
+ * - Task 19: the email also carries the order's PDF entry pass (the same PDF as GET /api/orders/{code}/tickets.pdf).
+ *   A PDF failure never blocks the email: it is logged and audited (`tickets.pdf_failed`, ticket codes only) and
+ *   the email goes out without the attachment.
  */
 final class TicketEmailDelivery
 {
@@ -43,7 +43,12 @@ final class TicketEmailDelivery
     public const BUSY = 'busy';
     public const RATE_LIMITED = 'rate_limited';
 
-    public function __construct(private readonly CredentialService $credentials, private readonly AuditLogger $audit) {}
+    public function __construct(
+        private readonly CredentialService $credentials,
+        private readonly AuditLogger $audit,
+        private readonly ?EntryPassBuilder $passes = null,       // Task 19; optional so existing constructions keep working
+        private readonly ?EntryPassPdfRenderer $renderer = null, // Task 19; resolved lazily when not injected
+    ) {}
 
     /**
      * Call from inside the transaction that issues the order's tickets. The email goes out after that
@@ -138,7 +143,9 @@ final class TicketEmailDelivery
             if (! is_string($owner->email) || $owner->email === '') {
                 throw new \RuntimeException('Order owner has no email address.');
             }
-            $mail = $this->build($order, $tickets->all());
+            $pass = $this->passes()->build($order, $tickets->all());
+            $pdf = $this->entryPassPdf($order, $pass, $trigger); // never throws; null = send without it
+            $mail = $this->build($pass, $pdf);
             Mail::to($owner->email, $owner->name)->send($mail);
         } catch (Throwable $e) {
             $this->mark($ids, Ticket::EMAIL_FAILED);
@@ -149,42 +156,74 @@ final class TicketEmailDelivery
 
         $this->mark($ids, Ticket::EMAIL_SENT, now());
         $this->audit->record('tickets.emailed', 'success', null, 'order', $order->id, [
-            'ticket_codes' => $codes, 'trigger' => $trigger,
+            'ticket_codes' => $codes, 'trigger' => $trigger, 'pdf_attached' => $pdf !== null,
         ]);
 
         return self::SENT;
     }
 
-    /** @param  list<Ticket>  $tickets */
-    private function build(Order $order, array $tickets): TicketsIssuedMail
+    private function build(EntryPass $pass, ?string $pdf): TicketsIssuedMail
     {
-        $event = Event::query()->findOrFail($order->event_id);
-        $types = TicketType::query()->whereIn('id', array_map(fn (Ticket $t) => $t->ticket_type_id, $tickets))->pluck('name', 'id');
-        $tz = $event->timezone ?: config('app.timezone', 'UTC');
-        $startsAt = $event->starts_at ? Carbon::parse($event->starts_at)->setTimezone($tz) : null;
-
+        // Task 19: ticket data comes from EntryPassBuilder (same QR: CredentialService::reveal(), the value
+        // GET /api/tickets/{code} returns), so the email and the PDF cannot disagree.
         $entries = [];
-        foreach ($tickets as $t) {
-            $raw = $this->credentials->reveal($t); // same value GET /api/tickets/{code} returns
-            if ($raw === null) {
-                throw new \RuntimeException('Ticket has no active credential.');
-            }
+        foreach ($pass->tickets as $t) {
             $entries[] = [
-                'code' => $t->public_code,
-                'ticket_type' => (string) ($types[$t->ticket_type_id] ?? ''),
-                'qr_png' => QrPng::render($raw),
-                'url' => $this->accountUrl($t->public_code),
+                'code' => $t->code,
+                'ticket_type' => $t->ticketType,
+                'qr_png' => $t->qrPng,
+                'url' => $this->accountUrl($t->code),
             ];
-            unset($raw);
         }
 
         return new TicketsIssuedMail(
-            orderCode: $order->public_code,
-            eventTitle: (string) $event->title,
-            venue: (string) ($event->venue ?? ''),
-            startsAt: $startsAt ? $startsAt->format('l, j F Y, g:i A').' ('.$tz.')' : '',
+            orderCode: $pass->orderCode,
+            eventTitle: $pass->eventTitle,
+            venue: $pass->venue,
+            startsAt: $pass->startsAt,
             tickets: $entries,
+            entryPassPdf: $pdf,
         );
+    }
+
+    /**
+     * Task 19: the order's PDF entry pass, i.e. exactly what the download endpoint serves (every usable ticket
+     * of the order). Reuses the email's pass when it covers the same tickets, which is the normal case at
+     * issuance. Never throws: on any failure it logs, audits and returns null.
+     */
+    private function entryPassPdf(Order $order, EntryPass $emailPass, string $trigger): ?string
+    {
+        try {
+            $usable = $this->passes()->usableTickets($order);
+            $codes = array_map(fn (Ticket $t) => (string) $t->public_code, $usable);
+            $pass = $codes === $emailPass->codes() ? $emailPass : $this->passes()->build($order, $usable);
+
+            return $this->renderer()->render($pass);
+        } catch (Throwable $e) {
+            try {
+                Log::warning('Ticket PDF could not be generated; the email is sent without it. Tickets remain available on the account page.', [
+                    'order_code' => $order->public_code, 'ticket_codes' => $emailPass->codes(), 'trigger' => $trigger,
+                    'error' => $e::class, 'detail' => $this->scrub($e),
+                ]);
+                $this->audit->record('tickets.pdf_failed', 'failure', null, 'order', $order->id, [
+                    'ticket_codes' => $emailPass->codes(), 'trigger' => $trigger, 'error' => $e::class,
+                ]);
+            } catch (Throwable) {
+                // Logging must not become the thing that blocks the email.
+            }
+
+            return null;
+        }
+    }
+
+    private function passes(): EntryPassBuilder
+    {
+        return $this->passes ?? app(EntryPassBuilder::class);
+    }
+
+    private function renderer(): EntryPassPdfRenderer
+    {
+        return $this->renderer ?? app(EntryPassPdfRenderer::class);
     }
 
     /** Authenticated account page for the ticket. Public code only: it grants nothing without the owner's login. */
@@ -217,11 +256,9 @@ final class TicketEmailDelivery
     private function logFailure(string $orderId, array $codes, string $trigger, Throwable $e, ?string $orderCode = null): void
     {
         try {
-            $detail = preg_replace('/[^\s<>"\'(),;:]+@[^\s<>"\'(),;:]+/', '[address]', $e->getMessage()) ?? '';
-            $detail = preg_replace('/[A-Za-z0-9_-]{43,}/', '[redacted]', $detail) ?? '';
             $context = [
                 'order_code' => $orderCode, 'ticket_codes' => $codes, 'trigger' => $trigger,
-                'error' => $e::class, 'detail' => mb_substr($detail, 0, 300),
+                'error' => $e::class, 'detail' => $this->scrub($e),
             ];
             Log::warning('Ticket email could not be sent; tickets remain available on the account page.', $context);
             $this->audit->record('tickets.email_failed', 'failure', null, 'order', $orderId, [
@@ -230,5 +267,14 @@ final class TicketEmailDelivery
         } catch (Throwable) {
             // Logging must not become the thing that breaks the order flow.
         }
+    }
+
+    /** Exception message with email addresses and anything shaped like a ticket credential removed. */
+    private function scrub(Throwable $e): string
+    {
+        $detail = preg_replace('/[^\s<>"\'(),;:]+@[^\s<>"\'(),;:]+/', '[address]', $e->getMessage()) ?? '';
+        $detail = preg_replace('/[A-Za-z0-9_-]{43,}/', '[redacted]', $detail) ?? '';
+
+        return mb_substr($detail, 0, 300);
     }
 }
