@@ -237,6 +237,8 @@ return [
         // Public event pages (list, detail, ticket types), per IP. Same 60/min as the previous inline throttle:60,1.
         'public_read_per_minute' => (int) env('RATE_LIMIT_PUBLIC_READ_PER_MINUTE', 60),
         'ticket_rotate_per_minute' => (int) env('RATE_LIMIT_TICKET_ROTATE_PER_MINUTE', 5),
+        // Task 26: public refund-request endpoint, per IP.
+        'refund_request_per_minute' => (int) env('RATE_LIMIT_REFUND_REQUEST_PER_MINUTE', 10),
     ],
 
     /*

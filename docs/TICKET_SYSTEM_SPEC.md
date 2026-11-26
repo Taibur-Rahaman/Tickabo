@@ -104,6 +104,8 @@ Delivery is the account page (`GET /api/tickets/{code}`, owner-only) plus one em
 
 **The raw credential** appears only in memory and inside the PNG. It is never in a URL, a log line, audit metadata or the email text. Failure logs record the order code, ticket codes, exception class and a scrubbed message (email addresses and credential-shaped strings removed). Audit actions: `tickets.emailed` (success) and `tickets.email_failed` (failure), both with ticket codes only. Do not run production with `MAIL_MAILER=log`: that driver writes whole emails, QR images included, into the Laravel log. The mailable is deliberately not queued, so QR images are never serialized into a jobs table; Phase 3 should queue a job carrying ticket ids and build the mail in the worker.
 
+**Task 24 (2026-11-26):** the account page itself exists now — `GET /account/tickets/{code}`. A bearer-authenticated holder gets the same themed rendering as `GET /api/tickets/{code}/view` (same `TicketRenderer`, same QR helpers); anyone else gets the sign-in shell and no ticket data, and another user's ticket or an unknown code answers 404. The raw credential is never in the page as text.
+
 **Status per ticket** (`tickets.email_status`, `tickets.email_sent_at`; additive, reversible migration):
 
 | `email_status` | meaning |
@@ -186,6 +188,16 @@ Allowed, under these rules:
 - **Changes:** price and sale window lock once any unit is sold or reserved. A type never switches between free and paid once any order exists for it.
 - **Refunds:** organizer/admin only, recorded as `manual_record` (no money moved). Credentials are revoked; a consumed ticket stays counted as sold.
 - **Audit:** `ticket_type.created` (with `is_complimentary`), and for each zero-total order `order.created` and `tickets.issued` (`complimentary: true`, `payment: none`). All appear in the organizer's activity history.
+
+### 8.2 Customer refund requests — Task 26
+
+A customer can ask for a refund through `GET /refund-request` (`POST /api/refund-requests`, public,
+rate limited). It creates one `Pending` row in `refund_requests` per order (order, event from the
+order, requester name, normalized Bangladeshi mobile, ticket price verified against the order,
+bKash TrxID, reason), audited as `refund.requested`. A second request for the same order is blocked
+in code and by a unique index. Requesting is NOT refunding: it never calls `RefundService::refund()`,
+never changes the order, tickets or payments, and never moves money — execution stays
+organizer/admin-only (see `docs/RUNBOOK_REFUND.md` §2B).
 
 ## 9. Acceptance criteria
 
