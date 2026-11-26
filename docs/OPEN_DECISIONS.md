@@ -299,3 +299,14 @@ Brief (PM, verified 2026-11-25): a second identical `POST /api/orders` created a
 - **Still open:** what PayStation's sandbox really answers for an unknown invoice with a good merchant id (if it is
   "Invalid Token." the test can never pass and the pass rule must change; one sandbox call by the operator settles it);
   live merchant agreement (`charge_percent`); drivers for the five slots.
+
+## Auth / mail — password-reset email (Task 21)
+
+Decision (PM, Task 21): `POST /api/auth/password/forgot` now emails the reset link through the configured mailer (production: `smtp`, Task 9), from `MAIL_FROM_ADDRESS`, to the account's own address only. Until this task the token was created but never delivered outside local/testing.
+
+- **Mail approach.** A Mailable, `App\Modules\Identity\Mail\PasswordResetMail` (views `mail.password-reset` + `mail.password-reset-text`), sent with `Mail::to()->send()`, the same way as Task 10's `TicketsIssuedMail`. It is not queued (the link carries the plain token; no jobs table may hold it).
+- **Sent after the response.** The email goes out from an application terminating callback, after the response has been flushed to the client. An SMTP round trip inside the broker's Timebox would make existing accounts answer measurably slower than unknown ones and reveal which addresses have accounts. It also means a mail failure cannot change the response.
+- **Unchanged guarantees.** Same generic 200 body for an existing, unknown, suspended or throttled email. Suspended accounts: token deleted, no email. Audit row `auth.password_reset_requested` kept. One token per account per 60 s (broker throttle) plus the existing `throttle:password-forgot` route limit, so one email per account per 60 s at most. Token scheme, 60-minute expiry and the reset endpoint are unchanged.
+- **Mail failure.** Caught; logged as `Password reset email could not be sent.` with the user id, exception class and a scrubbed message (no address, no token, no link parameters). The caller still gets the generic 200. No resend command: the user simply asks again after 60 s.
+- **Logs.** The link (with token) is written to the Laravel log in `local`/`testing` only, as before. In every other environment the token appears in no log line. `MAIL_MAILER=log` must not be used in production (it would write the whole email, link included, to the log), same rule as Task 10.
+- **KNOWN GAP (open, follow-up task):** the link points at `PASSWORD_RESET_URL`, default `APP_URL/reset-password`. **No such page exists yet** (web routes are only `/` and `/scanner`), so until it is built the link in the email opens a 404. The page must read `?token=&email=`, ask for the new password and POST them to `/api/auth/password/reset`. Alternatively, set `PASSWORD_RESET_URL` to a front-end page that does this.
