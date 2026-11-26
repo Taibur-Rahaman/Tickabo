@@ -3,6 +3,7 @@
 use App\Modules\Audit\Http\Controllers\HistoryController;
 use App\Modules\Identity\Http\Controllers\ResetPasswordPageController;
 use App\Modules\Marketplace\Http\Controllers\CalendarFileController;
+use App\Modules\Tickets\Http\Controllers\AccountTicketPageController;
 use App\Modules\Marketplace\Http\Controllers\HomePageController;
 use App\Modules\Validation\Http\Controllers\ScannerPageController;
 use Illuminate\Support\Facades\Route;
@@ -17,6 +18,11 @@ Route::get('/events/{code}/calendar.ics', CalendarFileController::class)->withou
 // Task 23: the page the password-reset email links to (GET /reset-password?token=…&email=…).
 // Public shell; the reset itself is POST /api/auth/password/reset. No session/cookie/CSRF middleware.
 Route::get('/reset-password', [ResetPasswordPageController::class, 'page'])->withoutMiddleware('web')->name('password.reset.page');
+
+// Task 24: the account page ticket emails link to. A bearer-authenticated holder gets the themed
+// ticket rendered server-side; anyone else gets the sign-in shell (the code alone grants nothing).
+// No session/cookie/CSRF middleware.
+Route::get('/account/tickets/{code}', [AccountTicketPageController::class, 'page'])->withoutMiddleware('web')->name('account.tickets.show');
 
 // Task 6: PWA gate scanner. Public shell (no secrets in it); every API call it makes is authenticated.
 // No session/cookie/CSRF middleware: the scanner talks to the API with bearer + device tokens only.

@@ -38,6 +38,7 @@ Still open after Task 1: OD-007 comparator wording (see README "Offline conflict
 - Per-ticket status `email_status` = pending | sent | failed (NULL for tickets issued before Task 10).
 - Retry is deduped on ticket id: a ticket marked `sent` is never emailed again. Resend is the operator command `tickabo:resend-ticket-email` (one order, or `--all-failed`), rate limited per order per hour. No customer resend button in v1.
 - QR images come from a small in-house encoder (no new dependency, no GD); see TICKET_SYSTEM_SPEC.md §7.1.
+- **Task 24 (2026-11-26):** the account page the ticket emails link to exists now — `GET /account/tickets/{code}` (TICKET_SYSTEM_SPEC.md §7.1). Holder-only themed rendering, same as `GET /api/tickets/{code}/view`; anonymous visitors get the in-page sign-in shell (there is no standalone sign-in page in the repo), and another user's ticket or an unknown code answers 404.
 
 **Task 23 (2026-11-26):** the `GET /reset-password` page the reset email links to exists now — the link no longer 404s. Public shell; the form posts to the existing `POST /api/auth/password/reset`, token read from the query string at submit time and never rendered or logged by the page. No sign-in page exists in the repo yet, so a successful reset shows the API's message as plain text with no sign-in link.
 - Open for later: queued delivery (Phase 3), PDF attachment (only if the owner asks), a customer resend action, and whether the scheduler should run `--all-failed` automatically.
