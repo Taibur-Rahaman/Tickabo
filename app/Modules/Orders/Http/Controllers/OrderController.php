@@ -5,6 +5,9 @@ namespace App\Modules\Orders\Http\Controllers;
 use App\Modules\Inventory\Exceptions\InsufficientInventory;
 use App\Modules\Inventory\Exceptions\SaleConditionsChanged;
 use App\Modules\Orders\Models\Order;
+use App\Modules\Orders\Services\ComplimentaryLimitReached;
+use App\Modules\Orders\Services\IdempotencyKeyReused;
+use App\Modules\Orders\Services\OrderIdempotency;
 use App\Modules\Orders\Services\OrderService;
 use App\Modules\Tickets\Models\Ticket;
 use App\Support\PublicCode;
@@ -28,9 +31,23 @@ final class OrderController
         foreach ($data['items'] as $item) {
             $lines[$item['ticket_type_id']] = (int) $item['quantity'];
         }
+        // Task 18 (OD-033): optional. Absent = exactly the previous behaviour (every request is a new order).
+        $key = $request->headers->has(OrderIdempotency::HEADER) ? (string) $request->header(OrderIdempotency::HEADER) : null;
+        if ($key !== null && ! OrderIdempotency::isValidKey($key)) {
+            $msg = 'The Idempotency-Key header must be 1 to 255 visible ASCII characters.';
+
+            return response()->json(['message' => $msg, 'errors' => ['idempotency_key' => [$msg]]], 422);
+        }
 
         try {
-            $order = $this->orders->create($request->user(), $lines);
+            $order = $this->orders->create($request->user(), $lines, $key);
+        } catch (IdempotencyKeyReused $e) {
+            return response()->json(['message' => $e->getMessage(), 'errors' => ['idempotency_key' => [$e->getMessage()]]], 422);
+        } catch (ComplimentaryLimitReached $e) {
+            return response()->json([
+                'message' => $e->getMessage(), 'errors' => ['items' => [$e->getMessage()]],
+                'ticket_type_id' => $e->ticketTypeId, 'limit' => $e->limit, 'held' => $e->held,
+            ], 422);
         } catch (InsufficientInventory $e) {
             return response()->json(['message' => 'Not enough tickets available.', 'ticket_type_id' => $e->ticketTypeId, 'available' => $e->available], 409);
         } catch (SaleConditionsChanged $e) {
@@ -44,8 +61,10 @@ final class OrderController
             // OD-026: redirect gateways (EPS, SSLCommerz, ...) send the browser here. Null for simulated.
             $data['payment']['redirect_url'] = $order->paymentRedirectUrl;
         }
+        // Task 18: a replay gets the original order with the original status code, flagged by a header.
+        $headers = $order->idempotentReplay ? ['Idempotent-Replayed' => 'true'] : [];
 
-        return response()->json(['data' => $data], 201);
+        return response()->json(['data' => $data], 201, $headers);
     }
 
     public function index(Request $request): JsonResponse

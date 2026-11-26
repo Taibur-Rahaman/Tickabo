@@ -236,3 +236,11 @@ Switch back with `PAYMENT_DRIVER=simulated`. Details: `docs/PAYMENT_GATEWAYS.md`
 - Holders get their ticket rendered in the theme at `GET /api/tickets/{code}/view` (HTML). The QR and validation are unchanged.
 - Migration: `2026_11_25_000300_add_ticket_theme_to_events`. Banner images go to the private `local` disk (`storage/app/private/ticket-banners`); include that folder in backups.
 - Details: `docs/OPEN_DECISIONS.md` (OD-031 implementation notes).
+
+## Task 18 — order idempotency + complimentary cap (OD-036)
+
+- `POST /api/orders` accepts an optional `Idempotency-Key` header (1–255 visible ASCII characters, e.g. a UUID). The same key from the same customer within 24 h returns the original order with 201 and `Idempotent-Replayed: true`. Nothing is created, reserved or issued twice. The same key with different items gets 422. Without the header nothing changes.
+- A customer can hold at most a complimentary type's own `max_per_order` tickets across all their orders. Beyond that the order is refused with 422. Paid types are not capped by this.
+- Replays and cap refusals show in the organizer's activity history (`order.replayed`, `order.complimentary_limit_reached`).
+- Run `php artisan migrate` after deploying (adds `order_idempotency_keys` and `order_customer_locks`). Expired keys are pruned hourly by `tickabo:prune-idempotency-keys` through the existing `schedule:run` cron, so there's nothing new to set up.
+- New `.env` key: `TICKABO_ORDER_IDEMPOTENCY_TTL_HOURS` (default 24). Details: `docs/OPEN_DECISIONS.md` (OD-036 implementation notes).
