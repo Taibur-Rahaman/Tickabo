@@ -20,6 +20,8 @@ class ValidationEvent extends Model
     public const RESULT_WRONG_EVENT = 'wrong_event';
     public const RESULT_NOT_ACTIVE = 'ticket_not_active';
     public const RESULT_REVIEW = 'review_required';
+    // Task 16 (OD-032): scanned after the event's ends_at + validation grace. The ticket is left untouched.
+    public const RESULT_EVENT_ENDED = 'event_ended';
 
     protected $guarded = ['id'];
 

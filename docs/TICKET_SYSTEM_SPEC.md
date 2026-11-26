@@ -68,6 +68,17 @@ These are candidate states, not a final state machine. Exact allowed transitions
 - Public IDs cannot be used as authentication credentials.
 - Revocation and eligibility checks must be applied in online validation; offline behavior is constrained by snapshot freshness.
 
+### 6.1 Validation cutoff after the event ends — Task 16 (OD-032)
+
+- A ticket can validate only until `cutoff = event.ends_at + event.validation_grace_minutes` (UTC; grace default 120, set per event by the organizer, 0–1440). An event without `ends_at` has no cutoff.
+- After the cutoff, every validation path answers `event_ended` (distinct from `already_used` and `invalid`):
+  - online scan: server clock;
+  - offline scan: the phone's clock, against `validation_cutoff_at` in the signed snapshot;
+  - offline sync: the server re-checks the signed scan time against the event's current cutoff and stores a past-cutoff "accepted" event as `event_ended` / `rejected` / `needs_review`, audited. The device clock never decides alone.
+- The cutoff never deletes a ticket, never changes its status and never consumes it. Every attempt is stored in `validation_events`, and past-event history stays readable by the organizer and Super Admin.
+- Snapshots issued before the cutoff fields existed keep the previous rules until they refresh.
+- Details and alternatives: OPEN_DECISIONS.md "OD-032 — implementation notes (Task 16)".
+
 ## 7. Ticket access URL
 
 If ticket pages use URLs:

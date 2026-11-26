@@ -96,7 +96,7 @@ final class ScannerController
             'events.*.gate_id' => ['required', 'uuid', 'exists:gates,id'],
             'events.*.staff_user_id' => ['required', 'uuid', 'exists:users,id'],
             'events.*.credential_hash' => ['required', 'string', 'regex:/^[a-f0-9]{64}$/'],
-            'events.*.local_result' => ['required', 'in:accepted,already_used,invalid'],
+            'events.*.local_result' => ['required', 'in:accepted,already_used,invalid,event_ended'], // event_ended: OD-032, additive
             'events.*.device_sequence' => ['required', 'integer', 'min:0'],
             'events.*.device_occurred_at' => ['required', 'date'],
             'events.*.signature' => ['required', 'string', 'max:200'],

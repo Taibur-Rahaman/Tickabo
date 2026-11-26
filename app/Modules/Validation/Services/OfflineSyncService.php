@@ -3,6 +3,7 @@
 namespace App\Modules\Validation\Services;
 
 use App\Modules\Audit\Services\AuditLogger;
+use App\Modules\Events\Models\Event;
 use App\Modules\Identity\Models\Device;
 use App\Modules\Identity\Models\User;
 use App\Modules\Tickets\Models\Ticket;
@@ -23,6 +24,8 @@ use Illuminate\Support\Carbon;
  *    (result already_used, needs_review) and audited. The first consumption recorded centrally stays
  *    authoritative; device clocks are never used on their own to overturn it (see OD-007 note in README).
  *  - Revoked devices: the batch is stored as quarantined evidence and can never consume a ticket.
+ *  - OD-032: an offline "accepted" scan whose device time is after the event's ends_at + grace is stored as
+ *    event_ended (rejected, needs_review) and consumes nothing. The server re-checks; the device clock alone never decides.
  */
 final class OfflineSyncService
 {
@@ -129,7 +132,11 @@ final class OfflineSyncService
 
         // The device itself rejected the scan: record it exactly as it happened.
         if ($e['local_result'] !== 'accepted') {
-            $result = $e['local_result'] === 'already_used' ? ValidationEvent::RESULT_ALREADY_USED : ValidationEvent::RESULT_INVALID;
+            $result = match ($e['local_result']) {
+                'already_used' => ValidationEvent::RESULT_ALREADY_USED,
+                'event_ended' => ValidationEvent::RESULT_EVENT_ENDED, // OD-032: device refused it after the cutoff
+                default => ValidationEvent::RESULT_INVALID,
+            };
 
             return $this->store($base, $result, 'offline_local_'.$e['local_result'], 'none', false);
         }
@@ -139,6 +146,30 @@ final class OfflineSyncService
         }
         if ($ticket->event_id !== $e['event_id']) {
             return $this->store($base, ValidationEvent::RESULT_WRONG_EVENT, 'offline_accepted_wrong_event', 'rejected', true);
+        }
+
+        // OD-032: the server re-checks the cutoff. The device decided with its own clock, which can drift or be set
+        // back, so its "accepted" is not trusted here. The scan time is the signed device_occurred_at, which is already
+        // bounded by the snapshot window (coversTime: not before issued_at, not after expires_at). The cutoff used is
+        // the event's CURRENT ends_at + grace (server data is authoritative). Nothing is consumed or deleted: the event
+        // is kept as rejected + needs_review, with the cutoff in its evidence, and audited.
+        // Snapshots issued before Task 16 carry no cutoff and keep the previous rules until they refresh.
+        if ($this->snapshots->hasCutoffFields($snapshot)) {
+            $eventModel = Event::query()->find($e['event_id']);
+            if ($eventModel && $eventModel->validationHasEnded($occurredAt)) {
+                $base['evidence'] += [
+                    'validation_cutoff_at' => $eventModel->validationCutoff()?->toIso8601ZuluString('millisecond'),
+                    'snapshot_validation_cutoff_at' => $snapshot['validation_cutoff_at'] ?? null,
+                ];
+                $out = $this->store($base, ValidationEvent::RESULT_EVENT_ENDED, 'offline_accepted_after_cutoff', 'rejected', true);
+                if (($out['outcome'] ?? null) === 'rejected') {
+                    $this->audit->record('validation.offline_after_cutoff', 'denied', $e['staff_user_id'], 'ticket', $ticket->id, [
+                        'scan_id' => $out['scan_id'], 'gate_id' => $e['gate_id'], 'device_occurred_at' => $e['device_occurred_at'],
+                    ], $device->id);
+                }
+
+                return $out;
+            }
         }
         if (! in_array($ticket->status, [Ticket::STATUS_ISSUED, Ticket::STATUS_CONSUMED], true)) {
             return $this->store($base, ValidationEvent::RESULT_NOT_ACTIVE, 'offline_accepted_ticket_'.$ticket->status, 'rejected', true);

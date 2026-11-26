@@ -8,6 +8,7 @@ use App\Support\PublicCode;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 
 class Event extends Model
@@ -18,13 +19,17 @@ class Event extends Model
     public const STATUS_PUBLISHED = 'published';
     public const STATUS_CANCELLED = 'cancelled'; // terminal: never public, never republished
 
-    protected $attributes = ['status' => self::STATUS_DRAFT, 'timezone' => 'Asia/Dhaka'];
+    // Task 16 (OD-032): tickets stop validating once now > ends_at + validation_grace_minutes.
+    public const DEFAULT_VALIDATION_GRACE_MINUTES = 120;
+    public const MAX_VALIDATION_GRACE_MINUTES = 1440; // 24h, the same cap as an offline snapshot
 
-    protected $fillable = ['organizer_id', 'title', 'venue', 'timezone', 'starts_at', 'ends_at', 'status', 'created_by'];
+    protected $attributes = ['status' => self::STATUS_DRAFT, 'timezone' => 'Asia/Dhaka', 'validation_grace_minutes' => self::DEFAULT_VALIDATION_GRACE_MINUTES];
+
+    protected $fillable = ['organizer_id', 'title', 'venue', 'timezone', 'starts_at', 'ends_at', 'validation_grace_minutes', 'status', 'created_by'];
 
     protected function casts(): array
     {
-        return ['starts_at' => 'datetime', 'ends_at' => 'datetime'];
+        return ['starts_at' => 'datetime', 'ends_at' => 'datetime', 'validation_grace_minutes' => 'integer'];
     }
 
     protected static function booted(): void
@@ -54,5 +59,27 @@ class Event extends Model
     public function isPublished(): bool
     {
         return $this->status === self::STATUS_PUBLISHED;
+    }
+
+    /**
+     * OD-032: the last instant a ticket for this event can validate (UTC), i.e. ends_at + grace.
+     * Null when the event has no end time: then there is no cutoff (previous behaviour).
+     */
+    public function validationCutoff(): ?CarbonInterface
+    {
+        if ($this->ends_at === null) {
+            return null;
+        }
+        $grace = $this->validation_grace_minutes ?? self::DEFAULT_VALIDATION_GRACE_MINUTES;
+
+        return $this->ends_at->copy()->utc()->addMinutes(max(0, (int) $grace));
+    }
+
+    /** True when $at (default: now, server clock) is strictly after the validation cutoff. */
+    public function validationHasEnded(?CarbonInterface $at = null): bool
+    {
+        $cutoff = $this->validationCutoff();
+
+        return $cutoff !== null && ($at ?? now())->gt($cutoff);
     }
 }

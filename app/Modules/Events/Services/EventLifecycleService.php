@@ -24,7 +24,7 @@ final class EventLifecycleService
 {
     public function __construct(private readonly AuditLogger $audit) {}
 
-    /** @param  array<string,mixed>  $changes  validated subset of title, venue, timezone, starts_at, ends_at */
+    /** @param  array<string,mixed>  $changes  validated subset of title, venue, timezone, starts_at, ends_at, validation_grace_minutes */
     public function update(Event $event, User $actor, array $changes): Event
     {
         return DB::transaction(function () use ($event, $actor, $changes) {
@@ -32,7 +32,8 @@ final class EventLifecycleService
             $this->assertNotCancelled($event);
 
             $dirty = array_keys(array_filter($changes, fn ($v, $k) => $this->differs($event, $k, $v), ARRAY_FILTER_USE_BOTH));
-            if ($sold > 0 && array_diff($dirty, ['venue', 'timezone'])) {
+            // The validation grace (OD-032) is a gate setting, not a term of sale, so it stays editable after sales.
+            if ($sold > 0 && array_diff($dirty, ['venue', 'timezone', 'validation_grace_minutes'])) {
                 throw ValidationException::withMessages(['event' => 'Tickets have been sold for this event; only venue and timezone can be changed.']);
             }
 
@@ -151,6 +152,9 @@ final class EventLifecycleService
         $current = $event->{$key};
         if (in_array($key, ['starts_at', 'ends_at'], true)) {
             return $value !== null && ($current === null || ! Utc::parse($value)->equalTo($current));
+        }
+        if ($key === 'validation_grace_minutes') {
+            return (int) $value !== (int) $current;
         }
 
         return $current !== $value;
