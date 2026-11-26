@@ -1,0 +1,29 @@
+/* Tickabo organizer history (Task 17): plain, readable, no external fonts. Same palette as the scanner. */
+:root { --bg: #0b0f14; --panel: #151b23; --text: #f5f7fa; --muted: #9aa4b2; --line: #263040; --good: #16a34a; --used: #f59e0b; --bad: #dc2626; --info: #2563eb; }
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+[hidden] { display: none !important; }
+main { padding: 12px; max-width: 1200px; margin: 0 auto; }
+h2 { font-size: 1.1rem; margin: 22px 0 8px; }
+.muted { color: var(--muted); }
+.small { font-size: .85rem; }
+.bar { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 10px 12px; background: #000; border-bottom: 1px solid var(--line); }
+.brand { font-weight: 800; }
+.banner { margin: 10px 12px 0; padding: 10px 12px; border-radius: 8px; font-weight: 700; background: var(--panel); border: 2px solid var(--line); }
+.banner.warn { border-color: var(--used); }
+.banner.bad { border-color: var(--bad); }
+.stack { display: grid; gap: 8px; max-width: 360px; }
+.input, select, input[type=date] { padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: inherit; }
+.btn { padding: 8px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font: inherit; font-weight: 700; cursor: pointer; }
+.btn.primary { background: var(--info); border-color: var(--info); }
+.btn:disabled { opacity: .45; cursor: default; }
+.filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; padding: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+.filters label { display: grid; gap: 4px; font-size: .85rem; color: var(--muted); }
+.filters .actions { display: flex; gap: 8px; }
+.scroll { overflow-x: auto; }
+.table { width: 100%; border-collapse: collapse; }
+.table th, .table td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.table th { font-size: .8rem; color: var(--muted); font-weight: 700; white-space: nowrap; }
+.table td.num, .table th.num { text-align: right; white-space: nowrap; }
+.table tr.approval td:first-child { border-left: 3px solid var(--good); }
+.pager { display: flex; gap: 8px; justify-content: center; margin: 12px 0; }

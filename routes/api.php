@@ -1,6 +1,7 @@
 <?php
 
 use App\Modules\Audit\Http\Controllers\ActivityController;
+use App\Modules\Audit\Http\Controllers\HistoryController;
 use App\Modules\Events\Http\Controllers\EventLifecycleController;
 use App\Modules\Events\Http\Controllers\GateCodeController;
 use App\Modules\Events\Http\Controllers\GateController;
@@ -136,6 +137,10 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         // Task 8 (OD-027): read-only activity history of own resources.
         Route::get('activity', [ActivityController::class, 'organizer'])->name('organizer.activity.index');
         Route::get('events/{event}/activity', [ActivityController::class, 'event'])->name('organizer.events.activity');
+
+        // Task 17: readable history (plain-language entries + per-event scan summary). Read-only, same scope as above.
+        Route::get('history', [HistoryController::class, 'index'])->name('organizer.history.index');
+        Route::get('history/scan-summary', [HistoryController::class, 'scanSummary'])->name('organizer.history.scan-summary');
     });
 
     // Scanner (staff ∩ device ∩ event ∩ gate)

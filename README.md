@@ -220,3 +220,11 @@ Switch back with `PAYMENT_DRIVER=simulated`. Details: `docs/PAYMENT_GATEWAYS.md`
 - Tickets stop validating after the event's `ends_at` + `validation_grace_minutes` (default 120, set per event on create/edit). Online, offline and in scan history the result is `event_ended`; the ticket itself is not changed.
 - New migration: `2026_11_26_000100_add_validation_grace_to_events` (run `php artisan migrate`). No new env variables.
 - Gate phones pick up the cutoff with their next snapshot; older snapshots keep the old rules until they refresh. Details: `docs/OPEN_DECISIONS.md` (OD-032 notes), `docs/TICKET_SYSTEM_SPEC.md` §6.1.
+
+## Task 17 — organizer history page (builds on OD-027)
+
+- Page: `/organizer/history`. A plain server-rendered shell like `/scanner`. The organizer signs in on the page (the token stays in memory, so reloading asks again) and sees their own history in plain language: what happened, when, on which event, who did it, who approved it, the amount and status for money, and old → new for every ticket quantity or price change. A per-event scan summary (tickets sold, validated, still unused) sits on top.
+- Filters: event, type of action (`approvals`, `tickets`, `money`, `staff`, `scans`), date from/to. Paginated, newest first.
+- Export: `GET /organizer/history.csv` with the same filters and the same columns as the page (bearer token, UTF-8 with BOM, newest 10,000 rows per file; header `X-Tickabo-Truncated: 1` if there were more).
+- API behind the page (additive, read-only): `GET /api/organizer/history`, `GET /api/organizer/history/scan-summary`. Same scope as `GET /api/organizer/activity`: own organizers only; Super Admin sees the platform. `GET /api/admin/activity` is unchanged.
+- No new audit actions, no migration, no new `.env` keys. Details: `docs/OPEN_DECISIONS.md` ("Task 17 — organizer history notes").

@@ -124,6 +124,16 @@ Decision (owner, 2026-11-25): gate staff are approved by the event organizer wit
   - Whole-taka prices: PayStation's `payment_amount` is an integer, so a ticket priced with paisa cannot be paid through it (422 at checkout). Organizers should price in whole taka, or a later task can round.
 
 
+
+## Task 17 — organizer history notes (builds on OD-027)
+
+- **Source.** A view over OD-027's `ActivityQuery` (the append-only `audit_logs`). No second log, no writes; every route is GET. Own-scope is `ownedByOrganizers()`, exactly as on `GET /api/organizer/activity`, and the filters only narrow it.
+- **What counts as history.** Organizer-meaningful actions only: `event.created/updated/published/unpublished/cancelled`, `gate.*`, `ticket_type.created/updated/deactivated`, `staff.assigned/revoked`, `gate_code.issued/revoked`, `device.registered/approved/revoked/key_updated`, `order.refunded`, `validation.override_admit`, `validation.offline_conflict`, `sync.quarantined_revoked_device`, and any `payout.*` row. Customer checkout rows (`order.created`, `payment.*`, `tickets.issued`), `snapshot.issued`, `gate_code.joined` (shown through its `staff.assigned` row) and denied-access probes stay in the raw API only.
+- **Old → new.** Already recorded by `ticket_type.updated` (`previous_total_quantity`, `previous_price_minor`), so no audit action was added.
+- **Who approved.** The actor for approval rows. For Gate Code joins, the code's issuer (`approved_by` / `code_issued_by` in the row).
+- **Payouts (Task 13).** Not in this codebase yet. Any `payout.*` row is shown under Money with its recorded `amount_minor`, `currency` and `status`; nothing is invented. Check the wording once Task 13 lands.
+- **Scans.** Still not audited. The page shows per-event totals from `validation_events`, using the same definitions as `validation-stats` (sold = sum of `sold_quantity`, validated = distinct authoritative admits, unused = sold minus validated, never below 0). These totals are lifetime, not date-filtered.
+- **Language.** Entries are in English, like the rest of the UI. A Bangla version is a separate decision.
 ## OD-032 — implementation notes (Task 16)
 
 Decision (owner, 2026-11-25): block ticket validation after the event ends, after `ends_at` plus a short grace period (2 hours by default, organizer-configurable per event), returning a clear `event_ended` result. Past-event history stays visible.
