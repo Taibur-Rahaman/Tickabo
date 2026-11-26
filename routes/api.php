@@ -21,6 +21,7 @@ use App\Modules\Orders\Http\Controllers\OrderController;
 use App\Modules\Orders\Http\Controllers\OrganizerOrderController;
 use App\Modules\Orders\Http\Controllers\PaymentCallbackController;
 use App\Modules\Orders\Http\Controllers\PaymentReturnController;
+use App\Modules\Orders\Http\Controllers\RefundRequestController;
 use App\Modules\Tickets\Http\Controllers\CustomerTicketController;
 use App\Modules\Tickets\Http\Controllers\OrderTicketPdfController;
 use App\Modules\Validation\Http\Controllers\MyAssignmentsController;
@@ -40,6 +41,8 @@ Route::post('auth/login', [AuthController::class, 'login'])->middleware('throttl
 Route::post('auth/register', [AccountController::class, 'register'])->middleware('throttle:register')->name('auth.register');
 Route::post('auth/password/forgot', [PasswordResetController::class, 'forgot'])->middleware('throttle:password-forgot')->name('auth.password.forgot');
 Route::post('auth/password/reset', [PasswordResetController::class, 'reset'])->middleware('throttle:password-reset')->name('auth.password.reset');
+// Task 26: a customer asks for a refund (Pending record only — never executes a refund). Public, rate limited.
+Route::post('refund-requests', [RefundRequestController::class, 'store'])->middleware('throttle:refund-request')->name('refund-requests.store');
 Route::get('events', [PublicEventController::class, 'index'])->middleware('throttle:public-read')->name('events.public.index');
 Route::get('events/{code}', [PublicEventController::class, 'show'])->middleware('throttle:public-read')->name('events.public.show');
 Route::get('events/{code}/ticket-types', [PublicEventController::class, 'ticketTypes'])->middleware('throttle:public-read')->name('events.public.ticket-types');

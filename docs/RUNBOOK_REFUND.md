@@ -67,6 +67,27 @@ Check the buyer, the event, the ticket codes, the amount
    before you proceed — the refund is still allowed, but the seat stays
    counted as sold.
 
+## 2B. Customer refund requests (Task 26)
+
+A customer can **ask** for a refund through the site, but cannot refund anything themselves.
+The request is only a record — execution is still §2 above.
+
+- **Page:** `GET /refund-request` (public). The form asks for order code, name, mobile, event,
+  ticket price, bKash TrxID and reason. It posts to `POST /api/refund-requests` (public, rate limited).
+- **Record:** `refund_requests`, one row per order, status `Pending`. Fields: order, event (always the
+  order's event, never trusted from the form), requester name, mobile (normalized to `01XXXXXXXXX`),
+  ticket price (checked against the order — it must equal the order total or one ticket's unit price;
+  the form's price is never trusted), bKash TrxID (the customer's payment transaction id, for
+  verification), reason.
+- **One request per order.** A second request for the same order is blocked in code and by a unique
+  index, even if the details differ, and gets the same response shape ("already requested" + the date).
+- **Requesting is NOT refunding.** The request never calls `RefundService::refund()`, never changes
+  the order, tickets or payments, and never moves money. The request is audited as `refund.requested`
+  (who/when/order; no PII in the audit metadata). The organizer/admin then acts on it through §2 —
+  and the money still goes back by hand (§5).
+- **Status values beyond `Pending`** (approved/rejected etc.) are decided by the organizer/admin
+  when they act on a request — they do not exist yet.
+
 ## 3. Cancelling is not refunding
 
 A customer cancels their **own** order only while it is still awaiting
@@ -244,10 +265,11 @@ GET /api/organizer/events/{event}/inventory
 - Their ticket page shows the ticket as `refunded`. The QR no longer
   works anywhere: online scans fail, and a fresh snapshot does not
   contain it.
-- There is no self-serve refund flow and no automatic email in v1 (mail
-  is not configured yet — see `docs/SCALING_PLAN.md` §5 item 3). Tell
-  the customer directly that the refund was processed and how the money
-  is coming back (§5).
+- A customer can **request** a refund through `GET /refund-request` (§2B): one `Pending` request per
+  order. Requesting is not refunding — the organizer still executes it (§2) and returns the money by
+  hand (§5). There is no automatic email in v1 (mail is not configured yet — see
+  `docs/SCALING_PLAN.md` §5 item 3). Tell the customer directly that the refund was processed and how
+  the money is coming back (§5).
 - A refunded order cannot be "un-refunded". If it was a mistake, the
   remedy is a new order, not an edit to the old one.
 

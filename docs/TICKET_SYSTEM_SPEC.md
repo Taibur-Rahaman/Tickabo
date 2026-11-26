@@ -189,6 +189,16 @@ Allowed, under these rules:
 - **Refunds:** organizer/admin only, recorded as `manual_record` (no money moved). Credentials are revoked; a consumed ticket stays counted as sold.
 - **Audit:** `ticket_type.created` (with `is_complimentary`), and for each zero-total order `order.created` and `tickets.issued` (`complimentary: true`, `payment: none`). All appear in the organizer's activity history.
 
+### 8.2 Customer refund requests — Task 26
+
+A customer can ask for a refund through `GET /refund-request` (`POST /api/refund-requests`, public,
+rate limited). It creates one `Pending` row in `refund_requests` per order (order, event from the
+order, requester name, normalized Bangladeshi mobile, ticket price verified against the order,
+bKash TrxID, reason), audited as `refund.requested`. A second request for the same order is blocked
+in code and by a unique index. Requesting is NOT refunding: it never calls `RefundService::refund()`,
+never changes the order, tickets or payments, and never moves money — execution stays
+organizer/admin-only (see `docs/RUNBOOK_REFUND.md` §2B).
+
 ## 9. Acceptance criteria
 
 - Multiple tickets in one order have distinct Ticket IDs and credentials.

@@ -1,5 +1,6 @@
 <?php
 
+use App\Modules\Orders\Http\Controllers\RefundRequestController;
 use App\Modules\Audit\Http\Controllers\HistoryController;
 use App\Modules\Identity\Http\Controllers\ResetPasswordPageController;
 use App\Modules\Marketplace\Http\Controllers\CalendarFileController;
@@ -23,6 +24,10 @@ Route::get('/reset-password', [ResetPasswordPageController::class, 'page'])->wit
 // ticket rendered server-side; anyone else gets the sign-in shell (the code alone grants nothing).
 // No session/cookie/CSRF middleware.
 Route::get('/account/tickets/{code}', [AccountTicketPageController::class, 'page'])->withoutMiddleware('web')->name('account.tickets.show');
+
+// Task 26: the customer refund-request page. Public shell; the request itself is POST /api/refund-requests.
+// No session/cookie/CSRF middleware.
+Route::get('/refund-request', [RefundRequestController::class, 'page'])->withoutMiddleware('web')->name('refund.request.page');
 
 // Task 6: PWA gate scanner. Public shell (no secrets in it); every API call it makes is authenticated.
 // No session/cookie/CSRF middleware: the scanner talks to the API with bearer + device tokens only.
