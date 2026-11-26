@@ -30,6 +30,7 @@ class RouteProtectionTest extends TestCase
         'fake-paystation.status',
         'fake-paystation.checkout',
         'fake-paystation.act',
+        'refund-requests.store',         // Task 26: creates a Pending refund request only; never refunds, rate limited
     ];
 
     public function test_every_api_route_requires_authentication_unless_explicitly_public(): void
