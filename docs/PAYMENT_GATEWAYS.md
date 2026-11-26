@@ -171,3 +171,38 @@ Driver: `App\Modules\Orders\Payments\Drivers\PayStationGateway`. Flow `redirect`
   - Each callback also makes one outbound status call (timeout `PAYSTATION_TIMEOUT_SECONDS`, 15 s), which holds a PHP worker; keep this in mind on shared hosting.
 - [ ] **`PAYMENT_DRIVER=paystation`. NOT DONE, on purpose.** Every committed file keeps `simulated`. The PM flips it in the production `.env` after a small real payment and the items above.
 - [x] **Rollback.** Set `PAYMENT_DRIVER=simulated` again. PayStation payments already in flight still complete through `/api/payments/paystation/callback`, because callbacks resolve the payment's own driver (`test_simulated_still_works_and_secrets_never_reach_logs_or_audit` switches back and pays through simulated). Keep the `PAYSTATION_*` values until no PayStation payment is pending.
+
+## Fake PayStation (Task 20, OD-033) — the demo driver
+
+`fake` is a demo driver: `App\Modules\Orders\Payments\Drivers\FakePayStationGateway`. **It is never a go-live driver, and the go-live checklist above does not apply to it.**
+
+Its code path is the PayStation driver's, step for step: the same `initiate-payment` form fields, the same `transaction-status` confirmation, the same checks and failure modes. The differences:
+
+| | PayStation | fake |
+|---|---|---|
+| Provider | PayStation's servers | the in-app fake provider, `/api/fake-paystation/*`, reached by real HTTP to `APP_URL`'s own origin |
+| Allowed hosts | `allowed_hosts` in config | only `APP_URL`'s origin. `fromConfig()` refuses any other `base_url`, PayStation's hosts included |
+| Credentials | `PAYSTATION_*` from `.env` | demo placeholders `demo-merchant` / `demo-password` |
+| Transaction ids | PayStation's | always `FAKE-` + 12 characters; the driver refuses any other id |
+| Hosted checkout | PayStation's page | `/api/fake-paystation/checkout/{invoice}?t=…`, with a red DEMO banner on every render, demo method buttons only, and no payment details collected |
+| Refunds | none (manual records) | none (manual records) |
+
+**Fake provider endpoints:**
+- `POST initiate-payment` (form fields as PayStation). Answers `200` with `payment_url`; `1008` for a reused invoice; `2001` "Invalid Token." for wrong demo credentials; `1001` for a missing or invalid field. `1001` is the fake's own choice, because PayStation's docs don't publish a code for it.
+  - Requires BDT, a whole-taka amount, and a `callback_url` on this app (no open redirect).
+- `POST transaction-status` (header `merchantId`, field `invoice_number`). Answers `200` with `data.invoice_number`, `data.trx_status`, `data.trx_id`, `data.payment_amount` (and the other v1 fields, set to null or demo values).
+- `GET checkout/{invoice}?t=…` is the demo page, and `POST checkout/{invoice}` takes the choice:
+  - The ledger is updated first: Pay → `success` with a `FAKE-…` trx id, Fail → `failed`, Cancel → `canceled`.
+  - Then the browser is sent back with a GET, `{callback_url}?status=Successful|Failed|Canceled&invoice_number=…[&trx_id=…]`, as PayStation does.
+  - The page needs the random token from `payment_url`, and it only serves payments whose `provider` is `fake`.
+  - Once decided, a demo payment cannot change.
+- `canceled` is reported as `trx_status: canceled`. Any status other than `success`/`failed` is not final for the driver (as with PayStation's `processing`), so a cancelled order stays `pending_payment` until `tickabo:expire-reservations` releases it.
+
+**Switching:**
+- The driver is registered when `PAYMENT_DRIVER=fake` or `FAKE_PAYMENTS_ENABLED=true`; otherwise every fake-provider route and `/api/payments/fake/callback` answer 404.
+- With `APP_ENV=production` it refuses to boot unless `FAKE_PAYMENTS_ENABLED=true`. Treat that flag as "anyone can get demo tickets without paying": it is for a deliberate demo server only.
+- No grant-token step: PayStation's documentation describes none for the v1 flow the real driver uses, so the fake has none either.
+
+**Hosting needs:**
+- The app calls its own fake provider while serving a request, so the server must handle at least 2 requests at once. Apache/LiteSpeed on Hostinger does; PHP's built-in server needs `PHP_CLI_SERVER_WORKERS=4`.
+- It also needs MySQL/MariaDB. SQLite locks the whole database file while an order is being created, so the in-app provider cannot write its ledger.

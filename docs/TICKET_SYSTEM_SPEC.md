@@ -185,3 +185,17 @@ Allowed, under these rules:
 - Invalid, cancelled, revoked, wrong-event, or already-consumed tickets cannot pass central validation.
 - Every lifecycle transition is validated server-side and audited.
 - Credential design is documented and security-reviewed before code is written.
+
+## Payments: demo flow with the fake PayStation (Task 20, OD-033)
+
+With `PAYMENT_DRIVER=fake` (demo environments only), payment works exactly like the real PayStation flow, against an in-app fake provider:
+
+1. `POST /api/orders` reserves stock and returns `data.payment.redirect_url`, the demo checkout page.
+2. The customer opens it, sees a DEMO banner, picks a demo method and chooses Pay, Fail or Cancel. No payment details are ever asked for.
+3. The page records the outcome in the fake provider's ledger and sends the browser back to `GET /api/payments/fake/callback?status=…&invoice_number=…[&trx_id=FAKE-…]`.
+4. The server ignores those hints and asks the fake provider's `transaction-status` API, then applies the answer:
+   - success → order `paid`, tickets issued;
+   - failed → `payment_failed`, stock released;
+   - canceled/processing → nothing changes; the order expires with its reservation.
+
+Refunds stay manual records, as with PayStation. Tickets, QR credentials and validation are identical to paid tickets from any other driver.
