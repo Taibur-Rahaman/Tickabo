@@ -67,6 +67,8 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('password-change', fn (Request $r) => Limit::perMinute($limits['password_change_per_minute'])->by('pwchange:'.($r->user()?->id ?: $r->ip()))->response(self::throttled('password-change', 'user')));
         RateLimiter::for('ticket-rotate', fn (Request $r) => Limit::perMinute($limits['ticket_rotate_per_minute'])->by('rotate:'.($r->user()?->id ?: $r->ip()))->response(self::throttled('ticket-rotate', 'user')));
         RateLimiter::for('admin', fn (Request $r) => Limit::perMinute($limits['admin_per_minute'])->by('admin:'.($r->user()?->id ?: $r->ip()))->response(self::throttled('admin', 'user')));
+        // Task 27: payment-gateway test-connection reaches the provider on every call.
+        RateLimiter::for('gateway-test', fn (Request $r) => Limit::perMinute((int) config('tickabo.rate_limits.gateway_test_per_minute', 5))->by('gwtest:'.($r->user()?->id ?: $r->ip()))->response(self::throttled('gateway-test', 'user')));
 
         // Password rules for register / change / reset. The breached-password check (Have I Been Pwned,
         // k-anonymity range API) needs outbound HTTPS, so it runs in production only.

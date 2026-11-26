@@ -81,6 +81,12 @@ final class EventLifecycleService
             if (! $sellable) {
                 throw ValidationException::withMessages(['event' => 'Publishing needs at least one active ticket type with quantity above zero and a sale window.']);
             }
+            // Task 27 (OD-034): a paid event must offer a payment gateway (no silent fallback). Free-only events are unaffected.
+            $paid = TicketType::query()->where('event_id', $event->id)->where('status', TicketType::STATUS_ON_SALE)
+                ->where('price_minor', '>', 0)->exists();
+            if ($paid && ! app(\App\Modules\Orders\Services\EventGatewaySelection::class)->canTakePayments($event)) {
+                throw ValidationException::withMessages(['payment_gateways' => 'This event has paid tickets but no payment gateway enabled. Choose at least one before publishing.']);
+            }
             $event->forceFill(['status' => Event::STATUS_PUBLISHED])->save();
             $this->audit->record('event.published', 'success', $actor->id, 'event', $event->id);
 

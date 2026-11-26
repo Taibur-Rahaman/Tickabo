@@ -15,6 +15,8 @@ use App\Modules\Identity\Http\Controllers\AuthController;
 use App\Modules\Identity\Http\Controllers\PasswordResetController;
 use App\Modules\Inventory\Http\Controllers\OrganizerTicketTypeController;
 use App\Modules\Inventory\Http\Controllers\TicketTypeController;
+use App\Modules\Orders\Http\Controllers\Admin\PaymentGatewayAdminController;
+use App\Modules\Orders\Http\Controllers\EventPaymentGatewayController;
 use App\Modules\Orders\Http\Controllers\OrderController;
 use App\Modules\Orders\Http\Controllers\OrganizerOrderController;
 use App\Modules\Orders\Http\Controllers\PaymentCallbackController;
@@ -79,6 +81,14 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::post('validation-events/{validationEvent}/override', [ValidationOpsController::class, 'override'])->name('admin.validation.override');
         // Task 8 (OD-027): read-only activity history. No update/delete routes exist for audit rows.
         Route::get('activity', [ActivityController::class, 'admin'])->name('admin.activity.index');
+        // Task 27 (OD-034): payment-gateway panel. Super Admin only (403 + audit for everyone else).
+        Route::get('payment-gateways', [PaymentGatewayAdminController::class, 'index'])->name('admin.payment-gateways.index');
+        Route::get('payment-gateways/{gateway}', [PaymentGatewayAdminController::class, 'show'])->where('gateway', '[a-z][a-z0-9_-]{0,29}')->name('admin.payment-gateways.show');
+        Route::put('payment-gateways/{gateway}', [PaymentGatewayAdminController::class, 'update'])->where('gateway', '[a-z][a-z0-9_-]{0,29}')->name('admin.payment-gateways.update');
+        // Each test reaches the provider's sandbox: admin throttle plus its own tighter limit.
+        Route::post('payment-gateways/{gateway}/test-connection', [PaymentGatewayAdminController::class, 'testConnection'])->where('gateway', '[a-z][a-z0-9_-]{0,29}')
+            ->middleware('throttle:gateway-test')->name('admin.payment-gateways.test');
+        Route::put('events/{event}/payment-gateways', [PaymentGatewayAdminController::class, 'eventGateways'])->name('admin.events.payment-gateways');
     });
 
     // Customer
@@ -117,6 +127,9 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::post('events/{event}/publish', [EventLifecycleController::class, 'publish'])->name('organizer.events.publish');
         Route::post('events/{event}/unpublish', [EventLifecycleController::class, 'unpublish'])->name('organizer.events.unpublish');
         Route::post('events/{event}/cancel', [EventLifecycleController::class, 'cancel'])->name('organizer.events.cancel');
+        // Task 27 (OD-034): which globally configured + enabled gateways this event offers (own events; 404 otherwise).
+        Route::get('events/{event}/payment-gateways', [EventPaymentGatewayController::class, 'show'])->name('organizer.events.payment-gateways.show');
+        Route::put('events/{event}/payment-gateways', [EventPaymentGatewayController::class, 'update'])->name('organizer.events.payment-gateways.update');
         Route::get('events/{event}/ticket-types', [OrganizerTicketTypeController::class, 'index'])->name('organizer.ticket-types.index');
         Route::patch('events/{event}/ticket-types/{ticketType}', [OrganizerTicketTypeController::class, 'update'])->name('organizer.ticket-types.update');
         Route::post('events/{event}/ticket-types/{ticketType}/deactivate', [OrganizerTicketTypeController::class, 'deactivate'])->name('organizer.ticket-types.deactivate');

@@ -244,3 +244,28 @@ Switch back with `PAYMENT_DRIVER=simulated`. Details: `docs/PAYMENT_GATEWAYS.md`
 - Replays and cap refusals show in the organizer's activity history (`order.replayed`, `order.complimentary_limit_reached`).
 - Run `php artisan migrate` after deploying (adds `order_idempotency_keys` and `order_customer_locks`). Expired keys are pruned hourly by `tickabo:prune-idempotency-keys` through the existing `schedule:run` cron, so there's nothing new to set up.
 - New `.env` key: `TICKABO_ORDER_IDEMPOTENCY_TTL_HOURS` (default 24). Details: `docs/OPEN_DECISIONS.md` (OD-036 implementation notes).
+
+## Task 27 — payment gateway panel and per-event gateways (OD-034)
+
+Migrate (`php artisan migrate`) to create `payment_gateway_settings` and `event_payment_gateways`. Existing events get the
+current `PAYMENT_DRIVER` only if it is a configured real gateway; with `simulated` they get none.
+
+**Configure a gateway (Super Admin):** open `/admin/payment-gateways`, sign in, pick PayStation, enter the sandbox
+merchant id + password and the customer phone fallback, tick Enabled, Save. Passwords are encrypted with APP_KEY and are
+write-only: leave the field empty to keep the stored one. Keep APP_KEY stable; after a rotation the panel shows
+"needs re-entry" and the gateway stops taking orders until the password is typed again. `.env` (`PAYSTATION_*`) still
+works as a fallback for any field the panel leaves empty.
+
+**Sandbox test:** "Test connection (sandbox)" calls PayStation's sandbox Transaction Status with a made-up invoice. It
+never starts a payment and never touches the live host. A pass proves the sandbox is reachable and the merchant id is
+accepted. It does not check the password.
+
+**Enable for an event:** the organizer calls `PUT /api/organizer/events/{event}/payment-gateways` with
+`{"gateways": ["paystation"]}` (a Super Admin can use `PUT /api/admin/events/{event}/payment-gateways`). Customers then
+see it in `GET /api/events/{code}` → `payment_gateways` and may send `"gateway": "paystation"` with `POST /api/orders`.
+A paid event with no gateway can't be published and has no paid checkout.
+
+**Live guard:** live mode needs a passing sandbox test, the live merchant id + password, and the live password re-typed
+when switching to live or re-enabling a live gateway. The same rule is enforced when a driver loads, so setting
+`PAYSTATION_BASE_URL=https://api.paystation.com.bd` and `PAYMENT_DRIVER=paystation` in `.env` without a recorded sandbox
+pass fails loudly. `RATE_LIMIT_GATEWAY_TEST_PER_MINUTE` (default 5) limits test calls per Super Admin.

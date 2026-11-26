@@ -52,6 +52,18 @@ class PayStationGatewayTest extends TestCase
         $this->fakeProvider();
     }
 
+    /**
+     * Task 27 (OD-034): no silent fallback. A real gateway is used only when the EVENT offers it, so every event in
+     * this suite selects PayStation, as an organizer would. PAYMENT_DRIVER alone no longer routes paid checkout.
+     */
+    protected function publishedEvent(?\App\Modules\Identity\Models\Organizer $org = null, int $capacity = 100, int $priceMinor = 50000): array
+    {
+        $built = parent::publishedEvent($org, $capacity, $priceMinor);
+        $this->offerGateways($built[0], 'paystation');
+
+        return $built;
+    }
+
     private function block(array $over = []): array
     {
         return array_merge([
@@ -164,6 +176,27 @@ class PayStationGatewayTest extends TestCase
             ->assertOk()->assertJson(['outcome' => 'duplicate']);
         $this->assertSame(2, Ticket::query()->where('order_id', $order->id)->count());
         $this->assertSame('trx:'.$trx, Payment::query()->value('last_provider_event_id'));
+    }
+
+    /** Task 27 (OD-034): the same end-to-end flow with NO .env block, configured only through the Super Admin panel. */
+    public function test_the_same_flow_works_when_configured_only_through_the_admin_panel(): void
+    {
+        config(['tickabo.payments.drivers.paystation' => null, 'tickabo.payments.driver' => 'simulated']);
+        $this->app->forgetInstance(PaymentGatewayManager::class);
+        $this->assertFalse(app(PaymentGatewayManager::class)->has('paystation'));
+        $this->actingAs($this->user(Role::SUPER_ADMIN), 'sanctum')->putJson('/api/admin/payment-gateways/paystation', [
+            'sandbox_merchant_id' => self::MERCHANT, 'sandbox_password' => self::PASSWORD, 'customer_phone_fallback' => '01000000000', 'enabled' => true,
+        ])->assertOk()->assertJsonPath('data.state', 'configured')->assertJsonPath('data.password_source', 'db');
+        $this->app['auth']->forgetGuards();
+
+        [, , $type] = $this->publishedEvent(capacity: 10);
+        [$order, $res] = $this->buy($type, 1);
+        $res->assertCreated()->assertJsonPath('data.payment.provider', 'paystation');
+        Http::assertSent(fn (HttpRequest $r) => $r->url() === self::SANDBOX.'/initiate-payment' && $r['merchantId'] === self::MERCHANT && $r['password'] === self::PASSWORD);
+        $trx = $this->settle($order);
+        $this->browserReturn(['invoice_number' => $order->public_code, 'trx_id' => $trx])->assertOk()->assertJson(['outcome' => 'paid']);
+        $this->assertSame(1, Ticket::query()->where('order_id', $order->id)->count());
+        $this->assertStringNotContainsString(self::PASSWORD, json_encode(DB::table('audit_logs')->get()).json_encode(DB::table('payments')->get()));
     }
 
     public function test_callback_parameters_alone_never_issue_tickets(): void
@@ -302,9 +335,12 @@ class PayStationGatewayTest extends TestCase
         $this->browserReturn(['invoice_number' => $order->public_code])->assertStatus(400);
         $this->browserReturn(['invoice_number' => $order->public_code, 'trx_id' => $this->settle($order)])->assertJson(['outcome' => 'paid']);
 
-        // Switch back to simulated (rollback): new orders are simulated, nothing else changes.
+        // Switch back to simulated (rollback): new orders on an event WITHOUT a gateway list are simulated (the legacy
+        // path), nothing else changes. Task 27: an event that selected PayStation keeps PayStation until the organizer
+        // or the Super Admin removes it; that is the per-event rollback (docs/PAYMENT_GATEWAYS.md).
         $this->register([], 'simulated');
-        $simOrder = $this->order($this->user(Role::CUSTOMER), $type);
+        [$legacyEvent, , $legacyType] = parent::publishedEvent(capacity: 10);
+        $simOrder = $this->order($this->user(Role::CUSTOMER), $legacyType);
         $this->payCallback($simOrder)->assertJson(['outcome' => 'paid']);
         $this->assertSame(['paystation', 'simulated'], Payment::query()->orderBy('created_at')->orderBy('id')->pluck('provider')->sort()->values()->all());
 

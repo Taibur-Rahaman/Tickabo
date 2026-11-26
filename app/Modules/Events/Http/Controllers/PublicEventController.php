@@ -5,6 +5,7 @@ namespace App\Modules\Events\Http\Controllers;
 use App\Modules\Events\Models\Event;
 use App\Modules\Events\Services\PublicEventListing;
 use App\Modules\Inventory\Models\TicketType;
+use App\Modules\Orders\Services\EventGatewaySelection;
 use App\Support\PublicCode;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -66,6 +67,8 @@ final class PublicEventController
             'timezone' => $event->timezone,
             'starts_at' => $event->starts_at?->toIso8601String(),
             'ends_at' => $event->ends_at?->toIso8601String(),
+            // Task 27 (OD-034): gateways this event offers at checkout, names only (never settings or credentials).
+            'payment_gateways' => app(EventGatewaySelection::class)->present(app(EventGatewaySelection::class)->offered($event)),
             'ticket_types' => $event->ticketTypes()->where('status', 'on_sale')->get()->map(fn (TicketType $t) => [
                 'id' => $t->id,
                 'name' => $t->name,

@@ -184,8 +184,9 @@ class HighTrafficReadinessTest extends TestCase
         $this->assertSame([2, 0], [$type->fresh()->reserved_quantity, $type->fresh()->sold_quantity]);
 
         // The list itself carries no availability or price, so it cannot advertise a ticket that is gone.
+        // Task 27 (OD-034): it also lists the event's offered gateways, names only (no availability or price either).
         $row = $this->getJson('/api/events')->json('data.0');
-        $this->assertSame(['public_code', 'title', 'venue', 'timezone', 'starts_at', 'ends_at'], array_keys($row));
+        $this->assertSame(['public_code', 'title', 'venue', 'timezone', 'starts_at', 'ends_at', 'payment_gateways'], array_keys($row));
     }
 
     public function test_cache_can_be_switched_off_and_bad_input_is_never_cached(): void

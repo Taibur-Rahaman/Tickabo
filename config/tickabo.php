@@ -98,6 +98,90 @@ return [
                 // OD-029, for reporting/settlement only; nothing charges or deducts from these yet.
                 'charge_percent' => env('PAYSTATION_CHARGE_PERCENT'), // owner to confirm from the merchant agreement
             ] : null,
+            // Task 27 (OD-034): SSLCommerz slot. NOT registered: there is no driver class yet. Credential schema as
+            // verified from developer.sslcommerz.com/doc/v4 (2026-11-26): store_id + store_passwd, a separate store
+            // per mode (sandbox store != live store). Uncomment only together with a reviewed driver and a sandbox run.
+            // 'sslcommerz' => env('SSLCOMMERZ_STORE_ID') ? [
+            //     'class' => \App\Modules\Orders\Payments\Drivers\SslCommerzGateway::class, // does not exist yet
+            //     'merchant_id' => env('SSLCOMMERZ_STORE_ID'),        // store_id
+            //     'password' => env('SSLCOMMERZ_STORE_PASSWORD'),     // store_passwd
+            //     'base_url' => env('SSLCOMMERZ_BASE_URL', 'https://sandbox.sslcommerz.com'),
+            // ] : null,
+            // EPS, bKash, Nagad, Bangla QR: no block on purpose (not_configured, see docs/PAYMENT_GATEWAYS.md).
+        ],
+
+        // Task 27 (OD-034): the gateway catalog. Every gateway the admin panel knows about, in display order. Fixed
+        // here (not .env, never from the panel): names, hosts and which credentials exist. Secrets are NOT here; they
+        // come from the encrypted payment_gateway_settings row (Super Admin panel) or, as a fallback, .env.
+        //  - 'driver' => true: a driver class exists; the gateway is registered once an effective merchant id exists.
+        //  - 'driver' => false: a slot only (not_configured). It is never registered, offered or testable.
+        //  - sandbox/live base URLs are chosen by the panel's mode; production_host needs APP_URL on https and a
+        //    recorded sandbox test before any driver boots against it.
+        'gateways' => [
+            'paystation' => [
+                'display_name' => 'PayStation',
+                'driver' => true,
+                'class' => \App\Modules\Orders\Payments\Drivers\PayStationGateway::class,
+                'credential_labels' => ['merchant_id' => 'Merchant ID', 'password' => 'Password'],
+                'credentials_per_mode' => true,
+                'sandbox_base_url' => 'https://sandbox.paystation.com.bd',
+                'live_base_url' => 'https://api.paystation.com.bd',
+                'allowed_hosts' => ['sandbox.paystation.com.bd', 'api.paystation.com.bd'],
+                'production_host' => 'api.paystation.com.bd',
+                // Transaction Status (sandbox, synthetic invoice). Proves reachability + merchant id only; it sends no
+                // password and can never start or charge a payment. See docs/PAYMENT_GATEWAYS.md.
+                'test_connection' => 'paystation_transaction_status',
+                'currencies' => ['BDT'],
+            ],
+            'sslcommerz' => [
+                'display_name' => 'SSLCommerz',
+                'driver' => false,
+                'credential_labels' => ['merchant_id' => 'Store ID (store_id)', 'password' => 'Store password (store_passwd)'],
+                'credentials_per_mode' => true,
+                'sandbox_base_url' => 'https://sandbox.sslcommerz.com',
+                'live_base_url' => 'https://securepay.sslcommerz.com',
+                'allowed_hosts' => ['sandbox.sslcommerz.com', 'securepay.sslcommerz.com'],
+                'production_host' => 'securepay.sslcommerz.com',
+                'test_connection' => null,
+                'currencies' => ['BDT'],
+                'missing' => 'No driver class yet: the session-API request fields and the verify_sign hash rule are not fully '
+                    .'documented on the public v4 page. Needs a reviewed driver, a sandbox store and a sandbox run.',
+            ],
+            'eps' => [
+                'display_name' => 'EPS',
+                'driver' => false,
+                'credential_labels' => [],
+                'credentials_per_mode' => null,
+                'test_connection' => null,
+                'missing' => 'No public API reference on eps.com.bd (credential fields, hosts, status call, refunds, callback '
+                    .'signing all unverified). To be confirmed from EPS merchant docs.',
+            ],
+            'bkash' => [
+                'display_name' => 'bKash',
+                'driver' => false,
+                'credential_labels' => [],
+                'credentials_per_mode' => null,
+                'test_connection' => null,
+                'missing' => 'developer.bka.sh could not be read for this task; only third-party SDKs were seen. Credential '
+                    .'fields, hosts and refund API to be confirmed from bKash merchant docs.',
+            ],
+            'nagad' => [
+                'display_name' => 'Nagad',
+                'driver' => false,
+                'credential_labels' => [],
+                'credentials_per_mode' => null,
+                'test_connection' => null,
+                'missing' => 'No public merchant API documentation; Nagad issues docs and sandbox access on request.',
+            ],
+            'bangla_qr' => [
+                'display_name' => 'Bangla QR',
+                'driver' => false,
+                'credential_labels' => [],
+                'credentials_per_mode' => null,
+                'test_connection' => null,
+                'missing' => 'Bangla QR is Bangladesh Bank\'s national QR standard, acquired through banks/PSPs (e.g. EPS, '
+                    .'PayStation, SSLCommerz). No public merchant API to integrate directly.',
+            ],
         ],
 
         // OD-029 (owner decision): 10% of gross order value, deducted first; then the gateway charge; remainder to the
@@ -148,6 +232,8 @@ return [
         'password_reset_per_minute' => (int) env('RATE_LIMIT_PASSWORD_RESET_PER_MINUTE', 3),
         'password_change_per_minute' => (int) env('RATE_LIMIT_PASSWORD_CHANGE_PER_MINUTE', 5),
         'admin_per_minute' => (int) env('RATE_LIMIT_ADMIN_PER_MINUTE', 60),
+        // Task 27: each gateway test-connection call reaches the provider, so it gets its own tighter limit.
+        'gateway_test_per_minute' => (int) env('RATE_LIMIT_GATEWAY_TEST_PER_MINUTE', 5),
         // Public event pages (list, detail, ticket types), per IP. Same 60/min as the previous inline throttle:60,1.
         'public_read_per_minute' => (int) env('RATE_LIMIT_PUBLIC_READ_PER_MINUTE', 60),
         'ticket_rotate_per_minute' => (int) env('RATE_LIMIT_TICKET_ROTATE_PER_MINUTE', 5),

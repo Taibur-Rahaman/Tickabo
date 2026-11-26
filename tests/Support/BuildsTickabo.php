@@ -63,6 +63,14 @@ trait BuildsTickabo
         return [$event, $gateA, $type, $gateB];
     }
 
+    /** Task 27 (OD-034): the event offers these gateways at checkout (direct write; the API path is tested separately). */
+    protected function offerGateways(Event $event, string ...$keys): void
+    {
+        foreach ($keys as $key) {
+            \App\Modules\Orders\Models\EventPaymentGateway::query()->firstOrCreate(['event_id' => $event->id, 'gateway' => $key]);
+        }
+    }
+
     /** @return array{device: Device, token: string, sk: string} */
     protected function device(string $status = Device::STATUS_APPROVED, ?string $organizerId = null): array
     {

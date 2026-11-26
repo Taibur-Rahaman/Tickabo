@@ -1,0 +1,12 @@
+/* Tickabo payment-gateway panel (Task 27). Builds on history-assets/history.css. */
+.grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 8px; background: var(--panel); }
+legend { font-weight: 700; padding: 0 4px; }
+fieldset label { display: grid; gap: 4px; font-size: .85rem; color: var(--muted); }
+fieldset label.check { display: flex; gap: 8px; align-items: center; color: var(--text); }
+.grid .actions { display: flex; gap: 8px; flex-wrap: wrap; grid-column: 1 / -1; }
+#testResult { grid-column: 1 / -1; }
+.state-configured { color: var(--good); font-weight: 700; }
+.state-needs_reentry { color: var(--bad); font-weight: 700; }
+.state-not_configured { color: var(--muted); }
+.pw { letter-spacing: .1em; }
