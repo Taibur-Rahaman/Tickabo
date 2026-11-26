@@ -1,0 +1,308 @@
+<?php
+
+namespace Tests\Feature\Tickets;
+
+use App\Modules\Events\Models\Event;
+use App\Modules\Identity\Models\Role;
+use App\Modules\Identity\Models\User;
+use App\Modules\Tickets\Models\Ticket;
+use App\Modules\Tickets\Services\CredentialService;
+use App\Modules\Tickets\Themes\TicketThemes;
+use App\Modules\Tickets\Themes\BannerStore;
+use App\Support\Qr\QrEncoder;
+use App\Support\Qr\QrPng;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Symfony\Component\Process\ExecutableFinder;
+use Symfony\Component\Process\Process;
+use Tests\TestCase;
+
+/** OD-031 (Task 15): ticket themes are presentation only. */
+class TicketThemeTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $host;
+
+    private Event $event;
+
+    private Ticket $ticket;
+
+    private User $holder;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Storage::fake('local');
+        $org = $this->organizer('Dhaka Live');
+        [$this->event, $gate, $type] = $this->publishedEvent($org);
+        $this->host = $this->user(Role::ORGANIZER, $org->id);
+        [$this->ticket] = $this->paidTicket($type);
+        $this->holder = User::findOrFail($this->ticket->holder_user_id);
+    }
+
+    private function as(User $u): static
+    {
+        $this->app['auth']->forgetGuards();
+
+        return $this->actingAs($u, 'sanctum');
+    }
+
+    private function setTheme(array $body)
+    {
+        return $this->as($this->host)->putJson("/api/organizer/events/{$this->event->id}/ticket-theme", $body);
+    }
+
+    private function viewHtml(?Ticket $t = null): string
+    {
+        $t ??= $this->ticket;
+
+        return $this->as(User::findOrFail($t->holder_user_id))->get("/api/tickets/{$t->public_code}/view")
+            ->assertOk()->assertHeader('Content-Type', 'text/html; charset=UTF-8')->getContent();
+    }
+
+    private function png(int $w, int $h, string $extra = ''): UploadedFile
+    {
+        $img = imagecreatetruecolor($w, $h);
+        imagefill($img, 0, 0, imagecolorallocate($img, 200, 30, 90));
+        ob_start();
+        imagepng($img);
+        $bytes = ob_get_clean().$extra;
+        $path = tempnam(sys_get_temp_dir(), 'tb');
+        file_put_contents($path, $bytes);
+
+        return new UploadedFile($path, 'logo.png', 'image/png', null, true);
+    }
+
+    private function fakeFile(string $name, string $mime, string $bytes): UploadedFile
+    {
+        $path = tempnam(sys_get_temp_dir(), 'tb');
+        file_put_contents($path, $bytes);
+
+        return new UploadedFile($path, $name, $mime, null, true);
+    }
+
+    /** Rebuild the QR module matrix from the rendered SVG (quiet zone removed). */
+    private function matrixFromHtml(string $html): array
+    {
+        $this->assertSame(1, preg_match('/viewBox="0 0 (\d+) \1"/', $html, $vb));
+        $this->assertSame(1, preg_match('/<rect width="\d+" height="\d+" fill="#ffffff"\/><path d="([^"]+)" fill="#000000"\/>/', $html, $p), 'QR is black on white');
+        $n = (int) $vb[1] - 2 * QrPng::QUIET_ZONE;
+        $m = array_fill(0, $n, array_fill(0, $n, '0'));
+        preg_match_all('/M(\d+),(\d+)h1v1h-1z/', $p[1], $cells, PREG_SET_ORDER);
+        foreach ($cells as [, $x, $y]) {
+            $x = (int) $x - QrPng::QUIET_ZONE;
+            $y = (int) $y - QrPng::QUIET_ZONE;
+            $this->assertTrue($x >= 0 && $y >= 0 && $x < $n && $y < $n, 'nothing drawn in the quiet zone');
+            $m[$y][$x] = '1';
+        }
+
+        return array_map(fn ($r) => implode('', $r), $m);
+    }
+
+    public function test_a_built_in_theme_renders_on_the_customer_ticket(): void
+    {
+        $this->setTheme(['theme' => 'concert'])->assertOk()->assertJsonPath('data.theme.key', 'concert')->assertJsonPath('data.theme.layout', 'band');
+
+        $html = $this->viewHtml();
+        $this->assertStringContainsString('data-theme="concert"', $html);
+        $this->assertStringContainsString('background:#1E1B4B', $html);
+        foreach ([$this->event->title, $this->ticket->public_code, '৳500', $this->holder->name, $this->event->public_code] as $detail) {
+            $this->assertStringContainsString(e($detail), $html);
+        }
+        $this->as($this->holder)->getJson("/api/tickets/{$this->ticket->public_code}")->assertOk()
+            ->assertJsonPath('data.theme.key', 'concert')->assertJsonPath('data.theme.primary', '#1E1B4B')->assertJsonPath('data.theme.on_primary', '#FFFFFF');
+    }
+
+    public function test_a_custom_theme_with_colours_and_a_banner_renders(): void
+    {
+        $this->setTheme(['theme' => 'custom', 'primary' => '#ffd400', 'accent' => '#0a7c3e', 'layout' => 'stub'])->assertOk()
+            ->assertJsonPath('data.theme.primary', '#FFD400')->assertJsonPath('data.theme.on_primary', '#000000');
+        $res = $this->as($this->host)->post("/api/organizer/events/{$this->event->id}/ticket-theme/banner",
+            ['banner' => $this->png(1600, 400, '<?php echo "pwn"; ?>')], ['Accept' => 'application/json'])
+            ->assertCreated()->assertJsonPath('data.theme.has_banner', true);
+
+        $stored = $this->event->fresh()->ticket_banner_path;
+        $this->assertMatchesRegularExpression('#^ticket-banners/'.$this->event->id.'/[A-Za-z0-9]{32}\.png$#', $stored);
+        $this->assertStringNotContainsString('logo', $stored, 'client filename ignored');
+        $bytes = Storage::disk('local')->get($stored);
+        $this->assertStringNotContainsString('<?php', $bytes, 're-encoded: appended payload is gone');
+        $this->assertSame([1200, 300], array_slice(getimagesizefromstring($bytes), 0, 2), 'resized to the stored max width');
+
+        $html = $this->viewHtml();
+        $this->assertStringContainsString('data-theme="custom"', $html);
+        $this->assertStringContainsString('data-layout="stub"', $html);
+        $this->assertStringContainsString('background:#FFD400', $html);
+        $this->assertStringContainsString('src="data:image/png;base64,'.base64_encode($bytes).'"', $html);
+
+        // Replace, then remove: old files do not pile up.
+        $this->as($this->host)->post("/api/organizer/events/{$this->event->id}/ticket-theme/banner", ['banner' => $this->png(300, 300)], ['Accept' => 'application/json'])->assertCreated();
+        $this->assertFalse(Storage::disk('local')->exists($stored));
+        $this->as($this->host)->deleteJson("/api/organizer/events/{$this->event->id}/ticket-theme/banner")->assertOk()->assertJsonPath('data.theme.has_banner', false);
+        $this->assertSame([], Storage::disk('local')->allFiles('ticket-banners'));
+    }
+
+    public function test_invalid_themes_colours_and_uploads_are_rejected(): void
+    {
+        foreach ([
+            ['theme' => 'neon'], ['theme' => ''], [], ['theme' => 'custom'],
+            ['theme' => 'custom', 'primary' => 'red', 'accent' => '#000000'],
+            ['theme' => 'custom', 'primary' => '#12345', 'accent' => '#000000'],
+            ['theme' => 'custom', 'primary' => '#GGGGGG', 'accent' => '#000000'],
+            ['theme' => 'custom', 'primary' => '#000000', 'accent' => '#FFF'],
+            ['theme' => 'custom', 'primary' => '#000000', 'accent' => '#FFFFFF', 'layout' => 'diagonal'],
+            ['theme' => 'custom', 'primary' => '#000000;background:url(x)', 'accent' => '#FFFFFF'],
+        ] as $bad) {
+            $this->setTheme($bad)->assertUnprocessable();
+        }
+        $this->assertNull($this->event->fresh()->ticket_theme);
+
+        $url = "/api/organizer/events/{$this->event->id}/ticket-theme/banner";
+        $gif = $this->fakeFile('a.gif', 'image/gif', base64_decode('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'));
+        foreach ([
+            'not an image named .png' => $this->fakeFile('evil.png', 'image/png', '<?php system($_GET[1]);'),
+            'svg' => $this->fakeFile('logo.svg', 'image/svg+xml', '<svg onload="alert(1)"></svg>'),
+            'gif' => $gif,
+            'too small' => $this->png(20, 20),
+            'too wide' => $this->png(4100, 100),
+            'too big' => $this->png(100, 100, str_repeat('x', 2100 * 1024)),
+        ] as $label => $file) {
+            $this->as($this->host)->post($url, ['banner' => $file], ['Accept' => 'application/json'])->assertUnprocessable()->assertJsonValidationErrors('banner');
+        }
+        $this->as($this->host)->post($url, [], ['Accept' => 'application/json'])->assertUnprocessable();
+        $this->assertNull($this->event->fresh()->ticket_banner_path);
+        $this->assertSame([], Storage::disk('local')->allFiles());
+    }
+
+    public function test_the_themed_qr_still_decodes_to_the_same_credential(): void
+    {
+        $raw = app(CredentialService::class)->reveal($this->ticket);
+        foreach (['minimal', 'wedding', 'sports'] as $theme) {
+            $this->setTheme(['theme' => $theme])->assertOk();
+            $html = $this->viewHtml();
+            $this->assertStringNotContainsString($raw, $html, 'the credential is only in the QR image, never as text');
+            $this->assertStringNotContainsString('data-qr', $html);
+            $matrix = $this->matrixFromHtml($html);
+            $this->assertSame(array_map(fn ($r) => implode('', array_map(fn ($b) => $b ? '1' : '0', $r)), QrEncoder::encode($raw, QrEncoder::ECC_M)), $matrix);
+        }
+        $this->setTheme(['theme' => 'custom', 'primary' => '#000000', 'accent' => '#FFFFFF', 'layout' => 'frame'])->assertOk();
+        $matrix = $this->matrixFromHtml($this->viewHtml());
+
+        // Real decode with the scanner's own decoder (needs Node; the matrix comparison above runs everywhere).
+        if ((new ExecutableFinder)->find('node') === null) {
+            $this->markTestIncomplete('node not installed: jsQR decode skipped; matrix equality was checked.');
+        }
+        $p = new Process(['node', base_path('tests/Support/Qr/decode.js')]);
+        $p->setInput(json_encode(['m' => $matrix]))->mustRun();
+        $this->assertSame($raw, json_decode($p->getOutput(), true)['data']);
+    }
+
+    public function test_the_png_qr_for_email_has_the_same_modules(): void
+    {
+        if (! function_exists('imagecreatefromstring')) {
+            $this->markTestSkipped('GD is only used here to read the PNG back; QrPng itself does not need it.');
+        }
+        $raw = app(CredentialService::class)->reveal($this->ticket);
+        $matrix = QrEncoder::encode($raw, QrEncoder::ECC_M);
+        $scale = 6;
+        $img = imagecreatefromstring(QrPng::fromMatrix($matrix, $scale));
+        $n = count($matrix);
+        for ($i = 0; $i < QrPng::QUIET_ZONE * $scale; $i++) { // quiet zone is white
+            $this->assertSame([255, 255, 255], array_values(array_slice(imagecolorsforindex($img, imagecolorat($img, $i, $i)), 0, 3)));
+        }
+        foreach ($matrix as $y => $row) {
+            foreach ($row as $x => $dark) {
+                $c = imagecolorsforindex($img, imagecolorat($img, (int) (($x + 4.5) * $scale), (int) (($y + 4.5) * $scale)));
+                $this->assertSame($dark ? 0 : 255, $c['red']);
+            }
+        }
+        $this->assertGreaterThan(0, $n);
+    }
+
+    public function test_old_tickets_use_the_default_and_a_theme_change_changes_nothing_else(): void
+    {
+        $this->assertNull($this->event->ticket_theme);
+        $this->assertStringContainsString('data-theme="minimal"', $this->viewHtml());
+
+        $credBefore = DB::table('ticket_credentials')->where('ticket_id', $this->ticket->id)->get()->toArray();
+        $ticketBefore = DB::table('tickets')->where('id', $this->ticket->id)->first();
+        $priceBefore = DB::table('order_items')->where('id', $this->ticket->order_item_id)->value('unit_price_minor');
+        $raw = app(CredentialService::class)->reveal($this->ticket);
+
+        $this->setTheme(['theme' => 'festival'])->assertOk();
+        $this->setTheme(['theme' => 'custom', 'primary' => '#123456', 'accent' => '#ABCDEF'])->assertOk();
+
+        $this->assertEquals($credBefore, DB::table('ticket_credentials')->where('ticket_id', $this->ticket->id)->get()->toArray());
+        $this->assertEquals($ticketBefore, DB::table('tickets')->where('id', $this->ticket->id)->first());
+        $this->assertSame($priceBefore, DB::table('order_items')->where('id', $this->ticket->order_item_id)->value('unit_price_minor'));
+        $this->assertSame($raw, app(CredentialService::class)->reveal($this->ticket->fresh()));
+
+        // ...and it still validates exactly once.
+        $staff = $this->user(Role::STAFF);
+        $dev = $this->device(\App\Modules\Identity\Models\Device::STATUS_APPROVED, $this->event->organizer_id);
+        $gate = $this->event->gates()->first();
+        $this->assign($staff, $this->event, $gate, $dev['device']);
+        $this->scan($staff, $dev, $this->event, $gate, $raw)->assertJson(['result' => 'valid']);
+        $this->scan($staff, $dev, $this->event, $gate, $raw)->assertJson(['result' => 'already_used']);
+
+        // A used ticket renders without any QR and says so.
+        $html = $this->viewHtml($this->ticket->fresh());
+        $this->assertStringNotContainsString('<svg', $html);
+        $this->assertStringNotContainsString($raw, $html);
+        $this->assertStringContainsString('Used', $html);
+    }
+
+    public function test_only_the_events_own_organizer_can_set_a_theme(): void
+    {
+        $url = "/api/organizer/events/{$this->event->id}/ticket-theme";
+        // Existing convention for event edits (OrganizerEventAccess, Task 3): 403 + audit, for customers and other organizers.
+        $this->as($this->holder)->putJson($url, ['theme' => 'concert'])->assertForbidden();
+        $other = $this->user(Role::ORGANIZER, $this->organizer('Rival')->id);
+        $this->as($other)->putJson($url, ['theme' => 'concert'])->assertForbidden();
+        $this->as($other)->post($url.'/banner', ['banner' => $this->png(200, 200)], ['Accept' => 'application/json'])->assertForbidden();
+        $this->as($other)->get($url.'/preview')->assertForbidden();
+        $this->assertNull($this->event->fresh()->ticket_theme);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'organizer.access_denied', 'actor_user_id' => $other->id]);
+
+        // Holders only see their own ticket.
+        $this->as($this->user(Role::CUSTOMER))->get("/api/tickets/{$this->ticket->public_code}/view")->assertNotFound();
+    }
+
+    public function test_preview_catalogue_audit_and_contrast(): void
+    {
+        $this->as($this->host)->getJson('/api/organizer/ticket-themes')->assertOk()->assertJsonCount(6, 'data.themes')
+            ->assertJsonPath('data.custom.banner.max_kb', 2048);
+        $this->setTheme(['theme' => 'wedding'])->assertOk();
+        $preview = $this->as($this->host)->get("/api/organizer/events/{$this->event->id}/ticket-theme/preview")->assertOk()
+            ->assertHeader('Content-Security-Policy')->getContent();
+        $this->assertStringContainsString('data-theme="wedding"', $preview);
+        $this->assertStringContainsString('not a ticket', $preview);
+
+        $rows = collect($this->as($this->host)->getJson("/api/organizer/events/{$this->event->id}/activity")->json('data'));
+        $this->assertSame('wedding', $rows->firstWhere('action', 'event.ticket_theme_updated')['metadata']['theme']);
+
+        // Any colour gets readable text on it (WCAG AA, 4.5:1).
+        mt_srand(7);
+        for ($i = 0; $i < 300; $i++) {
+            $hex = sprintf('#%06X', mt_rand(0, 0xFFFFFF));
+            $this->assertGreaterThanOrEqual(4.5, TicketThemes::contrast($hex, TicketThemes::readableOn($hex)), $hex);
+        }
+        foreach (array_keys(TicketThemes::builtIn()) as $key) {
+            $t = TicketThemes::resolve($key, null);
+            $this->assertGreaterThanOrEqual(4.5, TicketThemes::contrast($t['primary'], $t['on_primary']), $key);
+        }
+    }
+
+    public function test_a_host_without_gd_gets_a_clean_422_for_uploads(): void
+    {
+        $this->app->instance(BannerStore::class, new BannerStore(gdAvailable: false));
+        $this->as($this->host)->post("/api/organizer/events/{$this->event->id}/ticket-theme/banner", ['banner' => $this->png(300, 300)], ['Accept' => 'application/json'])
+            ->assertUnprocessable()->assertJsonValidationErrors('banner');
+        $this->assertNull($this->event->fresh()->ticket_banner_path);
+        $this->assertSame([], Storage::disk('local')->allFiles());
+        // Rendering never needs GD (SVG on the web, QrPng for email).
+        $this->assertStringContainsString('<svg', $this->viewHtml());
+    }
+}

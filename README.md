@@ -228,3 +228,11 @@ Switch back with `PAYMENT_DRIVER=simulated`. Details: `docs/PAYMENT_GATEWAYS.md`
 - Export: `GET /organizer/history.csv` with the same filters and the same columns as the page (bearer token, UTF-8 with BOM, newest 10,000 rows per file; header `X-Tickabo-Truncated: 1` if there were more).
 - API behind the page (additive, read-only): `GET /api/organizer/history`, `GET /api/organizer/history/scan-summary`. Same scope as `GET /api/organizer/activity`: own organizers only; Super Admin sees the platform. `GET /api/admin/activity` is unchanged.
 - No new audit actions, no migration, no new `.env` keys. Details: `docs/OPEN_DECISIONS.md` ("Task 17 — organizer history notes").
+
+## Task 15 — ticket themes (OD-031)
+
+- Organizers pick a ticket theme per event: 6 built-in themes, or custom colours, plus an optional banner/logo image.
+  - Endpoints: `GET /api/organizer/ticket-themes`, `GET|PUT /api/organizer/events/{event}/ticket-theme`, `POST|DELETE …/ticket-theme/banner`, `GET …/ticket-theme/preview`.
+- Holders get their ticket rendered in the theme at `GET /api/tickets/{code}/view` (HTML). The QR and validation are unchanged.
+- Migration: `2026_11_25_000300_add_ticket_theme_to_events`. Banner images go to the private `local` disk (`storage/app/private/ticket-banners`); include that folder in backups.
+- Details: `docs/OPEN_DECISIONS.md` (OD-031 implementation notes).
