@@ -20,13 +20,20 @@ trait RunsConcurrently
     protected function runConcurrently(string $op, array $argsList): array
     {
         $startAt = microtime(true) + 1.5; // give every process time to boot before the race
+        // Task 18: children boot from .env, not from this test's config(). Hand them the per-run test secrets
+        // (an already-set environment variable wins over .env), so a worker can issue tickets without a real
+        // TICKET_QR_SECRET in .env.
+        $env = array_merge(getenv(), array_filter([
+            'TICKET_QR_SECRET' => config('tickabo.tickets.qr_secret'),
+            'SIMULATED_PAYMENT_SECRET' => config('tickabo.payments.drivers.simulated.secret'),
+        ]));
         $procs = [];
         foreach ($argsList as $i => $args) {
             // Task 3: an entry may carry its own '_op' so different operations can race each other.
             $thisOp = $args['_op'] ?? $op;
             unset($args['_op']);
             $cmd = [PHP_BINARY, base_path('tests/Support/worker.php'), $thisOp, base64_encode(json_encode($args)), (string) $startAt];
-            $procs[$i] = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes[$i], base_path());
+            $procs[$i] = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes[$i], base_path(), $env);
         }
         $out = [];
         foreach ($procs as $i => $p) {

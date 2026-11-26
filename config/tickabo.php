@@ -19,6 +19,10 @@ return [
         // one carrier-grade NAT address. Lower it only if attacks come from single IPs.
         'rate_limit_per_user_per_minute' => (int) env('RATE_LIMIT_ORDERS_PER_USER_PER_MINUTE', env('RATE_LIMIT_ORDERS_PER_MINUTE', 10)),
         'rate_limit_per_ip_per_minute' => (int) env('RATE_LIMIT_ORDERS_PER_IP_PER_MINUTE', 60),
+        // OD-033 (Task 18): how long an Idempotency-Key on POST /api/orders is remembered, per customer. A repeat
+        // within this window returns the original order. 24 h covers any client retry (a phone that lost signal and
+        // retries the next morning) and is far longer than the 15-min hold. Minimum 1.
+        'idempotency_key_ttl_hours' => (int) env('TICKABO_ORDER_IDEMPOTENCY_TTL_HOURS', 24),
     ],
 
     // OD-030 (Task 14): one-step gate staff onboarding with organizer-issued Gate Codes.

@@ -14,6 +14,8 @@ use App\Modules\Orders\Payments\PaymentDriver;
 use App\Modules\Orders\Payments\PaymentGatewayManager;
 use App\Modules\Tickets\Services\TicketEmailDelivery;
 use App\Modules\Tickets\Services\TicketIssuer;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -25,7 +27,11 @@ final class OrderService
         private readonly AuditLogger $audit,
         private readonly TicketIssuer $issuer,
         private readonly ?TicketEmailDelivery $delivery = null, // Task 10; optional so existing constructions keep working
+        private readonly ?OrderIdempotency $keys = null, // Task 18; optional for the same reason
     ) {}
+
+    /** Statuses in which an order holds, or may still come to hold, its tickets. Used by the complimentary cap. */
+    private const HOLDING_STATUSES = [Order::STATUS_PENDING_PAYMENT, Order::STATUS_PAID, Order::STATUS_PAYMENT_REVIEW];
 
     /**
      * Creates a pending order, reserves inventory and opens a payment attempt — all or nothing.
@@ -36,10 +42,35 @@ final class OrderService
      * issued in the same transaction, through the same InventoryService::commit + TicketIssuer path a
      * verified payment uses.
      *
+     * Task 18 (OD-033):
+     *  - With an $idempotencyKey, a repeat from the same customer within the key's TTL returns the original order
+     *    (marked $order->idempotentReplay) and creates, reserves and issues nothing. A failed attempt (sold out,
+     *    refused) rolls its key back, so the key can be retried. The same key with different lines throws
+     *    IdempotencyKeyReused.
+     *  - A customer may hold at most `max_per_order` tickets of one complimentary type across all their orders.
+     *    Paid types are not capped by this rule.
+     *  - Concurrency: an order with a key or a complimentary line first takes FOR UPDATE on the customer's row in
+     *    order_customer_locks (a mutex table nothing else touches), so that customer's keyed/complimentary orders
+     *    run one at a time. A duplicate waits, then finds the committed key and replays. Exclusive locks queue
+     *    instead of deadlocking (unlike waiters on a unique index), and orders of other customers never wait.
+     *    Lock order: order_customer_locks -> ticket_types -> ..., and no other code locks order_customer_locks.
+     *
      * @param  array<string,int>  $lines  ticket_type_id => quantity
+     *
+     * @throws ComplimentaryLimitReached|IdempotencyKeyReused
      */
-    public function create(User $customer, array $lines): Order
+    public function create(User $customer, array $lines, ?string $idempotencyKey = null): Order
     {
+        $keys = $this->keys ?? app(OrderIdempotency::class);
+        $key = null;
+        if ($idempotencyKey !== null) {
+            $key = ['hash' => OrderIdempotency::hashKey($idempotencyKey), 'request' => OrderIdempotency::requestHash($lines)];
+            // Checked before any sale rule: a replay returns the original order even if the type has since sold out.
+            if ($row = $keys->find($customer->id, $key['hash'])) {
+                return $this->replay($row, $customer, $key);
+            }
+        }
+
         $types = TicketType::query()->whereIn('id', array_keys($lines))->get()->keyBy('id');
         if ($types->count() !== count($lines)) {
             throw ValidationException::withMessages(['items' => 'Unknown ticket type.']);
@@ -70,66 +101,114 @@ final class OrderService
         // A zero-total order never touches the payment module.
         $gateway = $free ? null : $this->gateways->active();
         $issuedIds = [];
+        $serialize = $key !== null || $types->contains(fn ($t) => $t->is_complimentary);
+        if ($serialize) {
+            // Autocommitted, outside the order transaction: create the customer's mutex row once.
+            DB::table('order_customer_locks')->insertOrIgnore(['user_id' => $customer->id, 'created_at' => now()]);
+        }
 
-        $order = DB::transaction(function () use ($customer, $event, $lines, $types, $total, $currency, $gateway, $free, &$issuedIds) {
-            $issuedIds = []; // reset on a deadlock retry: the rolled-back attempt issued nothing
-            $order = Order::create([
-                'user_id' => $customer->id,
-                'event_id' => $event->id,
-                'status' => Order::STATUS_PENDING_PAYMENT,
-                'currency' => $currency,
-                'total_minor' => $total,
-            ]);
-            // Take the inventory row locks FIRST. Inserting order_items earlier would take a shared FK
-            // lock on ticket_types and deadlock against competing buyers' FOR UPDATE.
-            $this->inventory->reserve($order->id, $lines, now()->addMinutes(config('tickabo.orders.reservation_ttl_minutes')),
-                $types->mapWithKeys(fn ($t) => [$t->id => $t->price_minor])->all());
-            foreach ($lines as $id => $qty) {
-                OrderItem::create([
-                    'order_id' => $order->id,
-                    'ticket_type_id' => $id,
-                    'quantity' => $qty,
-                    'unit_price_minor' => $types[$id]->price_minor,
-                    'line_total_minor' => $types[$id]->price_minor * $qty,
+        try {
+            $order = DB::transaction(function () use ($customer, $event, $lines, $types, $total, $currency, $gateway, $free, $keys, $key, $serialize, &$issuedIds) {
+                $issuedIds = []; // reset on a deadlock retry: the rolled-back attempt issued nothing
+                $keyId = null;
+                if ($serialize) {
+                    // Task 18: FIRST statement, a locking read (it takes no snapshot). Everything below that reads
+                    // without a lock therefore sees every order of this customer committed before we got the lock.
+                    DB::table('order_customer_locks')->where('user_id', $customer->id)->lockForUpdate()->value('user_id');
+                }
+                if ($key) {
+                    $row = $keys->current($customer->id, $key['hash']);
+                    if ($row && $row->order_id && Carbon::parse($row->expires_at)->isFuture()) {
+                        return $row; // a duplicate committed while we waited: nothing written, answered as a replay
+                    }
+                    if ($row) {
+                        $keys->delete($row->id); // expired: the key may create a new order
+                    }
+                    $keyId = $keys->claim($customer->id, $key['hash'], $key['request']);
+                }
+                $this->enforceComplimentaryCap($customer, $lines, $types);
+                $order = Order::create([
+                    'user_id' => $customer->id,
+                    'event_id' => $event->id,
+                    'status' => Order::STATUS_PENDING_PAYMENT,
+                    'currency' => $currency,
+                    'total_minor' => $total,
                 ]);
-            }
+                // Take the inventory row locks FIRST. Inserting order_items earlier would take a shared FK
+                // lock on ticket_types and deadlock against competing buyers' FOR UPDATE.
+                $this->inventory->reserve($order->id, $lines, now()->addMinutes(config('tickabo.orders.reservation_ttl_minutes')),
+                    $types->mapWithKeys(fn ($t) => [$t->id => $t->price_minor])->all());
+                foreach ($lines as $id => $qty) {
+                    OrderItem::create([
+                        'order_id' => $order->id,
+                        'ticket_type_id' => $id,
+                        'quantity' => $qty,
+                        'unit_price_minor' => $types[$id]->price_minor,
+                        'line_total_minor' => $types[$id]->price_minor * $qty,
+                    ]);
+                }
 
-            if ($free) {
-                // Same issuance path as a verified payment. Idempotent per order: commit() skips converted
-                // reservations and TicketIssuer skips existing (order_item_id, sequence) slots.
-                $this->inventory->commit($order->id);
-                $issuedIds = array_map(fn ($i) => $i['ticket']->id, $this->issuer->issueForOrder($order));
-                $order->forceFill(['status' => Order::STATUS_PAID, 'paid_at' => now()])->save();
-                // Task 10: emailed after commit (a deadlock retry discards this attempt's callback). Never throws.
-                ($this->delivery ?? app(TicketEmailDelivery::class))->afterIssuance($order->id);
+                if ($free) {
+                    // Same issuance path as a verified payment. Idempotent per order: commit() skips converted
+                    // reservations and TicketIssuer skips existing (order_item_id, sequence) slots.
+                    $this->inventory->commit($order->id);
+                    $issuedIds = array_map(fn ($i) => $i['ticket']->id, $this->issuer->issueForOrder($order));
+                    $order->forceFill(['status' => Order::STATUS_PAID, 'paid_at' => now()])->save();
+                    // Task 10: emailed after commit (a deadlock retry discards this attempt's callback). Never throws.
+                    ($this->delivery ?? app(TicketEmailDelivery::class))->afterIssuance($order->id);
+                    if ($keyId) {
+                        $keys->attach($keyId, $order->id, null);
+                    }
+
+                    return $order;
+                }
+
+                $init = $gateway->initiate($order);
+                $provider = $gateway->name();
+                if ($provider === '' || $init->providerPaymentRef === '') {
+                    throw new \LogicException('Payment driver returned an empty provider name or payment reference.');
+                }
+                if ($gateway instanceof PaymentDriver && $gateway->flow() === PaymentDriver::FLOW_REDIRECT && ! $init->redirectUrl) {
+                    throw new \LogicException("Redirect payment driver '{$provider}' returned no redirect URL.");
+                }
+                // Transient (not stored): where to send the browser for redirect gateways. Null for simulated.
+                $order->paymentRedirectUrl = $init->redirectUrl;
+                Payment::create([
+                    'order_id' => $order->id,
+                    'provider' => $provider,
+                    'provider_payment_ref' => $init->providerPaymentRef,
+                    'amount_minor' => $total,
+                    'currency' => $currency,
+                    'status' => Payment::STATUS_PENDING,
+                ]);
+                if ($keyId) {
+                    $keys->attach($keyId, $order->id, $order->paymentRedirectUrl);
+                }
 
                 return $order;
+            }, attempts: 3); // retried automatically if the database reports a deadlock
+        } catch (UniqueConstraintViolationException $e) {
+            // Belt and braces: the customer lock means this should not happen, but if a duplicate key ever wins
+            // the insert race anyway, answer with its order rather than an error.
+            if ($key && ($row = $keys->find($customer->id, $key['hash']))) {
+                return $this->replay($row, $customer, $key);
             }
+            throw $e;
+        } catch (ComplimentaryLimitReached $e) {
+            // Recorded outside the rolled-back transaction, on the ticket type, so the organizer's history shows it.
+            $this->audit->record('order.complimentary_limit_reached', 'denied', $customer->id, 'ticket_type', $e->ticketTypeId, [
+                'event_id' => $event->id, 'limit' => $e->limit, 'held' => $e->held, 'requested' => $e->requested,
+            ] + ($key ? ['idempotency_key' => OrderIdempotency::fingerprint($key['hash'])] : []));
+            throw $e;
+        }
 
-            $init = $gateway->initiate($order);
-            $provider = $gateway->name();
-            if ($provider === '' || $init->providerPaymentRef === '') {
-                throw new \LogicException('Payment driver returned an empty provider name or payment reference.');
-            }
-            if ($gateway instanceof PaymentDriver && $gateway->flow() === PaymentDriver::FLOW_REDIRECT && ! $init->redirectUrl) {
-                throw new \LogicException("Redirect payment driver '{$provider}' returned no redirect URL.");
-            }
-            // Transient (not stored): where to send the browser for redirect gateways. Null for simulated.
-            $order->paymentRedirectUrl = $init->redirectUrl;
-            Payment::create([
-                'order_id' => $order->id,
-                'provider' => $provider,
-                'provider_payment_ref' => $init->providerPaymentRef,
-                'amount_minor' => $total,
-                'currency' => $currency,
-                'status' => Payment::STATUS_PENDING,
-            ]);
-
-            return $order;
-        }, attempts: 3); // retried automatically if the database reports a deadlock
+        if (! $order instanceof Order) {
+            return $this->replay($order, $customer, $key);
+        }
 
         $this->audit->record('order.created', 'success', $customer->id, 'order', $order->id,
-            ['total_minor' => $total, 'event_id' => $event->id] + ($free ? ['complimentary' => true] : []));
+            ['total_minor' => $total, 'event_id' => $event->id] + ($free ? ['complimentary' => true] : [])
+            + ($key ? ['idempotency_key' => OrderIdempotency::fingerprint($key['hash'])] : []));
         if ($free) {
             $this->audit->record('tickets.issued', 'success', $customer->id, 'order', $order->id, [
                 'ticket_ids' => $issuedIds, 'complimentary' => true, 'payment' => 'none',
@@ -137,6 +216,65 @@ final class OrderService
         }
 
         return $order;
+    }
+
+    /**
+     * Task 18. Answers a repeated key with the order it created. $row is a live order_idempotency_keys row of
+     * this customer.
+     *
+     * @param  array{hash:string, request:string}  $key
+     *
+     * @throws IdempotencyKeyReused
+     */
+    private function replay(object $row, User $customer, array $key): Order
+    {
+        // Scoped to the customer as well as the key row: never hand out another customer's order.
+        $order = Order::query()->whereKey($row->order_id)->where('user_id', $customer->id)->firstOrFail();
+        $fingerprint = OrderIdempotency::fingerprint($key['hash']);
+        if (! hash_equals($row->request_hash, $key['request'])) {
+            $this->audit->record('order.idempotency_key_reused', 'denied', $customer->id, 'order', $order->id, ['idempotency_key' => $fingerprint]);
+            throw new IdempotencyKeyReused($order->id);
+        }
+        $order->paymentRedirectUrl = $row->payment_redirect_url;
+        $order->idempotentReplay = true;
+        $this->audit->record('order.replayed', 'info', $customer->id, 'order', $order->id, [
+            'idempotency_key' => $fingerprint, 'event_id' => $order->event_id, 'status' => $order->status,
+        ]);
+
+        return $order;
+    }
+
+    /**
+     * Task 18 (OD-033). A customer may hold at most `max_per_order` tickets of one complimentary type, summed over
+     * their orders that hold or may still hold tickets (pending_payment, paid, payment_review). Expired, cancelled,
+     * failed and refunded orders do not count.
+     *
+     * Race safety: the caller holds FOR UPDATE on the customer's order_customer_locks row, taken as the
+     * transaction's first statement, so this customer's complimentary orders are serialized and, on InnoDB
+     * (REPEATABLE READ), this transaction's snapshot is taken after that lock was granted. The count therefore sees
+     * every order of theirs committed before us. Other customers are not affected. Known edge, accepted: a late
+     * payment that revives an EXPIRED mixed order (free + paid lines) is not serialized by this lock, so in that
+     * rare case the customer can end up over the cap by that order's free quantity.
+     * `max_per_order` and the price come from the pre-transaction read; a type repriced in flight is refused by
+     * reserve() as SaleConditionsChanged.
+     *
+     * @param  array<string,int>  $lines
+     */
+    private function enforceComplimentaryCap(User $customer, array $lines, $types): void
+    {
+        foreach ($lines as $id => $qty) {
+            $type = $types[$id];
+            if (! $type->is_complimentary) {
+                continue;
+            }
+            $held = (int) DB::table('order_items as oi')->join('orders as o', 'o.id', '=', 'oi.order_id')
+                ->where('o.user_id', $customer->id)->where('oi.ticket_type_id', $id)
+                ->whereIn('o.status', self::HOLDING_STATUSES)
+                ->sum('oi.quantity');
+            if ($held + $qty > $type->max_per_order) {
+                throw new ComplimentaryLimitReached($type->id, $type->name, $type->max_per_order, $held, $qty);
+            }
+        }
     }
 
     /**

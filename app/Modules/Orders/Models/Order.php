@@ -14,6 +14,9 @@ class Order extends Model
     /** OD-026: hosted-checkout URL from the payment driver, set at creation only. Never stored. */
     public ?string $paymentRedirectUrl = null;
 
+    /** Task 18 (OD-033): true when POST /api/orders answered with an existing order for a repeated Idempotency-Key. Never stored. */
+    public bool $idempotentReplay = false;
+
     public const STATUS_PENDING_PAYMENT = 'pending_payment';
     public const STATUS_PAID = 'paid';
     public const STATUS_PAYMENT_FAILED = 'payment_failed';
