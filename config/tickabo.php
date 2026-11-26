@@ -36,6 +36,15 @@ return [
         'list_cache_ttl_seconds' => (int) env('TICKABO_EVENT_LIST_CACHE_TTL', 60),
     ],
 
+    // Task 22 (OD-033): public marketplace. /?preview=demo renders built-in sample events (each labelled "Sample")
+    // for the owner's design review; it never reads or writes the database. Set false once the design is approved.
+    'marketplace' => [
+        'demo_preview' => (bool) env('TICKABO_MARKETPLACE_DEMO_PREVIEW', true),
+        // "Add to Google Calendar" opens this page with action=TEMPLATE and the event (incl. purchase link) pre-filled.
+        // Fixed here on purpose (not .env), like payments.drivers.paystation.allowed_hosts: it is Google's public endpoint.
+        'google_calendar_url' => 'https://calendar.google.com/calendar/render',
+    ],
+
     'payments' => [
         // Which driver NEW payments use (OD-026). v1: 'simulated' only (owner decision A1, no real money).
         // Unknown names fail loudly; there is no silent fallback. How to add a gateway: docs/PAYMENT_GATEWAYS.md.

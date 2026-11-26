@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#0B4A44">
+    <title>@yield('title', 'Tickabo: বাংলাদেশের ইভেন্টের টিকিট')</title>
+    <meta name="description" content="বাংলাদেশের ইভেন্ট, তারিখ ধরে: কোথায়, কখন, টিকিট আছে কি না আর দাম কত থেকে শুরু। পছন্দের ইভেন্ট নিজের ক্যালেন্ডারে রাখুন।">
+    @if (! empty($demo))
+        <meta name="robots" content="noindex, nofollow">
+    @endif
+    <link rel="icon" type="image/svg+xml" href="/marketplace-assets/icon.svg">
+    {{-- Self-hosted fonts (OFL, see fonts/OFL.txt). No third-party requests anywhere on the page. --}}
+    <link rel="preload" href="/marketplace-assets/fonts/hind-siliguri-bengali-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="/marketplace-assets/fonts/big-shoulders-latin-opsz-normal.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="/marketplace-assets/site.css?v={{ $assetVersion }}">
+    <script src="/marketplace-assets/site.js?v={{ $assetVersion }}" defer></script>
+</head>
+<body>
+<a class="skip" href="#events">ইভেন্টের তালিকায় যান</a>
+
+@if (! empty($demo))
+    <div class="sample-banner" role="note">
+        <p><strong>নমুনা প্রিভিউ:</strong> এই পাতার ইভেন্টগুলো ডিজাইন দেখানোর জন্য, আসল নয়; টিকিট কেনা আর সাইন আপ এখানে চালু নেই।
+            <span lang="en">Sample preview: these events are not real.</span></p>
+    </div>
+@endif
+
+<header class="bar">
+    <a class="brand" href="/" aria-label="Tickabo, প্রথম পাতা">
+        <span class="brand-latin">Tickabo</span>
+        <span class="brand-bn">টিকাবো</span>
+    </a>
+    <nav class="bar-nav" aria-label="প্রধান মেনু">
+        <a href="#events">ইভেন্ট</a>
+        <a href="#calendar">ক্যালেন্ডার</a>
+        <a class="bar-host" href="#organizer">ইভেন্ট আয়োজক হোন</a>
+    </nav>
+</header>
+
+@yield('content')
+
+<footer class="foot">
+    <p class="foot-brand">Tickabo</p>
+    <p>বাংলাদেশের ইভেন্টের টিকিট। © {{ \App\Modules\Marketplace\Support\Bangla::digits(now()->year) }}</p>
+</footer>
+</body>
+</html>
