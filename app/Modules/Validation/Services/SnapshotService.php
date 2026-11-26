@@ -17,7 +17,8 @@ use RuntimeException;
  * Signed with Ed25519 by the server; the scanner verifies with the public key, and every offline
  * event later synced must reference a snapshot whose signature, device, scope and validity window check out.
  *
- * Contents: credential hashes + ticket code/type/status only. No names, emails, phones or raw credentials.
+ * Contents: credential hashes + ticket code/type/status, plus the event's validation cutoff (OD-032).
+ * No names, emails, phones or raw credentials.
  */
 final class SnapshotService
 {
@@ -45,6 +46,11 @@ final class SnapshotService
             'issued_to' => $staff->id,
             'issued_at' => $issuedAt->toIso8601ZuluString('millisecond'),
             'expires_at' => $expiresAt->toIso8601ZuluString('millisecond'),
+            // Task 16 (OD-032), additive (v stays 1): the device refuses scans after validation_cutoff_at using its
+            // own clock. Null = no cutoff. A snapshot without these keys (issued before Task 16) keeps the old rules.
+            'event_ends_at' => $event->ends_at?->copy()->utc()->toIso8601ZuluString('millisecond'),
+            'validation_grace_minutes' => $event->validation_grace_minutes,
+            'validation_cutoff_at' => $event->validationCutoff()?->toIso8601ZuluString('millisecond'),
             'tickets' => $tickets,
         ], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
 
@@ -73,6 +79,15 @@ final class SnapshotService
         $data = json_decode($payload, true);
 
         return is_array($data) ? $data : null;
+    }
+
+    /**
+     * OD-032: true when the snapshot carries the validation-cutoff fields (issued after Task 16).
+     * Older snapshots have no such key and are validated under the previous rules until they refresh.
+     */
+    public function hasCutoffFields(array $snapshot): bool
+    {
+        return array_key_exists('validation_cutoff_at', $snapshot);
     }
 
     /** True when $at lies inside the snapshot's window and the window is no longer than the TTL cap. */

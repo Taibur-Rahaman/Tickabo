@@ -67,6 +67,11 @@ final class ScanService
         if ($ticket->event_id !== $event->id) {
             return $this->reject($base, null, $hash, ValidationEvent::RESULT_WRONG_EVENT, 'ticket_for_other_event');
         }
+        // OD-032: after ends_at + grace (server clock) the ticket can no longer validate. Checked before the
+        // status checks so the answer is event_ended, never already_used/invalid. Nothing about the ticket changes.
+        if ($event->validationHasEnded()) {
+            return $this->reject($base, $ticket, $hash, ValidationEvent::RESULT_EVENT_ENDED, 'event_ended');
+        }
         if (in_array($ticket->status, [Ticket::STATUS_REFUNDED, Ticket::STATUS_CANCELLED, Ticket::STATUS_REVOKED], true)) {
             return $this->reject($base, $ticket, $hash, ValidationEvent::RESULT_NOT_ACTIVE, 'ticket_'.$ticket->status);
         }

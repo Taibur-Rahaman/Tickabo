@@ -125,9 +125,25 @@
         }[code] || 'Snapshot cannot be used.';
     }
 
-    /** Offline verdict. `ticket` is the snapshot entry for the hash (or undefined). */
-    function decideOffline(ticket, usedLocally) {
+    /**
+     * OD-032: the snapshot's validation cutoff (ends_at + grace) in ms, or null when there is none.
+     * Snapshots issued before Task 16 have no `validation_cutoff_at` key: null, so the old rules apply.
+     */
+    function validationCutoffMs(data) {
+        if (!data || data.validation_cutoff_at === undefined || data.validation_cutoff_at === null) return null;
+        const t = Date.parse(data.validation_cutoff_at);
+        return Number.isFinite(t) ? t : null;
+    }
+
+    /**
+     * Offline verdict. `ticket` is the snapshot entry for the hash (or undefined).
+     * OD-032: when `cutoffMs` is given and `nowMs` (THIS PHONE'S CLOCK) is after it, the verdict is 'event_ended'.
+     * The phone clock can drift or be changed, so this is a best effort at the gate: the server re-checks the
+     * cutoff on sync and its answer is the one that counts.
+     */
+    function decideOffline(ticket, usedLocally, cutoffMs, nowMs) {
         if (!ticket) return 'invalid';
+        if (cutoffMs !== undefined && cutoffMs !== null && Number.isFinite(cutoffMs) && Number(nowMs) > cutoffMs) return 'event_ended';
         if (ticket.used || usedLocally) return 'already_used';
         return 'accepted';
     }
@@ -139,7 +155,7 @@
 
     const api = {
         b64, unb64, hex, sha256Hex, canonical, ed25519Supported, generateDeviceKeys, exportPublicKeyB64,
-        signB64, verifyEd25519, verifySnapshot, snapshotProblem, problemText, decideOffline, nextSequence, SnapshotError,
+        signB64, verifyEd25519, verifySnapshot, snapshotProblem, problemText, decideOffline, validationCutoffMs, nextSequence, SnapshotError,
     };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.TickaboCore = api;

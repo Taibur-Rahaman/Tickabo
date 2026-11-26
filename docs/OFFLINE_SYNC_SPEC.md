@@ -105,3 +105,10 @@ device_occurred_at
 - A client assigns `client_batch_id` and each `client_event_id` once and reuses them on every retry. The server deduplicates on them and answers `duplicate`.
 - Per-event `outcome` is one of `accepted`, `recorded`, `duplicate`, `conflict`, `rejected` (with `reason`) or `quarantined`. The client must show `conflict`, `rejected` and `quarantined` until a person acknowledges them.
 - A batch `status` of `quarantined` means the device is revoked, and the client stops scanning. Online endpoints answer `403 {device_status:"revoked"}` for the same case.
+
+### 10.1 Validation cutoff fields — Task 16 (OD-032)
+
+Additive only; `v` stays 1.
+- Snapshot payload adds `event_ends_at`, `validation_grace_minutes` and `validation_cutoff_at` (ISO-8601 UTC, or null when the event has no end time).
+- The scanner refuses a scan when its clock is after `validation_cutoff_at`, and queues it with `local_result: "event_ended"` (now accepted by `/api/scanner/sync` next to `accepted`, `already_used`, `invalid`). Such an event comes back as outcome `recorded`, result `event_ended`.
+- On sync the server re-checks any `accepted` event against the event's current cutoff. Past it: outcome `rejected`, result `event_ended`, reason `offline_accepted_after_cutoff`, kept for review. A snapshot without `validation_cutoff_at` keeps the previous rules.

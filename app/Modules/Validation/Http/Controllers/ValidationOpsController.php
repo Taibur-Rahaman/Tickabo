@@ -26,6 +26,7 @@ final class ValidationOpsController
     private const RESULTS = [
         ValidationEvent::RESULT_VALID, ValidationEvent::RESULT_ALREADY_USED, ValidationEvent::RESULT_INVALID,
         ValidationEvent::RESULT_WRONG_EVENT, ValidationEvent::RESULT_NOT_ACTIVE, ValidationEvent::RESULT_REVIEW,
+        ValidationEvent::RESULT_EVENT_ENDED, // Task 16 (OD-032): filterable and counted in stats
     ];
 
     public function __construct(

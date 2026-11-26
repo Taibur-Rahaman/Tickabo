@@ -214,3 +214,9 @@ Walk the whole payment flow with demo data, no real money and no PayStation acco
 4. Inspect: `fake_payment_transactions` (the fake provider's ledger); `payments` where `provider = 'fake'` (ids `trx:FAKE-…`); `audit_logs`.
 
 Switch back with `PAYMENT_DRIVER=simulated`. Details: `docs/PAYMENT_GATEWAYS.md`, "Fake PayStation".
+
+## Task 16 — validation cutoff after the event ends (OD-032)
+
+- Tickets stop validating after the event's `ends_at` + `validation_grace_minutes` (default 120, set per event on create/edit). Online, offline and in scan history the result is `event_ended`; the ticket itself is not changed.
+- New migration: `2026_11_26_000100_add_validation_grace_to_events` (run `php artisan migrate`). No new env variables.
+- Gate phones pick up the cutoff with their next snapshot; older snapshots keep the old rules until they refresh. Details: `docs/OPEN_DECISIONS.md` (OD-032 notes), `docs/TICKET_SYSTEM_SPEC.md` §6.1.

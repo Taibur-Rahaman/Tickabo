@@ -22,6 +22,8 @@ final class EventLifecycleController
             'timezone' => ['sometimes', 'required', 'timezone:all'],
             'starts_at' => ['sometimes', 'required', 'date'],
             'ends_at' => ['sometimes', 'required', 'date'],
+            // Task 16 (OD-032): validation grace after ends_at, in minutes.
+            'validation_grace_minutes' => ['sometimes', 'required', 'integer', 'min:0', 'max:'.Event::MAX_VALIDATION_GRACE_MINUTES],
         ]);
 
         return response()->json(['data' => $this->present($this->lifecycle->update($model, $request->user(), $data))]);
@@ -60,6 +62,8 @@ final class EventLifecycleController
             'timezone' => $e->timezone,
             'starts_at' => $e->starts_at?->toIso8601ZuluString(),
             'ends_at' => $e->ends_at?->toIso8601ZuluString(),
+            'validation_grace_minutes' => $e->validation_grace_minutes,
+            'validation_cutoff_at' => $e->validationCutoff()?->toIso8601ZuluString(),
             'status' => $e->status,
         ];
     }

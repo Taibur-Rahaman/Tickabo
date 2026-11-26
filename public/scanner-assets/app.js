@@ -245,7 +245,7 @@
             const f = d.first_valid_scan;
             first = 'First entry ' + fmtTime(f.scanned_at) + ' at ' + (f.gate && f.gate.name || 'another gate');
         }
-        const map = { valid: ['good', 'ADMIT'], already_used: ['used', 'ALREADY USED'] };
+        const map = { valid: ['good', 'ADMIT'], already_used: ['used', 'ALREADY USED'], event_ended: ['bad', 'EVENT ENDED'] };
         const [cls, word] = map[d.result] || ['bad', 'INVALID'];
         verdict(cls, word, [detail || reasonText(d.scan && d.scan.reason), first].filter(Boolean).join('\n'), 'ONLINE');
         await addHistory({ mode: 'online', result: d.result, ticket_code: t.code || null, ticket_type: t.ticket_type || null });
@@ -257,13 +257,16 @@
         if (!S.cfg.staff_id) return verdict('warn', 'SIGN IN', 'Sign in once while online so scans can be attributed.', '');
 
         const ticket = S.snap.byHash.get(hash);
-        const local = C.decideOffline(ticket, S.used.has(hash));
+        // OD-032: refuse after ends_at + grace by this phone's clock; the server re-checks on sync.
+        const local = C.decideOffline(ticket, S.used.has(hash), C.validationCutoffMs(S.snap.data), Date.now());
         // Mark used BEFORE showing ADMIT: if the app dies here, the safe failure is "already used", never a double admit.
         if (local === 'accepted') await markUsed(hash);
         await queueEvent(hash, local, ticket);
 
-        const detail = ticket ? [ticket.type, ticket.code].join(' · ') : 'Not in this gate\'s ticket list';
-        const map = { accepted: ['good', 'ADMIT'], already_used: ['used', 'ALREADY USED'], invalid: ['bad', 'INVALID'] };
+        const detail = local === 'event_ended'
+            ? 'This event has ended. Tickets can no longer be used for entry.'
+            : (ticket ? [ticket.type, ticket.code].join(' · ') : 'Not in this gate\'s ticket list');
+        const map = { accepted: ['good', 'ADMIT'], already_used: ['used', 'ALREADY USED'], invalid: ['bad', 'INVALID'], event_ended: ['bad', 'EVENT ENDED'] };
         verdict(map[local][0], map[local][1], detail, 'OFFLINE · will sync');
         await addHistory({ mode: 'offline', result: local === 'accepted' ? 'valid' : local, ticket_code: ticket ? ticket.code : null, ticket_type: ticket ? ticket.type : null });
         sync(false);
@@ -729,6 +732,9 @@
             device_sequence_reused: 'Replayed sequence number.',
             duplicate_entry_conflict: 'Ticket was already admitted elsewhere (duplicate entry).',
             device_revoked: 'Device was revoked.',
+            event_ended: 'This event has ended. Tickets can no longer be used for entry.',
+            offline_local_event_ended: 'This event had ended when the ticket was scanned.',
+            offline_accepted_after_cutoff: 'Admitted offline after the event had ended; the server did not count it.',
         })[code] || (code ? String(code).replace(/_/g, ' ') : '');
     }
 
@@ -821,7 +827,7 @@
         for (const h of rows) list.appendChild(item(resultWord(h.result) + ' · ' + (h.ticket_code || 'unknown ticket'), fmtTime(h.at) + ' · ' + h.mode, resultClass(h.result)));
         if (!list.children.length) list.appendChild(item('No scans on this device today', '', 'ok'));
     }
-    const resultWord = (r) => ({ valid: 'ADMIT', already_used: 'ALREADY USED' })[r] || 'INVALID';
+    const resultWord = (r) => ({ valid: 'ADMIT', already_used: 'ALREADY USED', event_ended: 'EVENT ENDED' })[r] || 'INVALID';
     const resultClass = (r) => ({ valid: 'good', already_used: 'used' })[r] || 'bad';
     async function addHistory(h) {
         h.at = new Date().toISOString();
