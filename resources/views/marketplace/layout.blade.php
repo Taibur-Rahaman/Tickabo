@@ -16,9 +16,12 @@
     <script src="/marketplace-assets/site.js?v={{ $assetVersion }}" defer></script>
     {{-- Task 25: a page may add its own stylesheet/script (same folder, same no-third-party rule). Empty on the home page. --}}
     @yield('head')
+    {{-- Task 28: pages that @push('head') (guest checkout / lookup) need the stack rendered too. --}}
+    @stack('head')
 </head>
 <body>
-<a class="skip" href="@yield('skip-href', '#events')">@yield('skip-label', 'ইভেন্টের তালিকায় যান')</a>
+{{-- Task 28: pages other than the home page pass $home (the home page URL) and $skipHref/$skipText; the Task 25 section override still wins when a page defines it. --}}
+<a class="skip" href="@yield('skip-href', $skipHref ?? '#events')">@yield('skip-label', $skipText ?? 'ইভেন্টের তালিকায় যান')</a>
 
 @if (! empty($demo))
     <div class="sample-banner" role="note">
@@ -37,10 +40,11 @@
             @hasSection('nav')
                 @yield('nav')
             @else
-                <a href="#events">ইভেন্ট</a>
-                <a href="#calendar">ক্যালেন্ডার</a>
-                <a href="#organizer">আয়োজক হোন</a>
-                <a href="#faq">প্রশ্ন</a>
+                {{-- Task 28: on non-home pages $home is the home page URL, so these anchors lead back to it. --}}
+                <a href="{{ $home ?? '' }}#events">ইভেন্ট</a>
+                <a href="{{ $home ?? '' }}#calendar">ক্যালেন্ডার</a>
+                <a href="{{ $home ?? '' }}#organizer">আয়োজক হোন</a>
+                <a href="{{ $home ?? '' }}#faq">প্রশ্ন</a>
             @endif
         </nav>
         {{-- Task 25: a page may replace the home search form (empty on the organizers page — it must have exactly one form). $__env->hasSection is the existence check; @hasSection/@sectionMissing only see non-empty content. --}}

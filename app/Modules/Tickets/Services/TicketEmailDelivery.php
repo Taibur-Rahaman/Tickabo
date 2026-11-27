@@ -34,6 +34,11 @@ use Throwable;
  * - Task 19: the email also carries the order's PDF entry pass (the same PDF as GET /api/orders/{code}/tickets.pdf).
  *   A PDF failure never blocks the email: it is logged and audited (`tickets.pdf_failed`, ticket codes only) and
  *   the email goes out without the attachment.
+ * - Task 28 (OD-035): a guest order (orders.user_id NULL) has no owner account. Its one email goes to the
+ *   order's own buyer_email, with the same tickets, QR and PDF, under the same dedupe, lock, failure and resend
+ *   rules. It links to the guest lookup page (order code only in the URL, never the address) instead of the
+ *   account page. No users row is read or created. Whether the address the buyer typed can receive mail is
+ *   not something this class can know: `sent` means the mail server accepted it, exactly as for accounts.
  */
 final class TicketEmailDelivery
 {
@@ -139,14 +144,11 @@ final class TicketEmailDelivery
         $this->mark($ids, Ticket::EMAIL_PENDING);
 
         try {
-            $owner = User::query()->findOrFail($order->user_id);
-            if (! is_string($owner->email) || $owner->email === '') {
-                throw new \RuntimeException('Order owner has no email address.');
-            }
+            [$toEmail, $toName] = $this->recipient($order);
             $pass = $this->passes()->build($order, $tickets->all());
             $pdf = $this->entryPassPdf($order, $pass, $trigger); // never throws; null = send without it
-            $mail = $this->build($pass, $pdf);
-            Mail::to($owner->email, $owner->name)->send($mail);
+            $mail = $this->build($pass, $pdf, $order->user_id === null);
+            Mail::to($toEmail, $toName)->send($mail);
         } catch (Throwable $e) {
             $this->mark($ids, Ticket::EMAIL_FAILED);
             $this->logFailure($order->id, $codes, $trigger, $e, $order->public_code);
@@ -162,7 +164,30 @@ final class TicketEmailDelivery
         return self::SENT;
     }
 
-    private function build(EntryPass $pass, ?string $pdf): TicketsIssuedMail
+    /**
+     * Who the order's email goes to: the owner account, or for a guest order (Task 28) the buyer_email given at
+     * checkout. Throws when there is no address, which the caller records as a failed delivery.
+     *
+     * @return array{0: string, 1: ?string} [email, name]
+     */
+    private function recipient(Order $order): array
+    {
+        if ($order->user_id === null) {
+            if (! is_string($order->buyer_email) || $order->buyer_email === '') {
+                throw new \RuntimeException('Guest order has no buyer email address.');
+            }
+
+            return [$order->buyer_email, $order->buyer_name];
+        }
+        $owner = User::query()->findOrFail($order->user_id);
+        if (! is_string($owner->email) || $owner->email === '') {
+            throw new \RuntimeException('Order owner has no email address.');
+        }
+
+        return [$owner->email, $owner->name];
+    }
+
+    private function build(EntryPass $pass, ?string $pdf, bool $guest = false): TicketsIssuedMail
     {
         // Task 19: ticket data comes from EntryPassBuilder (same QR: CredentialService::reveal(), the value
         // GET /api/tickets/{code} returns), so the email and the PDF cannot disagree.
@@ -172,7 +197,7 @@ final class TicketEmailDelivery
                 'code' => $t->code,
                 'ticket_type' => $t->ticketType,
                 'qr_png' => $t->qrPng,
-                'url' => $this->accountUrl($t->code),
+                'url' => $guest ? $this->guestLookupUrl($pass->orderCode) : $this->accountUrl($t->code),
             ];
         }
 
@@ -183,6 +208,7 @@ final class TicketEmailDelivery
             startsAt: $pass->startsAt,
             tickets: $entries,
             entryPassPdf: $pdf,
+            guest: $guest,
         );
     }
 
@@ -232,6 +258,17 @@ final class TicketEmailDelivery
         $base = config('tickabo.tickets.account_url') ?: rtrim((string) config('app.url'), '/').'/account/tickets';
 
         return rtrim((string) $base, '/').'/'.rawurlencode($code);
+    }
+
+    /**
+     * Task 28: the guest lookup page, where order code + buyer email bring the tickets back. Only the public
+     * order code is in the link; the address is typed there, never carried in a URL.
+     */
+    private function guestLookupUrl(string $orderCode): string
+    {
+        $base = config('tickabo.tickets.guest_lookup_url') ?: rtrim((string) config('app.url'), '/').'/tickets/lookup';
+
+        return rtrim((string) $base, '/').'?code='.rawurlencode($orderCode);
     }
 
     /** @param  list<string>  $ids */

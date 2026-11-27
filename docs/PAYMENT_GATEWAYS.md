@@ -298,3 +298,23 @@ answers 422 `driver_not_available`, test-connection 422 `test_not_available`, or
 - **Bangla QR:** Bangladesh Bank's interoperable QR standard. Merchants get it through an acquirer (EPS, PayStation and
   SSLCommerz each sell it). There is no public direct merchant API; most likely it ends up as a method inside one of
   those gateways rather than its own driver.
+
+## Task 28 (OD-035) — guest orders use the same drivers
+
+Guest checkout adds no payment code path. `POST /api/guest/orders` reaches `OrderService::createGuest()`, which runs the same body as `create()`: the driver is chosen by `EventGatewaySelection::driverForCheckout()` (the event's offered gateway, the requested one, or the legacy `PAYMENT_DRIVER` path for `simulated` / `fake`), `initiate()` is called once, and the `payments` row is written in the order's transaction. Callbacks, the server-side status check, amount and currency checks, duplicate handling and refunds do not know or care whether an order has an account.
+
+What a driver sees differently for a guest order:
+
+- `orders.user_id` is NULL. A driver that needs the payer's details must not look up a user. Use `App\Modules\Orders\Services\OrderContact::of($order)`: it returns name, email and phone from the order's buyer columns for a guest, and name and email from the account (phone null) otherwise.
+- `PayStationGateway` and `FakePayStationGateway` send `cust_name` and `cust_email` from that contact and `cust_phone` from the buyer's own number; for an account order they still send the configured `customer_phone_fallback`, exactly as before.
+
+Add to "Tests to write for a new driver": a guest order (`createGuest`) initiates with the buyer's contact and completes through the callback with no `users` row present.
+
+**Fake-driver demo walkthrough for a guest** (same needs as the Task 20 demo: MySQL/MariaDB and a server that handles two requests at once):
+
+1. `PAYMENT_DRIVER=fake`, `php artisan migrate`, a published event with an on-sale ticket type (the Task 20 `tickabo:demo-payment` command creates a `[DEMO]` event, or use the marketplace seeder).
+2. Open `/`, press "টিকিট কিনুন" on the event, pick a quantity, enter any name, a mobile number such as `01712345678` and an email, and submit. No sign-in.
+3. The page shows the order code, then opens the demo checkout: DEMO banner, the order summary, Pay / Fail / Cancel.
+4. Pay → the browser returns to `/api/payments/fake/callback…`, the server asks the fake provider's status API and answers `{"outcome":"paid"}`. The order is `paid`, tickets exist, one email went to the address typed in step 2.
+5. Open `/tickets/lookup` (the code is prefilled in the same browser), type the email, and download each ticket's PDF.
+6. Fail → `payment_failed`, stock released, no tickets, no email. Cancel → nothing changes; the order expires with its 15-minute hold.

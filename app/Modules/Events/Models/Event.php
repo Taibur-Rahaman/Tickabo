@@ -62,6 +62,17 @@ class Event extends Model
     }
 
     /**
+     * Task 28 (OD-035): the event is over: past its end time, or past its start time when it has no end time.
+     * Guest checkout refuses such an event; one in progress still sells (door sales).
+     */
+    public function isOver(?CarbonInterface $at = null): bool
+    {
+        $last = $this->ends_at ?? $this->starts_at;
+
+        return $last !== null && ($at ?? now())->gt($last);
+    }
+
+    /**
      * OD-032: the last instant a ticket for this event can validate (UTC), i.e. ends_at + grace.
      * Null when the event has no end time: then there is no cutoff (previous behaviour).
      */

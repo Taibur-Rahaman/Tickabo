@@ -26,7 +26,8 @@ class Order extends Model
     public const STATUS_CANCELLED = 'cancelled'; // customer cancelled while pending_payment
     public const STATUS_REFUNDED = 'refunded';   // organizer/admin refund (A7)
 
-    protected $fillable = ['user_id', 'event_id', 'status', 'currency', 'total_minor'];
+    // Task 28 (OD-035): buyer_* are set only on a guest order (user_id NULL); an account order leaves them NULL.
+    protected $fillable = ['user_id', 'buyer_name', 'buyer_email', 'buyer_phone', 'event_id', 'status', 'currency', 'total_minor'];
 
     protected function casts(): array
     {
@@ -38,6 +39,12 @@ class Order extends Model
         static::creating(function (Order $o) {
             $o->public_code = PublicCode::unique('OR', 10, fn ($c) => static::query()->where('public_code', $c)->exists());
         });
+    }
+
+    /** Task 28 (OD-035): bought without an account. */
+    public function isGuest(): bool
+    {
+        return $this->user_id === null;
     }
 
     public function items(): HasMany

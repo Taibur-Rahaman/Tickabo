@@ -5,6 +5,7 @@ use App\Modules\Orders\Http\Controllers\RefundRequestQueueController;
 use App\Modules\Audit\Http\Controllers\HistoryController;
 use App\Modules\Identity\Http\Controllers\ResetPasswordPageController;
 use App\Modules\Marketplace\Http\Controllers\CalendarFileController;
+use App\Modules\Marketplace\Http\Controllers\GuestCheckoutPageController;
 use App\Modules\Tickets\Http\Controllers\AccountTicketPageController;
 use App\Modules\Marketplace\Http\Controllers\HomePageController;
 use App\Modules\Marketplace\Http\Controllers\OrganizerLandingController;
@@ -17,6 +18,15 @@ use Illuminate\Support\Facades\Route;
 Route::get('/', HomePageController::class)->withoutMiddleware('web');
 // Task 22: "Add to Apple Calendar" (.ics with the ticket purchase link) for a published, upcoming event; 404 otherwise.
 Route::get('/events/{code}/calendar.ics', CalendarFileController::class)->withoutMiddleware('web')->middleware('throttle:public-read');
+
+// Task 28 (OD-035): guest checkout, i.e. buy without an account. Public pages in the Task 22 design system; the order
+// itself is POST /api/guest/orders and the ticket lookup is POST /api/guest/orders/lookup (both public, rate limited).
+// No session/cookie/CSRF middleware: the pages hold no server-side state and send JSON to the API.
+Route::get('/events/{code}/checkout', [GuestCheckoutPageController::class, 'checkout'])->withoutMiddleware('web')
+    ->middleware('throttle:public-read')->name('guest.checkout.page');
+Route::get('/tickets/lookup', [GuestCheckoutPageController::class, 'lookup'])->withoutMiddleware('web')
+    ->middleware('throttle:public-read')->name('guest.lookup.page');
+
 // Task 25 (OD-039): public organizer landing page with sign-up. A static shell like the home page: no session, cookie
 // or CSRF. Its form posts to the existing POST /api/auth/register (Customer only); the organizer role stays admin-granted.
 Route::get('/organizers', OrganizerLandingController::class)->withoutMiddleware('web')->name('organizers.landing');

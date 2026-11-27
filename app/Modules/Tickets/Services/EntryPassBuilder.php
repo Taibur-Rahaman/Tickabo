@@ -22,6 +22,8 @@ use RuntimeException;
  * - The raw credential exists only in memory here; it goes into the PNG and nowhere else.
  * - Optional lines are filled only from data that exists: the holder's phone only if the account stores one,
  *   the event's terms only if the event carries them, the gate only if the ticket has one assigned.
+ * - Task 28 (OD-035): a guest order has no account, so the holder name and phone are the buyer's own
+ *   (orders.buyer_name / buyer_phone). Everything else on the pass, the QR included, is built the same way.
  */
 final class EntryPassBuilder
 {
@@ -58,7 +60,8 @@ final class EntryPassBuilder
     public function build(Order $order, array $tickets): EntryPass
     {
         $event = Event::query()->findOrFail($order->event_id);
-        $owner = User::query()->find($order->user_id);
+        $owner = $order->user_id === null ? null : User::query()->find($order->user_id);
+        $guest = $order->user_id === null; // Task 28: no account; the buyer columns name the holder
         $types = TicketType::query()->whereIn('id', array_map(fn (Ticket $t) => $t->ticket_type_id, $tickets))->pluck('name', 'id');
         $tz = $event->timezone ?: config('app.timezone', 'UTC');
         $startsAt = $event->starts_at ? Carbon::parse($event->starts_at)->setTimezone($tz) : null;
@@ -82,8 +85,8 @@ final class EntryPassBuilder
 
         return new EntryPass(
             orderCode: (string) $order->public_code,
-            holderName: (string) ($owner?->name ?? ''),
-            holderPhone: $owner ? self::optional($owner, 'phone') : null,
+            holderName: (string) ($guest ? $order->buyer_name : ($owner?->name ?? '')),
+            holderPhone: $guest ? self::optional($order, 'buyer_phone') : ($owner ? self::optional($owner, 'phone') : null),
             eventTitle: (string) $event->title,
             venue: (string) ($event->venue ?? ''),
             startsAt: $startsAt ? $startsAt->format('l, j F Y, g:i A').' ('.$tz.')' : '',

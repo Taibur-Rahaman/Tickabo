@@ -78,6 +78,7 @@ final class HomePage
             'id' => 'ev-'.($card['code'] ?? 'sample-'.$index),
             'sample' => $sample,
             'url' => $sample ? null : $card['url'],
+            'buy_url' => $sample ? null : ($card['checkout_url'] ?? $card['url']), // Task 28: "টিকিট কিনুন" opens guest checkout
             'title' => $card['title'],
             'venue' => $card['venue'],
             'poster' => 'p'.(abs(crc32((string) $card['title'])) % 6),

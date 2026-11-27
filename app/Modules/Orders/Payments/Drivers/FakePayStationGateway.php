@@ -2,7 +2,6 @@
 
 namespace App\Modules\Orders\Payments\Drivers;
 
-use App\Modules\Identity\Models\User;
 use App\Modules\Orders\Models\Order;
 use App\Modules\Orders\Models\Payment;
 use App\Modules\Orders\Payments\InvalidPaymentCallback;
@@ -10,6 +9,7 @@ use App\Modules\Orders\Payments\InvalidPaymentDriver;
 use App\Modules\Orders\Payments\PaymentDriver;
 use App\Modules\Orders\Payments\PaymentInitiation;
 use App\Modules\Orders\Payments\VerifiedPaymentEvent;
+use App\Modules\Orders\Services\OrderContact;
 use App\Support\PublicCode;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Request;
@@ -121,7 +121,8 @@ final class FakePayStationGateway implements PaymentDriver
         if ($order->total_minor % 100 !== 0) {
             throw ValidationException::withMessages(['items' => 'This payment method needs a total in whole taka.']);
         }
-        $customer = User::query()->find($order->user_id, ['id', 'name', 'email']);
+        // Task 28 (OD-035): a guest order carries its own buyer contact; an account order reads the account as before.
+        $customer = OrderContact::of($order);
 
         try {
             $res = Http::asForm()->acceptJson()->timeout($this->timeoutSeconds)->post($this->baseUrl.'/initiate-payment', [
@@ -132,9 +133,9 @@ final class FakePayStationGateway implements PaymentDriver
                 'payment_amount' => intdiv($order->total_minor, 100),
                 'pay_with_charge' => $this->customerPaysCharge ? 1 : 0,
                 'reference' => $order->public_code,
-                'cust_name' => mb_substr((string) $customer?->name, 0, 100) ?: 'Tickabo customer',
-                'cust_phone' => $this->customerPhoneFallback,
-                'cust_email' => (string) $customer?->email,
+                'cust_name' => mb_substr((string) $customer->name, 0, 100) ?: 'Tickabo customer',
+                'cust_phone' => $customer->phone ?? $this->customerPhoneFallback,
+                'cust_email' => (string) $customer->email,
                 'callback_url' => $this->callbackUrl,
             ]);
         } catch (ConnectionException) {

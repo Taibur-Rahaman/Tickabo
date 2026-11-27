@@ -66,13 +66,43 @@ final class OrderService
      */
     public function create(User $customer, array $lines, ?string $idempotencyKey = null, ?string $gateway = null): Order
     {
+        return $this->place(OrderBuyer::account($customer), $lines, $idempotencyKey, $gateway);
+    }
+
+    /**
+     * Task 28 (OD-035): the same order for a buyer WITHOUT an account. It runs the body below, i.e. the same
+     * pricing, reservation, payment initiation, zero-total issuance and expiry as create(); only the buyer differs:
+     *  - the order has user_id NULL and the buyer contact columns set. No users row is created, here or later.
+     *  - an Idempotency-Key is scoped per buyer email per event (create(): per customer), same TTL and rules.
+     *  - the complimentary cap is counted per buyer email, over guest orders only.
+     *  - an event that is already over is refused (Event::isOver()); create() keeps its previous rules untouched.
+     *
+     * @param  array{name: string, email: string, phone: string}  $buyer  validated; phone normalized (BdMobile)
+     * @param  array<string,int>  $lines  ticket_type_id => quantity
+     *
+     * @throws ComplimentaryLimitReached|GatewaySelectionFailed|IdempotencyKeyReused
+     */
+    public function createGuest(array $buyer, array $lines, ?string $idempotencyKey = null, ?string $gateway = null): Order
+    {
+        return $this->place(OrderBuyer::guest($buyer['name'], $buyer['email'], $buyer['phone']), $lines, $idempotencyKey, $gateway);
+    }
+
+    /**
+     * The one order path, shared by create() (account) and createGuest() (guest). Everything documented on
+     * create() happens here; $buyer says whose order it is.
+     *
+     * @param  array<string,int>  $lines
+     */
+    private function place(OrderBuyer $buyer, array $lines, ?string $idempotencyKey, ?string $gateway): Order
+    {
         $keys = $this->keys ?? app(OrderIdempotency::class);
         $key = null;
+        $scope = $buyer->isGuest() ? null : $buyer->keyScope(); // a guest scope needs the event, resolved below
         if ($idempotencyKey !== null) {
             $key = ['hash' => OrderIdempotency::hashKey($idempotencyKey), 'request' => OrderIdempotency::requestHash($lines)];
             // Checked before any sale rule: a replay returns the original order even if the type has since sold out.
-            if ($row = $keys->find($customer->id, $key['hash'])) {
-                return $this->replay($row, $customer, $key);
+            if ($scope && ($row = $keys->find($scope, $key['hash']))) {
+                return $this->replay($row, $buyer, $key);
             }
         }
 
@@ -85,7 +115,18 @@ final class OrderService
             throw ValidationException::withMessages(['items' => 'All items must belong to the same event.']);
         }
         $event = Event::query()->findOrFail($eventIds->first());
+        if ($buyer->isGuest()) {
+            // Task 28: guest keys are per buyer email per event. Same rule as above: the replay comes before any
+            // sale rule, so a repeated key gets its original order back even after the event sold out or closed.
+            $scope = $buyer->keyScope($event->id);
+            if ($key && ($row = $keys->find($scope, $key['hash']))) {
+                return $this->replay($row, $buyer, $key);
+            }
+        }
         if (! $event->isPublished()) {
+            throw ValidationException::withMessages(['items' => 'Event is not on sale.']);
+        }
+        if ($buyer->isGuest() && $event->isOver()) {
             throw ValidationException::withMessages(['items' => 'Event is not on sale.']);
         }
         $currency = config('tickabo.currency');
@@ -110,31 +151,33 @@ final class OrderService
         $serialize = $key !== null || $types->contains(fn ($t) => $t->is_complimentary);
         if ($serialize) {
             // Autocommitted, outside the order transaction: create the customer's mutex row once.
-            DB::table('order_customer_locks')->insertOrIgnore(['user_id' => $customer->id, 'created_at' => now()]);
+            // Task 28: a guest's row lives in order_guest_locks, keyed by a hash of the buyer email.
+            [$lockTable, $lockColumn, $lockKey] = $buyer->lock();
+            DB::table($lockTable)->insertOrIgnore([$lockColumn => $lockKey, 'created_at' => now()]);
         }
 
         try {
-            $order = DB::transaction(function () use ($customer, $event, $lines, $types, $total, $currency, $gateway, $free, $keys, $key, $serialize, &$issuedIds) {
+            $order = DB::transaction(function () use ($buyer, $scope, $event, $lines, $types, $total, $currency, $gateway, $free, $keys, $key, $serialize, &$issuedIds) {
                 $issuedIds = []; // reset on a deadlock retry: the rolled-back attempt issued nothing
                 $keyId = null;
                 if ($serialize) {
                     // Task 18: FIRST statement, a locking read (it takes no snapshot). Everything below that reads
                     // without a lock therefore sees every order of this customer committed before we got the lock.
-                    DB::table('order_customer_locks')->where('user_id', $customer->id)->lockForUpdate()->value('user_id');
+                    [$lockTable, $lockColumn, $lockKey] = $buyer->lock();
+                    DB::table($lockTable)->where($lockColumn, $lockKey)->lockForUpdate()->value($lockColumn);
                 }
                 if ($key) {
-                    $row = $keys->current($customer->id, $key['hash']);
+                    $row = $keys->current($scope, $key['hash']);
                     if ($row && $row->order_id && Carbon::parse($row->expires_at)->isFuture()) {
                         return $row; // a duplicate committed while we waited: nothing written, answered as a replay
                     }
                     if ($row) {
                         $keys->delete($row->id); // expired: the key may create a new order
                     }
-                    $keyId = $keys->claim($customer->id, $key['hash'], $key['request']);
+                    $keyId = $keys->claim($scope, $key['hash'], $key['request']);
                 }
-                $this->enforceComplimentaryCap($customer, $lines, $types);
-                $order = Order::create([
-                    'user_id' => $customer->id,
+                $this->enforceComplimentaryCap($buyer, $lines, $types);
+                $order = Order::create($buyer->orderColumns() + [
                     'event_id' => $event->id,
                     'status' => Order::STATUS_PENDING_PAYMENT,
                     'currency' => $currency,
@@ -196,29 +239,30 @@ final class OrderService
         } catch (UniqueConstraintViolationException $e) {
             // Belt and braces: the customer lock means this should not happen, but if a duplicate key ever wins
             // the insert race anyway, answer with its order rather than an error.
-            if ($key && ($row = $keys->find($customer->id, $key['hash']))) {
-                return $this->replay($row, $customer, $key);
+            if ($key && ($row = $keys->find($scope, $key['hash']))) {
+                return $this->replay($row, $buyer, $key);
             }
             throw $e;
         } catch (ComplimentaryLimitReached $e) {
             // Recorded outside the rolled-back transaction, on the ticket type, so the organizer's history shows it.
-            $this->audit->record('order.complimentary_limit_reached', 'denied', $customer->id, 'ticket_type', $e->ticketTypeId, [
+            $this->audit->record('order.complimentary_limit_reached', 'denied', $buyer->userId, 'ticket_type', $e->ticketTypeId, [
                 'event_id' => $event->id, 'limit' => $e->limit, 'held' => $e->held, 'requested' => $e->requested,
-            ] + ($key ? ['idempotency_key' => OrderIdempotency::fingerprint($key['hash'])] : []));
+            ] + ($key ? ['idempotency_key' => OrderIdempotency::fingerprint($key['hash'])] : []) + $buyer->auditMeta());
             throw $e;
         }
 
         if (! $order instanceof Order) {
-            return $this->replay($order, $customer, $key);
+            return $this->replay($order, $buyer, $key);
         }
 
-        $this->audit->record('order.created', 'success', $customer->id, 'order', $order->id,
+        // Task 28: a guest order has no actor (no account exists); it is marked guest. Never the contact details.
+        $this->audit->record('order.created', 'success', $buyer->userId, 'order', $order->id,
             ['total_minor' => $total, 'event_id' => $event->id] + ($free ? ['complimentary' => true] : [])
-            + ($key ? ['idempotency_key' => OrderIdempotency::fingerprint($key['hash'])] : []));
+            + ($key ? ['idempotency_key' => OrderIdempotency::fingerprint($key['hash'])] : []) + $buyer->auditMeta());
         if ($free) {
-            $this->audit->record('tickets.issued', 'success', $customer->id, 'order', $order->id, [
+            $this->audit->record('tickets.issued', 'success', $buyer->userId, 'order', $order->id, [
                 'ticket_ids' => $issuedIds, 'complimentary' => true, 'payment' => 'none',
-            ]);
+            ] + $buyer->auditMeta());
         }
 
         return $order;
@@ -226,26 +270,26 @@ final class OrderService
 
     /**
      * Task 18. Answers a repeated key with the order it created. $row is a live order_idempotency_keys row of
-     * this customer.
+     * this customer (Task 28: or of this guest buyer email + event).
      *
      * @param  array{hash:string, request:string}  $key
      *
      * @throws IdempotencyKeyReused
      */
-    private function replay(object $row, User $customer, array $key): Order
+    private function replay(object $row, OrderBuyer $buyer, array $key): Order
     {
         // Scoped to the customer as well as the key row: never hand out another customer's order.
-        $order = Order::query()->whereKey($row->order_id)->where('user_id', $customer->id)->firstOrFail();
+        $order = $buyer->scopeOrders(Order::query()->whereKey($row->order_id))->firstOrFail();
         $fingerprint = OrderIdempotency::fingerprint($key['hash']);
         if (! hash_equals($row->request_hash, $key['request'])) {
-            $this->audit->record('order.idempotency_key_reused', 'denied', $customer->id, 'order', $order->id, ['idempotency_key' => $fingerprint]);
+            $this->audit->record('order.idempotency_key_reused', 'denied', $buyer->userId, 'order', $order->id, ['idempotency_key' => $fingerprint] + $buyer->auditMeta());
             throw new IdempotencyKeyReused($order->id);
         }
         $order->paymentRedirectUrl = $row->payment_redirect_url;
         $order->idempotentReplay = true;
-        $this->audit->record('order.replayed', 'info', $customer->id, 'order', $order->id, [
+        $this->audit->record('order.replayed', 'info', $buyer->userId, 'order', $order->id, [
             'idempotency_key' => $fingerprint, 'event_id' => $order->event_id, 'status' => $order->status,
-        ]);
+        ] + $buyer->auditMeta());
 
         return $order;
     }
@@ -264,17 +308,21 @@ final class OrderService
      * `max_per_order` and the price come from the pre-transaction read; a type repriced in flight is refused by
      * reserve() as SaleConditionsChanged.
      *
+     * Task 28 (OD-035): for a guest the same cap is counted per buyer email, over guest orders only, under the
+     * guest's own mutex row (order_guest_locks). An account and a guest order never count towards each other,
+     * even with the same email; a different email is a different buyer, exactly as a second account would be.
+     *
      * @param  array<string,int>  $lines
      */
-    private function enforceComplimentaryCap(User $customer, array $lines, $types): void
+    private function enforceComplimentaryCap(OrderBuyer $buyer, array $lines, $types): void
     {
         foreach ($lines as $id => $qty) {
             $type = $types[$id];
             if (! $type->is_complimentary) {
                 continue;
             }
-            $held = (int) DB::table('order_items as oi')->join('orders as o', 'o.id', '=', 'oi.order_id')
-                ->where('o.user_id', $customer->id)->where('oi.ticket_type_id', $id)
+            $held = (int) $buyer->scopeOrders(DB::table('order_items as oi')->join('orders as o', 'o.id', '=', 'oi.order_id'), 'o')
+                ->where('oi.ticket_type_id', $id)
                 ->whereIn('o.status', self::HOLDING_STATUSES)
                 ->sum('oi.quantity');
             if ($held + $qty > $type->max_per_order) {

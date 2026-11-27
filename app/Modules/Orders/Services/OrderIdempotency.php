@@ -9,6 +9,10 @@ use Illuminate\Support\Str;
  * Task 18 (OD-033): storage for the Idempotency-Key of POST /api/orders. Keys are scoped per customer,
  * stored only as SHA-256 hashes and forgotten after `tickabo.orders.idempotency_key_ttl_hours`.
  * Only OrderService writes here.
+ *
+ * Task 28 (OD-035): the same store holds guest keys (POST /api/guest/orders), scoped per buyer email per event.
+ * A scope is the column that owns the key: a customer id (string, as before) means ['user_id' => id]; a guest
+ * passes ['guest_scope' => hash] (OrderBuyer::keyScope()).
  */
 final class OrderIdempotency
 {
@@ -44,19 +48,25 @@ final class OrderIdempotency
         return max(1, (int) config('tickabo.orders.idempotency_key_ttl_hours', 24));
     }
 
+    /** @return array<string, string> */
+    private static function scope(string|array $scope): array
+    {
+        return is_array($scope) ? $scope : ['user_id' => $scope];
+    }
+
     /** The live row for this customer + key that already points at an order, if any. */
-    public function find(string $userId, string $keyHash): ?object
+    public function find(string|array $scope, string $keyHash): ?object
     {
         return DB::table('order_idempotency_keys')
-            ->where('user_id', $userId)->where('key_hash', $keyHash)
+            ->where(self::scope($scope))->where('key_hash', $keyHash)
             ->where('expires_at', '>', now())->whereNotNull('order_id')
             ->first();
     }
 
     /** The row for this customer + key, live or expired. Called under the customer's order lock. */
-    public function current(string $userId, string $keyHash): ?object
+    public function current(string|array $scope, string $keyHash): ?object
     {
-        return DB::table('order_idempotency_keys')->where('user_id', $userId)->where('key_hash', $keyHash)->first();
+        return DB::table('order_idempotency_keys')->where(self::scope($scope))->where('key_hash', $keyHash)->first();
     }
 
     public function delete(string $id): void
@@ -65,13 +75,12 @@ final class OrderIdempotency
     }
 
     /** Claims the key inside the order transaction (rolled back with it if the order fails). */
-    public function claim(string $userId, string $keyHash, string $requestHash): string
+    public function claim(string|array $scope, string $keyHash, string $requestHash): string
     {
         $id = (string) Str::uuid7();
         $now = now();
-        DB::table('order_idempotency_keys')->insert([
+        DB::table('order_idempotency_keys')->insert(self::scope($scope) + [
             'id' => $id,
-            'user_id' => $userId,
             'key_hash' => $keyHash,
             'request_hash' => $requestHash,
             'expires_at' => $now->copy()->addHours(self::ttlHours()),

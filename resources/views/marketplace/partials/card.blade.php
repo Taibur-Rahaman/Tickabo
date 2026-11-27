@@ -15,8 +15,8 @@
             <p class="price">{{ $t['price_text'] }}</p>
         @endif
         <div class="card-actions">
-            @if ($t['url'] && $t['buyable'])
-                <a class="btn btn--buy" href="{{ $t['url'] }}">টিকিট কিনুন</a>
+            @if ($t['buy_url'] && $t['buyable'])
+                <a class="btn btn--buy" href="{{ $t['buy_url'] }}">টিকিট কিনুন</a>
             @else
                 <span class="btn btn--buy" aria-disabled="true">{{ $t['sample'] ? 'টিকিট কিনুন (নমুনা)' : $t['state_label'] }}</span>
             @endif

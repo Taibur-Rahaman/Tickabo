@@ -269,3 +269,25 @@ A paid event with no gateway can't be published and has no paid checkout.
 when switching to live or re-enabling a live gateway. The same rule is enforced when a driver loads, so setting
 `PAYSTATION_BASE_URL=https://api.paystation.com.bd` and `PAYMENT_DRIVER=paystation` in `.env` without a recorded sandbox
 pass fails loudly. `RATE_LIMIT_GATEWAY_TEST_PER_MINUTE` (default 5) limits test calls per Super Admin.
+
+## Task 28 — guest checkout (OD-035)
+
+A visitor can buy without an account: pick an event and tickets, give name, mobile number and email, pay, and get the tickets, QR codes and PDF by email. No user row and no password are ever created for them.
+
+- **Deploy:** `php artisan migrate`. It makes `orders.user_id`, `tickets.holder_user_id` and `order_idempotency_keys.user_id` nullable, adds `orders.buyer_name / buyer_email / buyer_phone`, `order_idempotency_keys.guest_scope` and the `order_guest_locks` table. Existing rows are not rewritten. Rolling it back is refused while guest orders exist.
+- **Pages:** `/events/{EV code}/checkout` (the home page's buy button goes there) and `/tickets/lookup` (order code + email → tickets and PDF downloads).
+- **API:** `POST /api/guest/orders` (same `items` as `POST /api/orders` plus `buyer: {name, phone, email}`, optional `Idempotency-Key`), `POST /api/guest/orders/lookup` (`{public_code, email}`; one 404 for any mismatch), `GET /api/guest/tickets/{code}/pdf` (signed link from the lookup, 24 h).
+- **New `.env` keys, all optional:** `RATE_LIMIT_GUEST_ORDERS_PER_IP_PER_MINUTE` (30), `RATE_LIMIT_GUEST_LOOKUP_PER_MINUTE` (5), `TICKET_GUEST_LOOKUP_URL` (empty = `APP_URL/tickets/lookup`), `TICKET_GUEST_PDF_LINK_TTL_HOURS` (24).
+- **Keep `APP_KEY` stable:** guest PDF links are signed with it. After a rotation old links stop working; a new lookup issues new ones.
+- **Mail:** guest tickets go to whatever address the buyer typed. `tickabo:resend-ticket-email` covers guest orders too. `MAIL_MAILER=log` writes the whole email, address included, to the log, so it stays a local-only setting (same rule as Task 10).
+
+**Guest demo purchase (fake driver, no real money).** Same setup as "Task 20 — demo payments": MariaDB/MySQL, `PAYMENT_DRIVER=fake`, and a server that handles two requests at once (`PHP_CLI_SERVER_WORKERS=4`).
+
+1. Have a published event with an on-sale ticket type. Locally, `php artisan db:seed --class=MarketplaceDemoSeeder` creates sample events (it refuses to run in production).
+2. Open `/` and press "টিকিট কিনুন" on an event.
+3. Choose a quantity, enter a name, a mobile number (e.g. `01712345678`) and an email, and press "টিকিট কিনুন". Note the order code the page shows.
+4. On the DEMO checkout choose Pay (or Fail / Cancel). The browser lands on the callback's JSON; `{"outcome":"paid"}` means the order is paid and the tickets are issued.
+5. With `MAIL_MAILER=log` the ticket email is in `storage/logs`; with real SMTP it arrives at the address from step 3.
+6. Open `/tickets/lookup`, enter the order code and that email, and download the PDF tickets.
+
+Details, the email-delivery gap and the open choices: `docs/OPEN_DECISIONS.md` (OD-035).

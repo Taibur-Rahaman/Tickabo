@@ -231,3 +231,37 @@ Refunds stay manual records, as with PayStation. Tickets, QR credentials and val
   gateway is used; with several the answer is 422 `gateway_required` listing `offered_gateways`; with none, 422
   `no_gateway_for_event`. All before any reservation. Free (complimentary) orders never use a gateway (OD-019, unchanged).
 - The payment row's `provider` is the chosen gateway, so callbacks and refunds keep resolving by provider as before.
+
+## Guest orders, guest email, lookup and PDF (Task 28, OD-035)
+
+A guest order is an order with no account behind it. Everything in sections 1 to 6 applies to its tickets unchanged: the same public code, the same hashed credential, the same QR, the same scan path, first-scan-wins across gates and offline, and the Task 16 cutoff.
+
+**The order**
+
+- `POST /api/guest/orders` (public, rate limited). Body: `{"items": [{"ticket_type_id": "…", "quantity": 2}], "buyer": {"name": "…", "phone": "01712345678", "email": "…"}, "gateway": "…"}`. `items` and the optional `gateway` follow `POST /api/orders` exactly; so do the response body, the 409s and the 422s.
+- Stored as `orders.user_id = NULL` with `buyer_name`, `buyer_email` (lower-cased) and `buyer_phone` (`01XXXXXXXXX`). No `users` row, no password. Tickets carry `holder_user_id = NULL`.
+- Optional `Idempotency-Key` header, as on `POST /api/orders`: the same key from the same buyer email for the same event within 24 h returns the original order with `Idempotent-Replayed: true`. Nothing is created, reserved, issued or emailed twice.
+- A complimentary type's `max_per_order` caps what one buyer email can hold across guest orders.
+- Refused with 422: missing or invalid name / email / phone, a quantity above `max_per_order`, lines from two events, an unpublished, cancelled or finished event, a ticket type that is not on sale.
+
+**Email (extends 7.1)**
+
+- One email per order to `buyer_email`, sent after the issuing transaction commits: the same `TicketsIssuedMail`, the same inline QR per ticket and the same PDF attachment as an account order.
+- The links in it point at `/tickets/lookup?code=<OR code>`, never at the account page, and never contain the address.
+- Same rules as 7.1: a ticket marked `sent` is never emailed again, a mail failure never undoes a payment or a ticket, a failed email marks the tickets `failed` and `tickabo:resend-ticket-email` (single order or `--all-failed`) sends it to `buyer_email`.
+- `sent` means the mail server accepted the message. It does not prove the buyer's mailbox exists or received it.
+
+**Lookup**
+
+- `POST /api/guest/orders/lookup` (public, rate limited), body `{"public_code": "OR-…", "email": "…"}`. The email is only ever sent in the body.
+- 200 only when the email matches the order's `buyer_email` (case-insensitive): order status, event summary, and per ticket `public_code`, `ticket_type`, `status`, `pdf_url`.
+- 404 with one fixed message for an unknown code, a malformed code, a wrong email and an account's order.
+- Never returns a QR credential. Public ticket codes grant nothing on their own (section 7).
+
+**PDF (extends 7.2)**
+
+- `pdf_url` is `GET /api/guest/tickets/{TK code}/pdf?expires=…&signature=…`: signed with APP_KEY, valid 24 h, issued again on every successful lookup. Present only for a ticket that can still be used (order `paid`, ticket `issued`).
+- The file is the Task 19 entry pass for that ticket (same builder, same renderer, same QR). The holder line is the buyer's name and phone.
+- A bad, altered or expired signature answers 403. A ticket that belongs to an account answers 404 on this route; the account's own download in 7.2 is unchanged and still owner-only.
+
+**Pages:** `/events/{EV code}/checkout` (buy) and `/tickets/lookup` (find tickets again).
