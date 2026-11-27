@@ -249,6 +249,8 @@ return [
         'ticket_rotate_per_minute' => (int) env('RATE_LIMIT_TICKET_ROTATE_PER_MINUTE', 5),
         // Task 26: public refund-request endpoint, per IP.
         'refund_request_per_minute' => (int) env('RATE_LIMIT_REFUND_REQUEST_PER_MINUTE', 10),
+        // Task 13: POST /api/organizer/payout-requests, per signed-in user.
+        'payout_request_per_minute' => (int) env('RATE_LIMIT_PAYOUT_REQUEST_PER_MINUTE', 10),
         // Task 28: guest ticket lookup (order code + email), per order code + IP. Three times this per IP alone.
         'guest_lookup_per_minute' => (int) env('RATE_LIMIT_GUEST_LOOKUP_PER_MINUTE', 5),
     ],
@@ -261,13 +263,15 @@ return [
         // Admin permission keys that can be granted explicitly (Task 2):
         //   admin.users.view, admin.roles.manage, devices.view, devices.register, devices.manage,
         //   admin.activity.view (Task 8: platform-wide activity history)
+        //   payouts.manage (Task 13: list payout requests and move them pending -> processing -> sent)
         'admin' => [],
         // devices.view / devices.register apply only inside the organizer's own scope (OD-013, PM decision 2026-11-23).
         // devices.manage (approve/revoke) is never an organizer default.
         // orders.view / orders.refund (Task 4) and staff.manage (Task 5) apply only to the organizer's own events.
         // validation.override is never an organizer default: Super Admin or an explicit Admin grant only.
         // activity.view (Task 8, OD-027): read-only history of the organizer's own resources.
-        'organizer' => ['events.view', 'events.create', 'events.update', 'ticket_types.manage', 'devices.view', 'devices.register', 'orders.view', 'orders.refund', 'staff.manage', 'activity.view'],
+        // payouts.request (Task 13, OD-029): ask for a payout and read the organizer's own requests. Never grantable to an Admin.
+        'organizer' => ['events.view', 'events.create', 'events.update', 'ticket_types.manage', 'devices.view', 'devices.register', 'orders.view', 'orders.refund', 'staff.manage', 'activity.view', 'payouts.request'],
         'staff' => ['tickets.validate'],
         'customer' => ['orders.create', 'orders.view_own'],
     ],

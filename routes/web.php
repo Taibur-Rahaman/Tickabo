@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\OrganizerDashboardController;
+use App\Modules\Orders\Http\Controllers\PayoutRequestController;
 use App\Modules\Orders\Http\Controllers\RefundRequestController;
 use App\Modules\Orders\Http\Controllers\RefundRequestQueueController;
 use App\Modules\Audit\Http\Controllers\HistoryController;
@@ -49,6 +50,11 @@ Route::get('/refund-request', [RefundRequestController::class, 'page'])->without
 // pattern as /organizer/history — sign in through /api/auth/login, then the list/approve/reject API
 // above, with the bearer token. No session/cookie/CSRF middleware.
 Route::get('/refund-requests', [RefundRequestQueueController::class, 'page'])->withoutMiddleware('web')->name('refund.requests.page');
+
+// Task 13 (OD-029): payout-request list for Super Admin / Admin. Same shell pattern as /refund-requests: no data in
+// the page; it signs in through /api/auth/login and uses /api/admin/payout-requests with the bearer token.
+// No session/cookie/CSRF middleware.
+Route::get('/payout-requests', [PayoutRequestController::class, 'page'])->withoutMiddleware('web')->name('payout.requests.page');
 
 // Task 6: PWA gate scanner. Public shell (no secrets in it); every API call it makes is authenticated.
 // No session/cookie/CSRF middleware: the scanner talks to the API with bearer + device tokens only.

@@ -1,0 +1,248 @@
+/* Tickabo payout-request list (Task 13, OD-029). Vanilla JS, no build step.
+ * The bearer token lives in memory only (never Web Storage, never a URL): reloading the page asks to sign in again.
+ * All data comes from the authenticated API; the page itself holds nothing.
+ * Super Admin, or an Admin with a platform-wide payouts.manage grant, only: every other account gets 403 from the API.
+ * The money is sent by hand, outside Tickabo. This page only records Pending -> Processing -> Sent.
+ */
+(function () {
+    'use strict';
+    const $ = (id) => document.getElementById(id);
+    const meta = (n) => (document.querySelector('meta[name="' + n + '"]') || {}).content || '';
+    const API = meta('tickabo-api');
+    const LIST = '/admin/payout-requests';
+    const S = { token: null, page: 1, lastPage: 1, organizers: {} };
+
+    function banner(text, kind) {
+        const b = $('banner');
+        b.textContent = text || '';
+        b.className = 'banner ' + (kind || '');
+        b.hidden = !text;
+    }
+
+    async function api(path, opts) {
+        opts = opts || {};
+        const headers = { Accept: 'application/json' };
+        if (S.token) headers.Authorization = 'Bearer ' + S.token;
+        if (opts.body) headers['Content-Type'] = 'application/json';
+        const res = await fetch(API + path, {
+            method: opts.method || 'GET', headers, body: opts.body ? JSON.stringify(opts.body) : undefined,
+            credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
+        });
+        let data = null;
+        try { data = await res.json(); } catch (e) { /* empty */ }
+        return { status: res.status, ok: res.ok, data: data || {} };
+    }
+
+    function handleError(r) {
+        if (r.status === 401) { signedOut('Your sign-in expired. Please sign in again.'); return true; }
+        if (r.status === 403) { banner('This account cannot see payout requests. Sign in as a Super Admin or an Admin with the payout grant.', 'bad'); return true; }
+        if (r.status === 404) { banner('That payout request no longer exists.', 'warn'); return true; }
+        if (r.status === 422) {
+            const e = r.data && r.data.errors && r.data.errors.payout_request && r.data.errors.payout_request[0];
+            banner(e || (r.data && r.data.message) || 'This request cannot be moved to that status.', 'warn');
+            return true;
+        }
+        if (r.status === 429) { banner('Too many requests. Wait a minute.', 'warn'); return true; }
+        if (!r.ok) { banner('Something went wrong (' + r.status + ').', 'bad'); return true; }
+        return false;
+    }
+
+    function cell(tr, text, cls) {
+        const td = document.createElement('td');
+        td.textContent = text === null || text === undefined ? '' : String(text);
+        if (cls) td.className = cls;
+        tr.appendChild(td);
+        return td;
+    }
+
+    function button(text, cls, onClick) {
+        const b = document.createElement('button');
+        b.className = 'btn small' + (cls ? ' ' + cls : '');
+        b.type = 'button';
+        b.textContent = text;
+        b.addEventListener('click', onClick);
+        return b;
+    }
+
+    function localTime(iso) {
+        const d = new Date(iso);
+        return isNaN(d) ? iso : d.toLocaleString();
+    }
+
+    function money(req) {
+        return (req.currency || 'BDT') + ' ' + (req.amount_minor / 100).toFixed(2);
+    }
+
+    function params() {
+        const p = new URLSearchParams();
+        const set = (k, v) => { if (v) p.set(k, v); };
+        set('status', $('fStatus').value);
+        set('organizer_id', $('fOrganizer').value);
+        p.set('page', String(S.page));
+        p.set('per_page', '25');
+        return p.toString();
+    }
+
+    function rememberOrganizers(rows) {
+        const sel = $('fOrganizer');
+        const keep = sel.value;
+        rows.forEach((r) => {
+            if (r.organizer && !S.organizers[r.organizer.id]) {
+                S.organizers[r.organizer.id] = r.organizer;
+                const o = document.createElement('option');
+                o.value = r.organizer.id;
+                o.textContent = r.organizer.name;
+                sel.appendChild(o);
+            }
+        });
+        sel.value = keep;
+    }
+
+    async function loadList() {
+        const r = await api(LIST + '?' + params());
+        if (handleError(r)) return;
+        banner('');
+        const body = $('payoutBody');
+        body.textContent = '';
+        const rows = r.data.data || [];
+        S.lastPage = (r.data.meta && r.data.meta.last_page) || 1;
+        const total = (r.data.meta && r.data.meta.total) || 0;
+        $('pageInfo').textContent = total ? ('Page ' + S.page + ' of ' + S.lastPage + ' · ' + total + ' requests, newest first') : 'No payout requests match these filters.';
+        $('prevBtn').disabled = S.page <= 1;
+        $('nextBtn').disabled = S.page >= S.lastPage;
+        rememberOrganizers(rows);
+        rows.forEach((req) => {
+            const tr = body.insertRow();
+            cell(tr, localTime(req.requested_at));
+            cell(tr, req.organizer ? req.organizer.name : '');
+            cell(tr, req.event ? (req.event.code + ' · ' + req.event.title) : 'All events');
+            cell(tr, money(req), 'num');
+            cell(tr, req.method);
+            const statusTd = cell(tr, req.status);
+            statusTd.className = 'status-' + req.status;
+            const actions = document.createElement('td');
+            actions.append(button('Details', '', () => openStep(tr, req, null)));
+            if (req.status === 'pending') {
+                actions.append(' ', button('Mark processing', 'advance', () => openStep(tr, req, 'processing')));
+            } else if (req.status === 'processing') {
+                actions.append(' ', button('Mark sent', 'advance', () => openStep(tr, req, 'sent')));
+            }
+            tr.appendChild(actions);
+        });
+    }
+
+    /* One inline row under the request: the payout details (read from the admin detail endpoint, the only response
+     * that carries them) and, when `to` is set, the confirm button for that status move. */
+    async function openStep(tr, req, to) {
+        closeStep();
+        const r = await api(LIST + '/' + req.id);
+        if (handleError(r)) return;
+        const full = r.data.data || {};
+        banner('');
+
+        const row = document.createElement('tr');
+        row.id = 'stepRow';
+        const td = document.createElement('td');
+        td.colSpan = 7;
+        td.className = 'step';
+
+        const where = document.createElement('div');
+        where.className = 'value';
+        where.textContent = 'Send ' + money(full) + ' to ' + (full.organizer ? full.organizer.name : 'the organizer') + ' by: ' + (full.method || '')
+            + (full.details ? '\nDetails: ' + full.details : '\nDetails: none given.');
+        td.append(where);
+
+        const times = [];
+        if (full.processed_at) times.push('Processing since ' + localTime(full.processed_at) + (full.processed_by ? ' (' + full.processed_by.name + ')' : ''));
+        if (full.sent_at) times.push('Sent ' + localTime(full.sent_at));
+        if (times.length) {
+            const t = document.createElement('div');
+            t.className = 'muted small';
+            t.textContent = times.join(' · ');
+            td.append(t);
+        }
+
+        const bar = document.createElement('div');
+        if (to && full.status === (to === 'processing' ? 'pending' : 'processing')) {
+            const label = document.createElement('div');
+            label.className = 'muted small';
+            label.textContent = to === 'processing'
+                ? 'Mark processing: you are taking this request and will send the money by hand. This cannot be undone.'
+                : 'Mark sent: only after the money has actually been sent. This cannot be undone.';
+            td.append(label);
+            bar.append(button('Confirm ' + (to === 'processing' ? 'processing' : 'sent'), 'primary', () => move(req, to)), ' ');
+        }
+        bar.append(button(to ? 'Cancel' : 'Close', '', closeStep));
+        td.append(bar);
+        row.appendChild(td);
+        tr.after(row);
+    }
+
+    function closeStep() {
+        const old = document.getElementById('stepRow');
+        if (old) old.remove();
+    }
+
+    async function move(req, to) {
+        const r = await api(LIST + '/' + req.id + '/' + to, { method: 'POST', body: {} });
+        if (handleError(r)) { if (r.status === 422) { closeStep(); await loadListKeepingBanner(); } return; }
+        closeStep();
+        await loadList();
+        banner('Payout request for ' + (req.organizer ? req.organizer.name : 'the organizer') + ' marked ' + to + '.', 'ok');
+    }
+
+    /* After a refused move the list is stale (someone else moved it): refresh it, but keep the explanation on screen. */
+    async function loadListKeepingBanner() {
+        const b = $('banner');
+        const text = b.textContent;
+        const cls = b.className;
+        await loadList();
+        b.textContent = text;
+        b.className = cls;
+        b.hidden = !text;
+    }
+
+    function signedOut(msg) {
+        S.token = null;
+        $('view-login').hidden = false;
+        $('view-queue').hidden = true;
+        $('logoutBtn').hidden = true;
+        $('who').textContent = '';
+        $('payoutBody').textContent = '';
+        banner(msg || '', msg ? 'warn' : '');
+    }
+
+    async function login(ev) {
+        ev.preventDefault();
+        const email = $('loginEmail').value.trim();
+        const password = $('loginPassword').value;
+        $('loginPassword').value = '';
+        try {
+            S.token = null;
+            const r = await api('/auth/login', { method: 'POST', body: { email, password, token_name: 'payout-requests' } });
+            if (r.status !== 200) return banner(r.status === 429 ? 'Too many attempts. Wait a minute.' : 'Sign-in failed.', 'bad');
+            S.token = r.data.token;
+            const me = await api('/auth/me');
+            $('who').textContent = me.ok ? (me.data.data.name || '') : '';
+            $('view-login').hidden = true;
+            $('view-queue').hidden = false;
+            $('logoutBtn').hidden = false;
+            banner('');
+            S.page = 1;
+            await loadList();
+        } catch (e) { banner('No connection.', 'warn'); }
+    }
+
+    async function logout() {
+        try { if (S.token) await api('/auth/logout', { method: 'POST' }); } catch (e) { /* offline */ }
+        signedOut();
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        $('loginForm').addEventListener('submit', login);
+        $('logoutBtn').addEventListener('click', logout);
+        $('filters').addEventListener('submit', (ev) => { ev.preventDefault(); closeStep(); S.page = 1; loadList(); });
+        $('prevBtn').addEventListener('click', () => { if (S.page > 1) { S.page--; loadList(); } });
+        $('nextBtn').addEventListener('click', () => { if (S.page < S.lastPage) { S.page++; loadList(); } });
+    });
+})();

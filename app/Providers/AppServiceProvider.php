@@ -86,6 +86,8 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('public-read', fn (Request $r) => Limit::perMinute($limits['public_read_per_minute'])->by('public:'.$r->ip())->response(self::throttled('public-read', 'ip')));
         // Task 26: public refund requests, one Pending record per order at most; per IP only.
         RateLimiter::for('refund-request', fn (Request $r) => Limit::perMinute($limits['refund_request_per_minute'])->by('refundreq:'.$r->ip())->response(self::throttled('refund-request', 'ip')));
+        // Task 13: an organizer's payout requests. Same pattern as refund-request, but the endpoint is signed-in, so per user.
+        RateLimiter::for('payout-request', fn (Request $r) => Limit::perMinute((int) config('tickabo.rate_limits.payout_request_per_minute', 10))->by('payoutreq:'.($r->user()?->id ?: $r->ip()))->response(self::throttled('payout-request', 'user')));
         // OD-028 (Task 12): both limits apply; the first one exhausted answers 429.
         RateLimiter::for('orders', fn (Request $r) => [
             Limit::perMinute(config('tickabo.orders.rate_limit_per_user_per_minute'))->by('orders:'.($r->user()?->id ?: $r->ip()))->response(self::throttled('orders', 'user')),

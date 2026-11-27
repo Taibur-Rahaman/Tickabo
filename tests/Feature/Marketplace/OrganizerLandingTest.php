@@ -400,6 +400,9 @@ class OrganizerLandingTest extends TestCase
             ['GET', '/api/organizer/history/scan-summary', [], [403]],
             ['GET', '/organizer/history.csv', [], [403]],
             ['GET', '/api/organizer/orders', [], [403]],
+            ['POST', '/api/organizer/payout-requests', ['amount_minor' => 500000, 'method' => 'bKash'], [403]], // payout (Task 13)
+            ['GET', '/api/organizer/payout-requests', [], [403]],                                                  // payout list
+            ['GET', '/api/admin/payout-requests', [], [403]],                                                      // payout admin list
         ];
         foreach ($refused as [$method, $uri, $body, $statuses]) {
             $this->app->forgetScopedInstances();
@@ -410,8 +413,7 @@ class OrganizerLandingTest extends TestCase
         $this->getJson('/api/organizer/events', $headers)->assertOk()->assertExactJson(['data' => []]);
         $this->assertSame(1, Event::query()->count());
         $this->assertSame(0, GateCode::query()->count());
-        // Payout: no payout request endpoint exists in this codebase at all.
-        $this->assertSame([], collect(Route::getRoutes()->getRoutes())->filter(fn ($r) => str_contains($r->uri(), 'payout'))->all());
+        // Payout (Task 13): the endpoints exist now, and the unapproved customer is refused by them like the rest above.
 
         // 3. Approval is the existing admin action. The admin finds the account by its email and grants the role;
         //    only then do the working endpoints open.
