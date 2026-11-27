@@ -7,6 +7,7 @@ use App\Modules\Identity\Http\Controllers\ResetPasswordPageController;
 use App\Modules\Marketplace\Http\Controllers\CalendarFileController;
 use App\Modules\Tickets\Http\Controllers\AccountTicketPageController;
 use App\Modules\Marketplace\Http\Controllers\HomePageController;
+use App\Modules\Marketplace\Http\Controllers\OrganizerLandingController;
 use App\Modules\Validation\Http\Controllers\ScannerPageController;
 use Illuminate\Support\Facades\Route;
 
@@ -16,6 +17,9 @@ use Illuminate\Support\Facades\Route;
 Route::get('/', HomePageController::class)->withoutMiddleware('web');
 // Task 22: "Add to Apple Calendar" (.ics with the ticket purchase link) for a published, upcoming event; 404 otherwise.
 Route::get('/events/{code}/calendar.ics', CalendarFileController::class)->withoutMiddleware('web')->middleware('throttle:public-read');
+// Task 25 (OD-039): public organizer landing page with sign-up. A static shell like the home page: no session, cookie
+// or CSRF. Its form posts to the existing POST /api/auth/register (Customer only); the organizer role stays admin-granted.
+Route::get('/organizers', OrganizerLandingController::class)->withoutMiddleware('web')->name('organizers.landing');
 
 // Task 23: the page the password-reset email links to (GET /reset-password?token=…&email=…).
 // Public shell; the reset itself is POST /api/auth/password/reset. No session/cookie/CSRF middleware.

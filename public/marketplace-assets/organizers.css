@@ -1,0 +1,162 @@
+/* Tickabo organizer landing page (GET /organizers). Loaded after site.css and built only from its tokens.
+   Notes: design-system/pages/organizers.md. Plain CSS, no build step, no external requests, no inline styles
+   in the page (it is served with style-src 'self'). */
+
+/* Hero entrance order. The home page sets --l inline; this page may not, so it is set here. */
+.o-l0 { --l: 0; } .o-l1 { --l: 1; } .o-l2 { --l: 2; } .o-l3 { --l: 3; } .o-l4 { --l: 4; }
+
+.omain { outline: none; }
+
+/* ---- Hero: copy beside the gate demo ---- */
+/* Two short lines that each stay whole beside the demo, so the size steps down from the home page's. */
+.ohero h1 { max-width: none; font-size: clamp(2.125rem, 4.6vw, 3.625rem); }
+.ohero-note { margin-top: var(--s-4); max-width: 44ch; font-size: var(--t-sm); color: var(--on-stage-muted);
+    animation: rise 1s var(--ease-reveal) both; animation-delay: calc(var(--l, 0) * 110ms + 120ms); }
+
+/* ---- Gate demo: one sample ticket, two gate phones. The page's one bold moment. ---- */
+.demo { display: grid; gap: var(--s-4); max-width: 520px;
+    animation: rise 1s var(--ease-reveal) both; animation-delay: calc(var(--l, 0) * 110ms + 120ms); }
+.demo-lead { font-weight: 600; color: var(--on-stage); }
+
+.demo-ticket { --stub: 96px; --notch: 9px; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) var(--stub); min-height: 132px;
+    border-radius: var(--r-poster); background: var(--c-gada); color: var(--c-ink); transform: rotate(-1.5deg); transform-origin: 30% 50%;
+    transition: transform .6s var(--ease-spring), filter .4s var(--ease-out);
+    /* Two notches where the stub tears off: each mask layer covers half the height and cuts one of them. */
+    -webkit-mask: radial-gradient(circle var(--notch) at calc(100% - var(--stub)) 0, transparent 98%, #000 100%) top / 100% 51% no-repeat,
+                  radial-gradient(circle var(--notch) at calc(100% - var(--stub)) 100%, transparent 98%, #000 100%) bottom / 100% 51% no-repeat;
+    mask: radial-gradient(circle var(--notch) at calc(100% - var(--stub)) 0, transparent 98%, #000 100%) top / 100% 51% no-repeat,
+          radial-gradient(circle var(--notch) at calc(100% - var(--stub)) 100%, transparent 98%, #000 100%) bottom / 100% 51% no-repeat; }
+.demo-ticket-main { display: grid; align-content: space-between; justify-items: start; gap: var(--s-2); padding: 16px 18px 18px;
+    /* the home page's marigold cover: halftone dots */
+    background: radial-gradient(circle at 50% 50%, rgb(23 32 29 / .14) 22%, transparent 24%) 0 0 / 14px 14px; }
+.demo-ticket-main .sample-tag { background: var(--c-ink); color: var(--c-gada); }
+.demo-ticket-name { font-size: 1.75rem; font-weight: 700; line-height: 1.15; }
+.demo-ticket-meta { font-size: var(--t-sm); font-weight: 600; }
+.demo-ticket-stub { display: grid; place-items: center; background: var(--c-stock); border-left: 2px dashed rgb(23 32 29 / .35); }
+/* A drawing of a QR, not a code: nothing scans it. */
+.demo-qr { position: relative; width: 60px; height: 60px; border-radius: 3px;
+    background: conic-gradient(var(--c-ink) 25%, transparent 0 50%, var(--c-ink) 0 75%, transparent 0) 0 0 / 12px 12px,
+                linear-gradient(90deg, transparent 50%, rgb(23 32 29 / .9) 0) 3px 0 / 18px 6px; }
+.demo-qr::before, .demo-qr::after { content: ""; position: absolute; width: 20px; height: 20px; background: var(--c-stock);
+    border: 5px solid var(--c-ink); outline: 2px solid var(--c-stock); border-radius: 2px; }
+.demo-qr::before { top: 0; left: 0; }
+.demo-qr::after { bottom: 0; left: 0; box-shadow: 40px -40px 0 -5px var(--c-stock), 40px -40px 0 0 var(--c-ink); }
+.demo-stamp { position: absolute; left: calc(100% - var(--stub) / 2); top: 50%; padding: 2px 12px; border: 3px solid var(--c-sindoor); border-radius: 8px;
+    color: var(--c-sindoor); background: var(--c-stock); font-size: 1.125rem; font-weight: 700; line-height: 1.5;
+    transform: translate(-50%, -50%) rotate(-9deg) scale(1.6); opacity: 0; }
+.demo-ticket.is-used { transform: rotate(0deg); }
+/* A used ticket goes grey, like a sold-out cover on the home page; the stamp says it in words. */
+.demo-ticket.is-used { background: #8A948F; color: var(--c-stock); }
+.demo-ticket.is-used .sample-tag { color: var(--c-stock); }
+.demo-ticket.is-used .demo-ticket-stub { background: #DDE2DF; }
+.demo-ticket.is-used .demo-qr { opacity: .45; }
+.demo-ticket.is-used .demo-stamp { opacity: 1; transform: translate(-50%, -50%) rotate(-9deg) scale(1);
+    transition: transform .5s var(--ease-spring), opacity .12s; }
+
+.demo-gates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-3); }
+.demo-gate { display: grid; grid-template-rows: auto 1fr auto; gap: var(--s-2); }
+.demo-gate-name { font-size: var(--t-lg); font-weight: 700; line-height: 1.2; color: var(--on-stage); }
+.demo-phone { display: grid; padding: 7px; border-radius: 22px; background: var(--c-ink); border: 1px solid rgb(185 211 204 / .4); }
+.demo-screen { display: grid; align-content: center; gap: 4px; min-height: 132px; padding: 14px 12px; border-radius: 15px;
+    background: var(--stage); color: var(--on-stage-muted); border: 2px dashed rgb(185 211 204 / .45); }
+.demo-screen strong { font-size: 1.1875rem; line-height: 1.25; }
+.demo-screen span { font-size: var(--t-sm); line-height: 1.45; }
+.demo-gate[data-result="admit"] .demo-screen { background: var(--c-teal-tint); color: var(--c-rickshaw-teal); border: 2px solid var(--c-teal-tint); }
+.demo-gate[data-result="refuse"] .demo-screen { background: var(--danger); color: var(--on-danger); border: 2px solid var(--danger); }
+/* The verdict is words first; the mark only repeats it. */
+.demo-gate[data-result="admit"] .demo-screen strong::before, .demo-gate[data-result="refuse"] .demo-screen strong::before {
+    content: ""; display: block; width: 26px; height: 26px; margin-bottom: 6px; background: currentColor; }
+.demo-gate[data-result="admit"] .demo-screen strong::before { clip-path: polygon(8% 52%, 22% 38%, 40% 58%, 78% 16%, 92% 30%, 40% 86%); }
+.demo-gate[data-result="refuse"] .demo-screen strong::before { clip-path: polygon(14% 0, 50% 36%, 86% 0, 100% 14%, 64% 50%, 100% 86%, 86% 100%, 50% 64%, 14% 100%, 0 86%, 36% 50%, 0 14%); }
+.demo-gate.is-fresh .demo-screen { animation: verdict .5s var(--ease-spring) both; }
+@keyframes verdict { from { transform: scale(.9); } to { transform: none; } }
+.demo-scan { min-height: 48px; padding: 0 12px; background: var(--accent); color: var(--on-accent); font-size: var(--t-sm); }
+
+.demo-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.demo-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-4); }
+.demo-note { flex: 1 1 26ch; font-size: var(--t-xs); line-height: 1.6; color: var(--on-stage-muted); }
+.demo-reset { min-height: 44px; padding: 0 16px; border-radius: var(--r-btn); border: 2px solid rgb(241 244 239 / .55); background: none;
+    color: var(--on-stage); font: 700 var(--t-sm)/1 var(--f-text); cursor: pointer; transition: transform .45s var(--ease-spring), border-color .2s; }
+.demo-reset:hover { border-color: var(--on-stage); }
+.demo-reset:active { transform: scale(.95); transition-duration: .08s; }
+
+/* ---- Why: what the gate says (a message bubble), then what Tickabo does ---- */
+.why { padding: var(--s-8) 0 var(--s-7); }
+.why-list { display: grid; gap: var(--s-6); }
+.why-row { display: grid; gap: var(--s-3); }
+.why-said { justify-self: start; max-width: 26ch; padding: 14px 20px; background: var(--surface); border: 1px solid var(--rule);
+    border-radius: 20px 20px 20px 4px; box-shadow: var(--lift); font-size: 1.25rem; font-weight: 700; line-height: 1.4; }
+.why-does { max-width: 62ch; padding-left: var(--s-4); border-left: 4px solid var(--accent); }
+.why-does h3 { font-size: 1.25rem; font-weight: 700; line-height: 1.3; color: var(--brand); }
+.why-does p { margin-top: 4px; color: var(--text-muted); }
+
+/* ---- Facilities: a rail through the event, one stop per stage ---- */
+.path { padding: var(--s-8) 0; background: var(--c-teal-tint); border-top: 1px solid var(--rule); }
+.path-rail { display: grid; gap: var(--s-6); }
+.path-stage { position: relative; padding-left: var(--s-6); }
+.path-stage::before { content: ""; position: absolute; left: 0; top: .35em; width: 16px; height: 16px; border-radius: 50%;
+    background: var(--accent); box-shadow: 0 0 0 4px var(--c-teal-tint), 0 0 0 6px var(--brand); }
+.path-stage::after { content: ""; position: absolute; left: 7px; top: calc(.35em + 24px); bottom: calc(var(--s-6) * -1 + 8px); width: 2px; background: var(--brand); opacity: .35; }
+.path-stage:last-child::after { display: none; }
+.path-stage h3 { font-size: 1.375rem; font-weight: 700; line-height: 1.3; }
+.path-stage dl { display: grid; gap: var(--s-4); margin-top: var(--s-3); }
+.path-stage dt { font-weight: 700; }
+.path-stage dd { margin-top: 2px; font-size: var(--t-sm); color: var(--text-muted); max-width: 46ch; }
+.path-note { margin-top: var(--s-7); max-width: 62ch; padding: var(--s-4) var(--s-5); background: var(--surface); border-radius: var(--r-btn); font-weight: 600; }
+
+/* ---- Sign-up: back on the stage colour, so the page closes where it opened ---- */
+.join { padding: var(--s-8) 0; background: var(--stage); color: var(--on-stage); scroll-margin-top: 0; }
+.join-grid { display: grid; gap: var(--s-6); }
+.join h2 { font-size: var(--t-xl); font-weight: 700; line-height: 1.2; }
+.join-lede { margin-top: var(--s-2); max-width: 40ch; font-size: 1.1875rem; color: var(--on-stage-muted); }
+.join-copy h3 { margin-top: var(--s-6); font-size: 1.1875rem; font-weight: 700; }
+.join-steps { counter-reset: step; display: grid; gap: var(--s-4); margin-top: var(--s-4); max-width: 48ch; }
+.join-steps li { counter-increment: step; position: relative; min-height: 40px; padding-left: 56px; }
+.join-steps li::before { content: counter(step, bengali); position: absolute; left: 0; top: -4px; width: 40px; height: 40px; display: grid; place-items: center;
+    border-radius: 50%; background: var(--accent); color: var(--on-accent); font-weight: 700; font-size: 1.25rem; line-height: 1; }
+
+.join-panel { align-self: start; }
+.join-form, .join-done { color: var(--text); }
+.join-form label { margin-top: var(--s-1); }
+.join-form label + input { margin-top: -6px; }
+.join-form input[aria-invalid="true"] { border-color: var(--danger); }
+.join-hint { margin-top: -4px; font-size: var(--t-xs); line-height: 1.6; color: var(--text-muted); }
+.join-field-error { margin-top: -4px; font-size: var(--t-sm); font-weight: 600; color: var(--danger); }
+.join-error { padding: var(--s-3) var(--s-4); border: 2px solid var(--danger); border-radius: var(--r-btn); font-size: var(--t-sm); font-weight: 600; color: var(--danger); }
+.join-error:focus { outline: none; }
+.join-form .join-reveal { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-top: -4px; font-weight: 400; cursor: pointer; }
+.join-form .join-reveal input { width: 20px; height: 20px; min-height: 0; padding: 0; accent-color: var(--brand); }
+.join-form .btn[aria-busy="true"] { cursor: progress; }
+
+.join-done:focus { outline: none; }
+.join-done h3 { font-size: 1.5rem; }
+.join-done-email { display: block; overflow-wrap: anywhere; }
+.join-status { justify-self: start; display: inline-flex; align-items: center; gap: 8px; padding: 4px 14px; border-radius: var(--r-pill);
+    background: var(--accent); color: var(--on-accent); font-weight: 700; }
+.join-status::before { content: ""; width: 9px; height: 9px; border-radius: 50%; border: 2px solid currentColor; }
+
+@media (min-width: 420px) {
+    .demo-ticket { --stub: 112px; }
+    .demo-qr { width: 72px; height: 72px; }
+    .demo-qr::after { box-shadow: 52px -52px 0 -5px var(--c-stock), 52px -52px 0 0 var(--c-ink); }
+    .demo-ticket-name { font-size: 2rem; }
+}
+@media (min-width: 720px) {
+    .why-row { grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: var(--s-6); align-items: start; }
+    .why-said { font-size: 1.375rem; }
+    .why-does { margin-top: 10px; }
+    .join-grid { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: var(--s-7); align-items: start; }
+}
+@media (min-width: 960px) {
+    .ohero-inner { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); align-items: center; gap: var(--s-7); }
+    .demo { justify-self: end; width: 100%; }
+    .path-rail { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-6); }
+    .path-stage { padding-left: 0; padding-top: var(--s-6); }
+    .path-stage::before { top: 0; }
+    .path-stage::after { left: 26px; right: calc(var(--s-6) * -1 + 10px); top: 7px; bottom: auto; width: auto; height: 2px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .demo-ticket, .demo-ticket.is-used { transform: none; }
+    .demo-ticket.is-used .demo-stamp { transform: translate(-50%, -50%) rotate(-9deg); }
+}

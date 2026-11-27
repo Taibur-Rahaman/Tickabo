@@ -149,6 +149,8 @@
         <div class="org-copy">
             <h2 id="org-title">ইভেন্ট আয়োজক হোন</h2>
             <p class="org-lede">টিকিট বিক্রি থেকে গেটে ঢোকা পর্যন্ত, সব এক জায়গায়।</p>
+            {{-- Task 25 (OD-039): the organizer landing page, where sign-up is live. The sample form below is unchanged. --}}
+            <p class="org-lede"><a href="/organizers">আয়োজকদের পাতায় বিস্তারিত দেখুন আর সাইন আপ করুন</a></p>
             <ul class="org-why">
                 <li>ক্রেতা তারিখ ধরে ইভেন্ট খোঁজেন, আর এক চাপে নিজের Google বা Apple ক্যালেন্ডারে রাখেন, সঙ্গে টিকিট কেনার লিংক।</li>
                 <li>টিকিট আছে কি না, সব সময় আসল হিসাব দেখায়। বিক্রি শেষ হলে সঙ্গে সঙ্গে "সব টিকিট শেষ"।</li>
