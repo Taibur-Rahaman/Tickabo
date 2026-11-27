@@ -1,56 +1,83 @@
 @extends('marketplace.layout')
 
 @section('content')
-{{-- HERO: the page's one bold moment. Stage-light shader behind, featured events as a 3D hover gallery. --}}
+{{-- HERO (21st.dev look): white, centred, one pill, a short bold headline, a subline, search + black CTA.
+     The four rows rise once on load (MotionSites timing); nothing else on the page moves by itself. --}}
 <section class="hero" aria-labelledby="hero-title">
-    <canvas class="hero-stage" aria-hidden="true"></canvas>
-    <div class="hero-inner">
-        <div class="hero-copy">
-            <h1 id="hero-title">
-                <span class="hero-line" style="--l: 0">পরের ইভেন্ট খুঁজুন,</span>
-                <span class="hero-line" style="--l: 1">টিকিট কাটুন এখানেই।</span>
-            </h1>
-            <p class="hero-lede" style="--l: 2">তারিখ ধরে দেখুন কোথায় কী হচ্ছে, পছন্দেরটা নিজের ক্যালেন্ডারে রাখুন, সময়মতো টিকিট কিনুন।</p>
-            <div class="hero-actions" style="--l: 3">
-                <a class="btn btn--primary" href="#events" data-magnetic>ইভেন্ট দেখুন</a>
-                <a class="btn btn--ghost" href="#organizer">ইভেন্ট আয়োজক হোন</a>
-                @if ($hero_count)
-                    <p class="hero-count">{{ $hero_count }}</p>
-                @endif
-            </div>
-        </div>
-
-        @if (count($featured) > 0)
-            <div class="gallery" role="group" aria-label="সামনের ইভেন্ট" style="--l: 4">
-                @foreach ($featured as $fi => $t)
-                    <article class="g-item{{ $fi === 0 ? ' is-active' : '' }}" data-g-item>
-                        <button class="g-toggle" type="button" aria-pressed="{{ $fi === 0 ? 'true' : 'false' }}"
-                                aria-label="{{ $t['title'] }}, {{ $t['date_text'] }}"></button>
-                        @include('marketplace.partials.poster', ['t' => $t])
-                        <div class="g-info">
-                            @if ($t['sample'])
-                                <p class="sample-tag">{{ \App\Modules\Marketplace\Demo\DemoEvents::LABEL }}</p>
-                            @endif
-                            <h2 class="g-title">{{ $t['title'] }}</h2>
-                            <p>{{ $t['date_text'] }}, {{ $t['time_text'] }}</p>
-                            <p>{{ $t['venue'] }}</p>
-                            <p class="g-buy">
-                                @if ($t['price_text'])<span class="price">{{ $t['price_text'] }}</span>@endif
-                                <a class="g-link" href="#{{ $t['id'] }}">বিস্তারিত দেখুন</a>
-                            </p>
-                        </div>
-                    </article>
-                @endforeach
-            </div>
+    <p class="pill pill--hero rise" style="--i: 0">
+        @if ($on_sale_now)
+            <span class="dot" aria-hidden="true"></span>এখন টিকিট বিক্রি চলছে
+        @else
+            বাংলাদেশের ইভেন্ট, তারিখ ধরে
         @endif
-    </div>
+    </p>
+    <h1 id="hero-title" class="rise" style="--i: 1">ইভেন্ট খুঁজুন।<br>টিকিট কাটুন।</h1>
+    <p class="hero-sub rise" style="--i: 2">কোথায়, কখন, দাম কত থেকে শুরু, টিকিট আছে কি না: এক নজরে। পছন্দেরটা নিজের ক্যালেন্ডারে রেখে দিন।</p>
+    <form class="hero-search rise" style="--i: 3" action="/" method="get" role="search">
+        @if (! empty($demo))<input type="hidden" name="preview" value="demo">@endif
+        <label class="visually-hidden" for="hero-q">ইভেন্ট বা ভেন্যুর নাম</label>
+        <input id="hero-q" name="q" type="search" value="{{ $q }}" placeholder="ইভেন্ট বা ভেন্যুর নাম লিখুন" autocomplete="off">
+        <button class="btn btn--black" type="submit">টিকিট খুঁজুন</button>
+    </form>
 </section>
 
-@if ($calendar)
-<section class="cal" id="calendar" aria-labelledby="cal-title">
+{{-- Proof strip, 21st.dev style, real number only: published upcoming events from the same listing query.
+     Omitted entirely when there are none, and while a search is active. --}}
+@if ($q === '' && $live_total > 0)
+    <section class="proof" aria-label="ইভেন্টের সংখ্যা">
+        <p>
+            @if (! empty($demo))
+                নমুনায় <strong>{{ \App\Modules\Marketplace\Support\Bangla::count($live_total) }}</strong> ইভেন্ট
+            @else
+                এখন Tickabo-তে <strong>{{ \App\Modules\Marketplace\Support\Bangla::count($live_total) }}</strong> আসন্ন ইভেন্টের টিকিট
+            @endif
+        </p>
+    </section>
+@endif
+
+<main id="events" class="section events" tabindex="-1">
     <div class="wrap">
         <header class="sec-head">
-            <h2 id="cal-title">ইভেন্ট ক্যালেন্ডার</h2>
+            @if ($q !== '')
+                <h2>"{{ $q }}" খুঁজে {{ \App\Modules\Marketplace\Support\Bangla::count($tickets_total) }} ইভেন্ট</h2>
+                <p><a href="{{ $homeUrl }}#events">সব ইভেন্ট দেখুন</a></p>
+            @else
+                <h2>সব ইভেন্ট</h2>
+                @if ($tickets_total > 0)
+                    <p>সবচেয়ে কাছের তারিখ আগে।</p>
+                @endif
+            @endif
+        </header>
+
+        @if ($tickets_total > 0)
+            <div class="grid">
+                @foreach ($tickets as $ti => $t)
+                    @include('marketplace.partials.card', ['t' => $t, 'lead' => $ti === 0])
+                @endforeach
+            </div>
+        @elseif ($q !== '')
+            <div class="empty">
+                <h3>এই নামে কোনো আসন্ন ইভেন্ট পাওয়া যায়নি</h3>
+                <p>অন্য শব্দে খুঁজুন, অথবা <a href="{{ $homeUrl }}#events">সব ইভেন্ট দেখুন</a>।</p>
+            </div>
+        @else
+            <div class="empty">
+                <h3>এখনো কোনো ইভেন্ট প্রকাশিত হয়নি</h3>
+                <p>আয়োজকেরা নতুন ইভেন্ট প্রকাশ করলেই এখানে আর ক্যালেন্ডারে দেখা যাবে, সঙ্গে দাম আর টিকিট আছে কি না।</p>
+            </div>
+        @endif
+
+        @if ($has_more)
+            <p class="more">আরও ইভেন্ট আছে। পুরো তালিকার পাতা আসছে শীঘ্রই।</p>
+        @endif
+    </div>
+</main>
+
+@if ($calendar)
+<section class="section cal" id="calendar" aria-labelledby="cal-title">
+    <div class="wrap">
+        <header class="sec-head">
+            <h2 id="cal-title">ক্যালেন্ডার</h2>
             <p>একটা তারিখে চাপ দিন: সেদিন কোথায় কী আছে, আর পরের তারিখগুলোতে কটা ইভেন্ট।</p>
         </header>
         <div class="cal-body">
@@ -97,7 +124,7 @@
                                 <li>
                                     <a href="#{{ $t['id'] }}">{{ $t['title'] }}</a>
                                     <span>{{ $t['time_text'] }}, {{ $t['venue'] }}</span>
-                                    <span class="badge badge--{{ $t['state_class'] }}">{{ $t['state_label'] }}</span>
+                                    <span class="pill pill--{{ $t['state_class'] }}">{{ $t['state_label'] }}</span>
                                 </li>
                             @endforeach
                         </ul>
@@ -117,47 +144,15 @@
 </section>
 @endif
 
-<main id="events" class="events" tabindex="-1">
-    <div class="wrap">
-        <header class="sec-head">
-            <h2>সব ইভেন্ট</h2>
-            @if ($tickets_total > 0)
-                <p>সবচেয়ে কাছের তারিখ আগে। {{ \App\Modules\Marketplace\Support\Bangla::count($tickets_total) }} ইভেন্ট।</p>
-            @endif
-        </header>
-
-        @if ($tickets_total > 0)
-            <div class="grid">
-                @foreach ($tickets as $ti => $t)
-                    @include('marketplace.partials.card', ['t' => $t, 'lead' => $ti === 0])
-                @endforeach
-            </div>
-        @else
-            <div class="empty">
-                <h3>এখনো কোনো ইভেন্ট প্রকাশিত হয়নি</h3>
-                <p>আয়োজকেরা নতুন ইভেন্ট প্রকাশ করলেই এখানে আর ক্যালেন্ডারে দেখা যাবে, সঙ্গে দাম আর টিকিট আছে কি না।</p>
-            </div>
-        @endif
-
-        @if ($has_more)
-            <p class="more">আরও ইভেন্ট আছে। পুরো তালিকার পাতা আসছে শীঘ্রই।</p>
-        @endif
-    </div>
-</main>
-
-<section class="org" id="organizer" aria-labelledby="org-title">
+<section class="section org" id="organizer" aria-labelledby="org-title">
     <div class="wrap org-grid">
         <div class="org-copy">
             <h2 id="org-title">ইভেন্ট আয়োজক হোন</h2>
             <p class="org-lede">টিকিট বিক্রি থেকে গেটে ঢোকা পর্যন্ত, সব এক জায়গায়।</p>
-
-            <h3>কেন Tickabo</h3>
             <ul class="org-why">
-                <li>ক্রেতা তারিখ ধরে ইভেন্ট খোঁজেন, আর এক চাপে নিজের Google বা Apple ক্যালেন্ডারে রাখেন, সঙ্গে টিকিট কেনার লিংক। পরে ফিরে এসে কেনেন।</li>
+                <li>ক্রেতা তারিখ ধরে ইভেন্ট খোঁজেন, আর এক চাপে নিজের Google বা Apple ক্যালেন্ডারে রাখেন, সঙ্গে টিকিট কেনার লিংক।</li>
                 <li>টিকিট আছে কি না, সব সময় আসল হিসাব দেখায়। বিক্রি শেষ হলে সঙ্গে সঙ্গে "সব টিকিট শেষ"।</li>
             </ul>
-
-            <h3>যা যা পাবেন</h3>
             <dl class="org-list">
                 <div><dt>ইন্টারনেট ছাড়াও গেট চলে</dt><dd>নেট না থাকলেও স্টাফের ফোনে টিকিট স্ক্যান হয়; নেট ফিরলে সব মিলিয়ে নেয়।</dd></div>
                 <div><dt>এক কোডে গেট স্টাফ</dt><dd>গেট কোড দিলেই স্টাফের ফোন সেই গেটের জন্য তৈরি। আলাদা সেটআপ লাগে না।</dd></div>
@@ -168,16 +163,42 @@
             </dl>
         </div>
 
-        <form class="org-form" aria-labelledby="signup-title">
-            <h3 id="signup-title">সাইন আপ</h3>
-            <p class="org-form-lede">সাইন আপের পর অ্যাকাউন্ট অনুমোদন হলে ইভেন্ট খোলা, টিকিটের ধরন, গেট কোডসহ সব কাজের পাতা খুলবে।</p>
-            <label>আপনার নাম<input name="name" autocomplete="name"></label>
-            <label>আয়োজক বা প্রতিষ্ঠানের নাম<input name="organization" autocomplete="organization"></label>
-            <label>মোবাইল নম্বর<input name="phone" type="tel" inputmode="tel" autocomplete="tel"></label>
-            <label>ইমেইল<input name="email" type="email" autocomplete="email"></label>
-            <button class="btn btn--primary" type="submit" disabled aria-describedby="signup-note">সাইন আপ করুন</button>
-            <p class="org-note" id="signup-note">নমুনা পাতা: সাইন আপ এখনো চালু হয়নি। মালিকের অনুমোদনের পর চালু হবে।</p>
+        {{-- Sign-up is Phase B: this is a preview of the entry point, not a working form (no action, button disabled). --}}
+        <form class="org-signup" aria-labelledby="signup-title">
+            <h3 id="signup-title">আয়োজক সাইন আপ</h3>
+            <p>সাইন আপের পর অ্যাকাউন্ট অনুমোদন হলে ইভেন্ট খোলা, টিকিটের ধরন, গেট কোডসহ সব কাজের পাতা খুলবে।</p>
+            <label>ইমেইল<input name="email" type="email" autocomplete="email" disabled></label>
+            <button class="btn btn--black" type="submit" disabled aria-describedby="signup-note">সাইন আপ করুন</button>
+            <p class="org-note" id="signup-note">শীঘ্রই চালু হবে।</p>
         </form>
+    </div>
+</section>
+
+<section class="section faq" id="faq" aria-labelledby="faq-title">
+    <div class="wrap faq-in">
+        <h2 id="faq-title">প্রশ্ন আর উত্তর</h2>
+        <div class="faq-list">
+            <details>
+                <summary>টিকিট কেনার পর কোথায় পাব?</summary>
+                <p>ইমেইলে, আর আপনার অ্যাকাউন্টের পাতায়। প্রতিটি টিকিটে আলাদা QR থাকে।</p>
+            </details>
+            <details>
+                <summary>এক টিকিটে কতবার ঢোকা যায়?</summary>
+                <p>একবার। গেটে প্রথম স্ক্যানেই টিকিট ব্যবহৃত হয়ে যায়; একই টিকিট আবার স্ক্যান করলে আটকে যায়।</p>
+            </details>
+            <details>
+                <summary>"ক্যালেন্ডারে রাখুন" চাপলে কী হয়?</summary>
+                <p>ইভেন্টটা আপনার Google বা Apple ক্যালেন্ডারে যোগ হয়, সঙ্গে টিকিট কেনার লিংক। পরে সেই লিংক থেকেই ফিরে এসে কিনতে পারবেন।</p>
+            </details>
+            <details>
+                <summary>টাকা ফেরত পাওয়া যায়?</summary>
+                <p>নিজে থেকে রিফান্ড চাওয়ার ব্যবস্থা এখনো নেই। ইভেন্টের আয়োজক বা Tickabo-র অ্যাডমিন রিফান্ড করতে পারেন; তখন টিকিটটি আর গেটে চলে না।</p>
+            </details>
+            <details>
+                <summary>আমি ইভেন্ট আয়োজন করতে চাই। কীভাবে শুরু করব?</summary>
+                <p>আয়োজক সাইন আপ শীঘ্রই চালু হবে। সাইন আপ আর অনুমোদনের পর ইভেন্ট, টিকিট আর গেট কোডের কাজের পাতা খুলবে।</p>
+            </details>
+        </div>
     </div>
 </section>
 @endsection

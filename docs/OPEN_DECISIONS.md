@@ -311,3 +311,27 @@ Decision (PM, Task 21): `POST /api/auth/password/forgot` now emails the reset li
 - **Mail failure.** Caught; logged as `Password reset email could not be sent.` with the user id, exception class and a scrubbed message (no address, no token, no link parameters). The caller still gets the generic 200. No resend command: the user simply asks again after 60 s.
 - **Logs.** The link (with token) is written to the Laravel log in `local`/`testing` only, as before. In every other environment the token appears in no log line. `MAIL_MAILER=log` must not be used in production (it would write the whole email, link included, to the log), same rule as Task 10.
 - **KNOWN GAP (open, follow-up task):** the link points at `PASSWORD_RESET_URL`, default `APP_URL/reset-password`. **No such page exists yet** (web routes are only `/` and `/scanner`), so until it is built the link in the email opens a 404. The page must read `?token=&email=`, ask for the new password and POST them to `/api/auth/password/reset`. Alternatively, set `PASSWORD_RESET_URL` to a front-end page that does this.
+
+## OD-033 (Task 22 marketplace) — v3 design revision: 21st.dev look (Task 22 redo v3)
+
+Status: **Proposed, pending owner approval of the sample.** Revises the merged v2.2 sample; data plumbing, routes,
+controllers and Add to Calendar are unchanged.
+
+- **Direction (owner, voice call 2026-11-26 ~20:13):** no dark or Discord-like look; the home page looks like
+  21st.dev: white page, near-black type, generous whitespace, hairline borders, rounded cards, pills, restrained hover
+  (lift + border darkening only), black primary button, nav with search, FAQ, minimal footer.
+- **Resources used:** 21st.dev for the look (checked live); MotionSites for the hero rise only (40px, 0.8s,
+  cubic-bezier(.16, 1, .3, 1), staggered). **Left out in v3:** Originkit, Lightswind UI (v2's 3D gallery removed),
+  Three.js (v2's WebGL hero removed), FeralUI (no readable ease values; hover ease is ours). **Missing:** the "bohurup"
+  Figma post: link still needed from the owner. **Not a UI resource:** Agent Router. Full provenance table:
+  `design-system/MASTER.md` §8.
+- **Home-page behaviour added:** search (`/?q=`, title or venue) through the same listing query as `GET /api/events`
+  (its existing `q` filter; no new route); a proof strip with one real number (published upcoming events from that
+  query), omitted when zero; a five-question FAQ describing only what exists. The featured row is gone
+  (`HomePage::FEATURED` is now 0), so no event appears or is labelled "Sample" twice.
+- **Organizer sign-up** stays a disabled entry card (no action) until Phase B.
+- **Open: poster field.** Events still have no poster/photo field; cards lead with a typographic date block. Owner to
+  decide on organizer poster uploads (field, limits, storage, moderation).
+- **Spec vs main, for the record:** the Google Calendar base URL lives at `config('tickabo.marketplace.google_calendar_url')`
+  (the v3 brief called it `tickabo.calendar.google_base_url`); unchanged. The brief's "theme toggle, cart, Sign in"
+  nav items do not exist on main and were not added (no feature behind them).

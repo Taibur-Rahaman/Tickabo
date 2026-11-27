@@ -25,6 +25,9 @@ final class HomePageController
     public function __invoke(Request $request): Response
     {
         $demo = $request->query('preview') === 'demo' && (bool) config('tickabo.marketplace.demo_preview', true);
+        // v3: search by title or venue. Same listing query as GET /api/events (its own `q` filter), same 100-char cap.
+        $q = $request->query('q');
+        $q = is_string($q) ? trim(mb_substr($q, 0, 100)) : '';
 
         if ($demo) {
             $cards = DemoEvents::cards();
@@ -37,14 +40,20 @@ final class HomePageController
                     'sample-'.$ics.'@tickabo-preview', 'নমুনা (Sample): '.$c['title'], $c['venue'], $c['starts'], $c['ends'], url('/?preview=demo'),
                 ), 'tickabo-sample-'.$ics.'.ics');
             }
-            $page = HomePage::build($cards, false, demo: true);
+            if ($q !== '') {
+                $cards = array_values(array_filter($cards, fn (array $c) => mb_stripos($c['title'].' '.$c['venue'], $q) !== false));
+            }
+            $page = HomePage::build($cards, false, demo: true) + ['live_total' => count(DemoEvents::definitions())];
         } else {
-            $listing = PublicEventListing::cached(['per_page' => self::LIMIT], 1);
-            $page = HomePage::build(HomeEventCards::fromListing($listing['data']), $listing['meta']['last_page'] > 1);
+            $listing = PublicEventListing::cached(['per_page' => self::LIMIT] + ($q !== '' ? ['q' => $q] : []), 1);
+            $page = HomePage::build(HomeEventCards::fromListing($listing['data']), $listing['meta']['last_page'] > 1)
+                + ['live_total' => (int) $listing['meta']['total']];
         }
 
         $response = response()->view('marketplace.home', $page + [
             'demo' => $demo,
+            'q' => $q,
+            'homeUrl' => $demo ? '/?preview=demo' : '/',
             'assetVersion' => self::assetVersion(),
         ]);
 

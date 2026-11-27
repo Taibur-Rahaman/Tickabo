@@ -12,7 +12,11 @@ final class HomePage
     /** "Today", the hero count and the calendar follow Bangladesh time, the default event timezone (OD-023 open). */
     public const DISPLAY_TZ = 'Asia/Dhaka';
 
-    public const FEATURED = 6;
+    /**
+     * v3 (21st.dev look): no separate featured row any more (the Lightswind 3D gallery is left out), so no event is
+     * shown, or labelled "Sample", twice. Kept as a constant because tests compute expected labels from it.
+     */
+    public const FEATURED = 0;
 
     public const CALENDAR_MAX_MONTHS = 6;
 
@@ -43,6 +47,8 @@ final class HomePage
                 ? 'সামনের ১৪ দিনে '.Bangla::count($inTwoWeeks).' ইভেন্ট'
                 : ($tickets === [] ? null : 'সামনে '.Bangla::count(count($tickets)).' ইভেন্ট'),
             'calendar' => self::calendar($tickets, $today),
+            // Hero pill: true only when at least one listed event can be bought right now.
+            'on_sale_now' => in_array(HomeEventCards::STATE_ON_SALE, array_column($tickets, 'state'), true),
             'has_more' => $hasMore,
         ];
     }
