@@ -22,6 +22,7 @@ use App\Modules\Orders\Http\Controllers\OrderController;
 use App\Modules\Orders\Http\Controllers\OrganizerOrderController;
 use App\Modules\Orders\Http\Controllers\PaymentCallbackController;
 use App\Modules\Orders\Http\Controllers\PaymentReturnController;
+use App\Modules\Orders\Http\Controllers\PayoutRequestController;
 use App\Modules\Orders\Http\Controllers\RefundRequestController;
 use App\Modules\Orders\Http\Controllers\RefundRequestQueueController;
 use App\Modules\Tickets\Http\Controllers\CustomerTicketController;
@@ -94,6 +95,12 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::get('refund-requests', [RefundRequestQueueController::class, 'adminIndex'])->name('admin.refund-requests.index');
         Route::post('refund-requests/{refundRequest}/approve', [RefundRequestQueueController::class, 'adminApprove'])->name('admin.refund-requests.approve');
         Route::post('refund-requests/{refundRequest}/reject', [RefundRequestQueueController::class, 'adminReject'])->name('admin.refund-requests.reject');
+        // Task 13 (OD-029): payout requests. Super Admin, or Admin with a platform-wide payouts.manage grant. The money is
+        // sent by hand outside this system; these only record pending -> processing -> sent. Only `show` returns `details`.
+        Route::get('payout-requests', [PayoutRequestController::class, 'adminIndex'])->name('admin.payout-requests.index');
+        Route::get('payout-requests/{payoutRequest}', [PayoutRequestController::class, 'adminShow'])->name('admin.payout-requests.show');
+        Route::post('payout-requests/{payoutRequest}/processing', [PayoutRequestController::class, 'adminProcessing'])->name('admin.payout-requests.processing');
+        Route::post('payout-requests/{payoutRequest}/sent', [PayoutRequestController::class, 'adminSent'])->name('admin.payout-requests.sent');
         Route::get('staff-assignments', [StaffAssignmentController::class, 'adminIndex'])->name('admin.staff.index');
         Route::post('staff-assignments/{assignment}/revoke', [StaffAssignmentController::class, 'adminRevoke'])->name('admin.staff.revoke');
         Route::post('validation-events/{validationEvent}/override', [ValidationOpsController::class, 'override'])->name('admin.validation.override');
@@ -164,6 +171,9 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::get('refund-requests', [RefundRequestQueueController::class, 'organizerIndex'])->name('organizer.refund-requests.index');
         Route::post('refund-requests/{refundRequest}/approve', [RefundRequestQueueController::class, 'organizerApprove'])->name('organizer.refund-requests.approve');
         Route::post('refund-requests/{refundRequest}/reject', [RefundRequestQueueController::class, 'organizerReject'])->name('organizer.refund-requests.reject');
+        // Task 13 (OD-029): the organizer asks for a payout and reads its own requests. A record only; no balance, no money.
+        Route::post('payout-requests', [PayoutRequestController::class, 'store'])->middleware('throttle:payout-request')->name('organizer.payout-requests.store');
+        Route::get('payout-requests', [PayoutRequestController::class, 'organizerIndex'])->name('organizer.payout-requests.index');
         Route::get('events/{event}/tickets', [OrganizerOrderController::class, 'eventTickets'])->name('organizer.tickets.index');
         Route::post('events/{event}/orders/{order}/refund', [OrganizerOrderController::class, 'refund'])->name('organizer.orders.refund');
 

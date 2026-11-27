@@ -1,0 +1,9 @@
+/* Tickabo payout-request list (Task 13). Builds on history-assets/history.css. */
+.banner.ok { border-color: var(--good); }
+.btn.small { padding: 4px 10px; font-size: .85rem; }
+.btn.advance { border-color: var(--good); color: var(--good); }
+.status-pending { color: var(--used); font-weight: 700; }
+.status-processing { font-weight: 700; }
+.status-sent { color: var(--good); font-weight: 700; }
+.step { display: grid; gap: 8px; padding: 10px 0; }
+.step .value { white-space: pre-wrap; word-break: break-word; }

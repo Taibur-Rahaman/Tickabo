@@ -26,6 +26,7 @@ final class RoleAssignmentService
         'events.view', 'events.create', 'events.update', 'ticket_types.manage', 'tickets.validate',
         'orders.view', 'orders.refund', 'staff.manage', 'validation.override',
         'admin.activity.view',
+        'payouts.manage', // Task 13: payout-request list + status moves
     ];
 
     public function __construct(private readonly AccessControl $access, private readonly AuditLogger $audit) {}
