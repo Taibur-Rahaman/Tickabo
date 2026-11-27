@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\OrganizerDashboardController;
 use App\Modules\Orders\Http\Controllers\RefundRequestController;
 use App\Modules\Orders\Http\Controllers\RefundRequestQueueController;
 use App\Modules\Audit\Http\Controllers\HistoryController;
@@ -65,6 +66,11 @@ Route::withoutMiddleware('web')->group(function () {
     Route::get('/organizer/history.csv', [HistoryController::class, 'csv'])
         ->middleware(['auth:sanctum', 'active', 'throttle:30,1'])->name('organizer.history.csv');
 });
+
+// OD-040 (SAMPLE, pending owner approval): the organizer dashboard home — shell + own events list only. Public shell
+// with no data in it, like /organizer/history: it signs in through /api/auth/login, checks the role with /api/auth/me
+// and reads /api/organizer/events with the bearer token. No session/cookie/CSRF middleware.
+Route::get('/organizer', [OrganizerDashboardController::class, 'page'])->withoutMiddleware('web')->name('organizer.dashboard.page');
 
 // Task 27 (OD-034): Super Admin payment-gateway panel. Public shell with no data in it, like /organizer/history: it
 // signs in through /api/auth/login and reads /api/admin/payment-gateways with the bearer token, which only a Super
