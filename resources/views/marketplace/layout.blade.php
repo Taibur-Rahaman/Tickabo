@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#FFFFFF">
     <title>@yield('title', 'Tickabo: বাংলাদেশের ইভেন্টের টিকিট')</title>
-    <meta name="description" content="বাংলাদেশের ইভেন্ট, তারিখ ধরে: কোথায়, কখন, টিকিট আছে কি না আর দাম কত থেকে শুরু। পছন্দের ইভেন্ট নিজের ক্যালেন্ডারে রাখুন।">
+    <meta name="description" content="@yield('description', 'বাংলাদেশের ইভেন্ট, তারিখ ধরে: কোথায়, কখন, টিকিট আছে কি না আর দাম কত থেকে শুরু। পছন্দের ইভেন্ট নিজের ক্যালেন্ডারে রাখুন।')">
     @if (! empty($demo))
         <meta name="robots" content="noindex, nofollow">
     @endif
@@ -14,9 +14,11 @@
     <link rel="preload" href="/marketplace-assets/fonts/hind-siliguri-bengali-700-normal.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="/marketplace-assets/site.css?v={{ $assetVersion }}">
     <script src="/marketplace-assets/site.js?v={{ $assetVersion }}" defer></script>
+    {{-- Task 25: a page may add its own stylesheet/script (same folder, same no-third-party rule). Empty on the home page. --}}
+    @yield('head')
 </head>
 <body>
-<a class="skip" href="#events">ইভেন্টের তালিকায় যান</a>
+<a class="skip" href="@yield('skip-href', '#events')">@yield('skip-label', 'ইভেন্টের তালিকায় যান')</a>
 
 @if (! empty($demo))
     <div class="sample-banner" role="note">
@@ -32,18 +34,31 @@
             <span class="brand-bn">টিকাবো</span>
         </a>
         <nav class="nav-links" aria-label="প্রধান মেনু">
-            <a href="#events">ইভেন্ট</a>
-            <a href="#calendar">ক্যালেন্ডার</a>
-            <a href="#organizer">আয়োজক হোন</a>
-            <a href="#faq">প্রশ্ন</a>
+            @hasSection('nav')
+                @yield('nav')
+            @else
+                <a href="#events">ইভেন্ট</a>
+                <a href="#calendar">ক্যালেন্ডার</a>
+                <a href="#organizer">আয়োজক হোন</a>
+                <a href="#faq">প্রশ্ন</a>
+            @endif
         </nav>
+        {{-- Task 25: a page may replace the home search form (empty on the organizers page — it must have exactly one form). $__env->hasSection is the existence check; @hasSection/@sectionMissing only see non-empty content. --}}
+        @if ($__env->hasSection('nav-search'))
+            @yield('nav-search')
+        @else
         <form class="nav-search" action="/" method="get" role="search">
             @if (! empty($demo))<input type="hidden" name="preview" value="demo">@endif
             <label class="visually-hidden" for="nav-q">ইভেন্ট খুঁজুন</label>
             <input id="nav-q" name="q" type="search" value="{{ $q }}" placeholder="ইভেন্ট খুঁজুন" autocomplete="off" data-search>
             <kbd aria-hidden="true">/</kbd>
         </form>
+        @endif
+        @if ($__env->hasSection('header-cta'))
+            @yield('header-cta')
+        @else
         <a class="btn btn--black btn--sm" href="#events">টিকিট দেখুন</a>
+        @endif
     </div>
 </header>
 
@@ -52,12 +67,16 @@
 <footer class="foot">
     <div class="foot-in">
         <p class="foot-brand">Tickabo</p>
+        @if ($__env->hasSection('footer-links'))
+            @yield('footer-links')
+        @else
         <nav class="foot-links" aria-label="ফুটার">
             <a href="#events">ইভেন্ট</a>
             <a href="#calendar">ক্যালেন্ডার</a>
             <a href="#organizer">আয়োজক হোন</a>
             <a href="#faq">প্রশ্ন</a>
         </nav>
+        @endif
         <p class="foot-small">© {{ \App\Modules\Marketplace\Support\Bangla::digits(now()->year) }} Tickabo। বাংলাদেশের ইভেন্টের টিকিট।</p>
     </div>
 </footer>
