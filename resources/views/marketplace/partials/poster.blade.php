@@ -1,6 +1,7 @@
-{{-- Typographic event cover built from the event's own data (no photo field exists yet; see OD-033). --}}
-<div class="poster poster--{{ $t['poster'] }}{{ $t['state'] === 'sold_out' ? ' poster--used' : '' }}" aria-hidden="true">
-    <span class="poster-date"><span class="poster-day">{{ $t['day'] }}</span><span class="poster-month">{{ $t['month'] }}</span></span>
-    <span class="poster-title">{{ $t['title'] }}</span>
-    <span class="poster-foil"></span>
+{{-- v3 date block: the card's "preview" area is the date itself, set in type (events have no poster field; OD-033). --}}
+<div class="datebox{{ $t['state'] === 'sold_out' ? ' datebox--used' : '' }}" aria-hidden="true">
+    <span class="datebox-wd">{{ $t['weekday'] }}</span>
+    <span class="datebox-day">{{ $t['day'] }}</span>
+    <span class="datebox-month">{{ $t['month'] }}</span>
+    <span class="datebox-time">{{ $t['time_text'] }}</span>
 </div>
