@@ -31,6 +31,9 @@ class RouteProtectionTest extends TestCase
         'fake-paystation.checkout',
         'fake-paystation.act',
         'refund-requests.store',         // Task 26: creates a Pending refund request only; never refunds, rate limited
+        'guest.orders.store',            // Task 28: guest checkout; same order rules as orders.store, limited per buyer email + IP and per IP
+        'guest.orders.lookup',           // Task 28: order code + buyer email in the body, same 404 for either mismatch, limited per code + IP and per IP
+        'guest.tickets.pdf',             // Task 28: guest tickets only, APP_KEY-signed expiring URL checked in the controller, rate limited
     ];
 
     public function test_every_api_route_requires_authentication_unless_explicitly_public(): void
@@ -52,7 +55,7 @@ class RouteProtectionTest extends TestCase
     public function test_scan_login_and_payment_endpoints_are_rate_limited(): void
     {
         $routes = collect(Route::getRoutes()->getRoutesByName());
-        foreach (['auth.login', 'scanner.scan', 'scanner.sync', 'payments.simulated.callback', 'orders.store'] as $name) {
+        foreach (['auth.login', 'scanner.scan', 'scanner.sync', 'payments.simulated.callback', 'orders.store', 'guest.orders.store', 'guest.orders.lookup'] as $name) {
             $this->assertNotEmpty(array_filter($routes[$name]->gatherMiddleware(), fn ($m) => str_starts_with($m, 'throttle')), "{$name} is not rate limited");
         }
     }

@@ -91,6 +91,25 @@ class AppServiceProvider extends ServiceProvider
             Limit::perMinute(config('tickabo.orders.rate_limit_per_user_per_minute'))->by('orders:'.($r->user()?->id ?: $r->ip()))->response(self::throttled('orders', 'user')),
             Limit::perMinute(config('tickabo.orders.rate_limit_per_ip_per_minute'))->by('orders-ip:'.$r->ip())->response(self::throttled('orders', 'ip')),
         ]);
+        // Task 28 (OD-035): guest checkout has no account to count, so POST /api/guest/orders is limited per buyer
+        // email + IP (the per-user rate) AND per IP alone (its own, lower ceiling: an order holds stock for 15 minutes
+        // and a guest needs no sign-up to place one). Both must pass. The email only keys the counter; it is not logged.
+        RateLimiter::for('guest-orders', fn (Request $r) => [
+            Limit::perMinute(config('tickabo.orders.rate_limit_per_user_per_minute'))->by('guest-orders:'.strtolower(trim(self::text($r->input('buyer.email')))).'|'.$r->ip())->response(self::throttled('guest-orders', 'email_ip')),
+            Limit::perMinute(config('tickabo.orders.guest_rate_limit_per_ip_per_minute'))->by('guest-orders-ip:'.$r->ip())->response(self::throttled('guest-orders', 'ip')),
+        ]);
+        // Guest ticket lookup (order code + email): per order code + IP, so one order cannot be hammered with guessed
+        // addresses, and per IP, so one machine cannot walk order codes.
+        RateLimiter::for('guest-lookup', fn (Request $r) => [
+            Limit::perMinute($limits['guest_lookup_per_minute'])->by('guest-lookup:'.strtoupper(substr(trim(self::text($r->input('public_code'))), 0, 20)).'|'.$r->ip())->response(self::throttled('guest-lookup', 'code_ip')),
+            Limit::perMinute($limits['guest_lookup_per_minute'] * 3)->by('guest-lookup-ip:'.$r->ip())->response(self::throttled('guest-lookup', 'ip')),
+        ]);
+    }
+
+    /** A request value as a limiter key part: non-strings (arrays, null) count as empty, so validation answers them. */
+    private static function text(mixed $value): string
+    {
+        return is_string($value) ? $value : '';
     }
 
     /**

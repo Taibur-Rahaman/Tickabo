@@ -30,6 +30,12 @@ try {
         // Task 18: optional Idempotency-Key.
         $order = app(OrderService::class)->create($user, [$args['ticket_type_id'] => (int) $args['qty']], $args['idempotency_key'] ?? null);
         echo json_encode(['ok' => true, 'order' => $order->public_code, 'replayed' => $order->idempotentReplay]);
+    } elseif ($op === 'reserve_guest') {
+        // Task 28: the same order path without an account (buyer email instead of a user).
+        $order = app(OrderService::class)->createGuest(
+            ['name' => 'Race Buyer', 'email' => $args['email'], 'phone' => '01712345678'],
+            [$args['ticket_type_id'] => (int) $args['qty']], $args['idempotency_key'] ?? null);
+        echo json_encode(['ok' => true, 'order' => $order->public_code, 'replayed' => $order->idempotentReplay]);
     } elseif ($op === 'cancel') {
         $event = App\Modules\Events\Models\Event::query()->findOrFail($args['event_id']);
         app(App\Modules\Events\Services\EventLifecycleService::class)->cancel($event, User::query()->findOrFail($args['user_id']), 'race test');

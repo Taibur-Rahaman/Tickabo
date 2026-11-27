@@ -17,6 +17,7 @@ use App\Modules\Inventory\Http\Controllers\OrganizerTicketTypeController;
 use App\Modules\Inventory\Http\Controllers\TicketTypeController;
 use App\Modules\Orders\Http\Controllers\Admin\PaymentGatewayAdminController;
 use App\Modules\Orders\Http\Controllers\EventPaymentGatewayController;
+use App\Modules\Orders\Http\Controllers\GuestOrderController;
 use App\Modules\Orders\Http\Controllers\OrderController;
 use App\Modules\Orders\Http\Controllers\OrganizerOrderController;
 use App\Modules\Orders\Http\Controllers\PaymentCallbackController;
@@ -24,6 +25,7 @@ use App\Modules\Orders\Http\Controllers\PaymentReturnController;
 use App\Modules\Orders\Http\Controllers\RefundRequestController;
 use App\Modules\Orders\Http\Controllers\RefundRequestQueueController;
 use App\Modules\Tickets\Http\Controllers\CustomerTicketController;
+use App\Modules\Tickets\Http\Controllers\GuestTicketPdfController;
 use App\Modules\Tickets\Http\Controllers\OrderTicketPdfController;
 use App\Modules\Validation\Http\Controllers\MyAssignmentsController;
 use App\Modules\Validation\Http\Controllers\GateJoinController;
@@ -62,6 +64,13 @@ Route::prefix('fake-paystation')->middleware('throttle:payment-callback')->group
     Route::get('checkout/{invoice}', [\App\Modules\Orders\Payments\FakeProvider\FakePayStationController::class, 'checkout'])->name('fake-paystation.checkout');
     Route::post('checkout/{invoice}', [\App\Modules\Orders\Payments\FakeProvider\FakePayStationController::class, 'act'])->name('fake-paystation.act');
 });
+// Task 28 (OD-035): guest checkout. Buy without an account; no users row is ever created.
+// Order creation: same order path as POST /api/orders, limited per buyer email + IP and per IP.
+Route::post('guest/orders', [GuestOrderController::class, 'store'])->middleware('throttle:guest-orders')->name('guest.orders.store');
+// The guest's way back to their tickets: order code + buyer email in the BODY. 404 unless both match.
+Route::post('guest/orders/lookup', [GuestOrderController::class, 'lookup'])->middleware('throttle:guest-lookup')->name('guest.orders.lookup');
+// A guest ticket's PDF entry pass. Only a signed, expiring URL from a successful lookup opens it (checked in the controller).
+Route::get('guest/tickets/{code}/pdf', GuestTicketPdfController::class)->middleware('throttle:30,1')->name('guest.tickets.pdf');
 
 // ---- Authenticated (Sanctum token + active account, re-checked on every request) ----
 Route::middleware(['auth:sanctum', 'active'])->group(function () {

@@ -70,7 +70,8 @@ class HomePageTest extends TestCase
         $this->assertStringStartsWith('text/html', (string) $response->headers->get('Content-Type'));
         $response->assertSeeInOrder(['Event Soonest', 'Event Middle', 'Event Later']);
         foreach ([$soonest, $middle, $later] as $event) {
-            $response->assertSee('href="'.url('/events/'.$event->public_code).'"', false);
+            // Task 28 (OD-035): the buy action opens guest checkout for the event.
+            $response->assertSee('href="'.url('/events/'.$event->public_code.'/checkout').'"', false);
         }
         $response->assertSee('card--lead', false);
         $this->assertNoMarketplaceSamples($response);

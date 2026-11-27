@@ -61,6 +61,20 @@ The role names do not replace resource-level authorization. Every sensitive acti
 
 A browser redirect alone must never be treated as proof of payment.
 
+### 6.1.1 Guest checkout — Task 28 (OD-035)
+
+A buyer does not need an account. From the public home page:
+
+1. The visitor presses "টিকিট কিনুন" on an event and lands on `/events/{EV code}/checkout`.
+2. They choose ticket types and quantities (live prices and stock, the event's own `max_per_order`) and enter name, mobile number and email. Nothing asks for a password or a sign-up.
+3. The page creates a guest order (`POST /api/guest/orders`), which reserves stock exactly as an account order does, and shows the order code.
+4. A paid order goes to the event's payment gateway; a free order is confirmed at once (OD-019).
+5. The backend verifies the payment server-side, as in 6.1. Tickets are issued only then.
+6. The tickets, QR codes and PDF entry pass are emailed to the address the buyer gave.
+7. Any time later, order code + that email on `/tickets/lookup` list the tickets with PDF downloads.
+
+The buyer stays a guest: no account is created at any step, and a guest order never appears in any account. Guest tickets are ordinary tickets at the gate (same QR, same first-scan-wins rule). Whether the email reaches the address the buyer typed cannot be guaranteed; the lookup is the fallback (see OD-035, Known gap).
+
 ### 6.2 Organizer event management
 
 1. Organizer signs in.

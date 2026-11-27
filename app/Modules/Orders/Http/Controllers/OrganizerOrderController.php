@@ -39,9 +39,12 @@ final class OrganizerOrderController
 
         $query = DB::table('orders as o')
             ->join('events as e', 'e.id', '=', 'o.event_id')
-            ->join('users as u', 'u.id', '=', 'o.user_id')
+            // Task 28 (OD-035): a guest order has no users row. LEFT JOIN so it still lists, with the buyer's name and
+            // email in the same two fields an account order shows (the phone is not exposed here).
+            ->leftJoin('users as u', 'u.id', '=', 'o.user_id')
             ->select(['o.public_code', 'o.status', 'o.total_minor', 'o.currency', 'o.created_at', 'o.paid_at',
-                'e.id as event_id', 'e.public_code as event_code', 'e.title as event_title', 'u.name as customer_name', 'u.email as customer_email'])
+                'e.id as event_id', 'e.public_code as event_code', 'e.title as event_title',
+                DB::raw('COALESCE(u.name, o.buyer_name) as customer_name'), DB::raw('COALESCE(u.email, o.buyer_email) as customer_email')])
             ->orderByDesc('o.created_at')->orderBy('o.id');
 
         if (! empty($data['event'])) {
@@ -84,10 +87,11 @@ final class OrganizerOrderController
 
         $page = DB::table('tickets as t')
             ->join('ticket_types as tt', 'tt.id', '=', 't.ticket_type_id')
-            ->join('users as u', 'u.id', '=', 't.holder_user_id')
+            ->leftJoin('users as u', 'u.id', '=', 't.holder_user_id') // Task 28: a guest ticket has no holder account
             ->join('orders as o', 'o.id', '=', 't.order_id')
             ->where('t.event_id', $model->id)
-            ->select(['t.public_code', 't.status', 't.issued_at', 't.consumed_at', 'tt.name as ticket_type', 'u.name as holder_name', 'u.email as holder_email', 'o.public_code as order_code'])
+            ->select(['t.public_code', 't.status', 't.issued_at', 't.consumed_at', 'tt.name as ticket_type',
+                DB::raw('COALESCE(u.name, o.buyer_name) as holder_name'), DB::raw('COALESCE(u.email, o.buyer_email) as holder_email'), 'o.public_code as order_code'])
             ->orderBy('t.issued_at')->orderBy('t.id')
             ->paginate($data['per_page'] ?? 50);
         $iso = fn ($v) => $v ? Carbon::parse($v)->toIso8601ZuluString() : null;

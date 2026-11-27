@@ -30,6 +30,7 @@ final class TicketsIssuedMail extends Mailable
         public readonly string $startsAt,
         public readonly array $tickets,
         public readonly ?string $entryPassPdf = null, // Task 19: PDF bytes, or null to send without the attachment
+        public readonly bool $guest = false,          // Task 28: guest order; links go to the lookup page, not an account
     ) {}
 
     public function envelope(): Envelope
@@ -49,6 +50,7 @@ final class TicketsIssuedMail extends Mailable
                 'startsAt' => $this->startsAt,
                 'tickets' => $this->tickets,
                 'hasPdf' => $this->entryPassPdf !== null,
+                'guest' => $this->guest,
             ],
         );
     }

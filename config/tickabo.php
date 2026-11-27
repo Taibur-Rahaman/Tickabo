@@ -23,6 +23,11 @@ return [
         // within this window returns the original order. 24 h covers any client retry (a phone that lost signal and
         // retries the next morning) and is far longer than the 15-min hold. Minimum 1.
         'idempotency_key_ttl_hours' => (int) env('TICKABO_ORDER_IDEMPOTENCY_TTL_HOURS', 24),
+        // Task 28 (OD-035): POST /api/guest/orders, per client IP. Guests are also limited per buyer email + IP at
+        // rate_limit_per_user_per_minute. Lower than the signed-in IP ceiling because a guest order reserves stock
+        // without any sign-up; still roomy for many real buyers behind one carrier NAT address. Raise it for a big
+        // on-sale, lower it under attack.
+        'guest_rate_limit_per_ip_per_minute' => (int) env('RATE_LIMIT_GUEST_ORDERS_PER_IP_PER_MINUTE', 30),
     ],
 
     // OD-030 (Task 14): one-step gate staff onboarding with organizer-issued Gate Codes.
@@ -211,6 +216,11 @@ return [
         'account_url' => env('TICKET_ACCOUNT_URL'),
         // Operator resends (tickabo:resend-ticket-email) allowed per order per hour, so it cannot spam an address.
         'email_resend_per_hour' => (int) env('TICKET_EMAIL_RESEND_PER_HOUR', 3),
+        // Task 28 (OD-035): a guest's ticket email links here as <guest_lookup_url>?code=<OR-code>. Only the public
+        // order code is in the link; the buyer types their email on the page. Empty = APP_URL + /tickets/lookup.
+        'guest_lookup_url' => env('TICKET_GUEST_LOOKUP_URL'),
+        // How long a guest ticket's signed PDF link works. A new link is issued on every successful lookup.
+        'guest_pdf_link_ttl_hours' => (int) env('TICKET_GUEST_PDF_LINK_TTL_HOURS', 24),
     ],
 
     'auth' => [
@@ -239,6 +249,8 @@ return [
         'ticket_rotate_per_minute' => (int) env('RATE_LIMIT_TICKET_ROTATE_PER_MINUTE', 5),
         // Task 26: public refund-request endpoint, per IP.
         'refund_request_per_minute' => (int) env('RATE_LIMIT_REFUND_REQUEST_PER_MINUTE', 10),
+        // Task 28: guest ticket lookup (order code + email), per order code + IP. Three times this per IP alone.
+        'guest_lookup_per_minute' => (int) env('RATE_LIMIT_GUEST_LOOKUP_PER_MINUTE', 5),
     ],
 
     /*

@@ -106,10 +106,14 @@ final class ValidationOpsController
 
         $row = PublicCode::isValid('TK', 10, $code) ? DB::table('tickets as t')
             ->join('ticket_types as tt', 'tt.id', '=', 't.ticket_type_id')
-            ->join('users as u', 'u.id', '=', 't.holder_user_id')
+            // Task 28 (OD-035): a guest ticket has no holder account. LEFT JOIN so staff can still look it up (an inner
+            // join would answer "Not found" for a valid ticket); the name shown is the buyer's. Display only: the
+            // scan path and its guarantees are untouched.
+            ->leftJoin('users as u', 'u.id', '=', 't.holder_user_id')
+            ->join('orders as o', 'o.id', '=', 't.order_id')
             ->join('events as e', 'e.id', '=', 't.event_id')
             ->where('t.public_code', $code)->where('t.event_id', $event->id) // another event's ticket looks like no ticket
-            ->first(['t.id', 't.public_code', 't.status', 't.issued_at', 't.consumed_at', 'tt.name as ticket_type', 'u.name as holder_name', 'e.public_code as event_code', 'e.title as event_title'])
+            ->first(['t.id', 't.public_code', 't.status', 't.issued_at', 't.consumed_at', 'tt.name as ticket_type', DB::raw('COALESCE(u.name, o.buyer_name) as holder_name'), 'e.public_code as event_code', 'e.title as event_title'])
             : null;
 
         $this->audit->record('validation.ticket_lookup', $row ? 'info' : 'failure', $staff->id, 'ticket', $row?->id, [
