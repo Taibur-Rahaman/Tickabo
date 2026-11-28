@@ -4,88 +4,342 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex">
-    <title>Tickabo · Organizer dashboard</title>
-    {{-- OD-040 (sample). Non-secret runtime config only. Every event on this page comes from the authenticated
-         organizer API after sign-in; the shell itself holds no data and no links to any other panel. --}}
+    <title>Tickabo · Organizer</title>
+    {{-- Phase 3.3. Non-secret runtime config only. Everything shown after sign-in comes from the authenticated
+         /api/organizer/* endpoints. The two "signed-in" metas are only present on the response to a request that
+         carried an organizer's bearer token (see OrganizerDashboardController). --}}
     <meta name="tickabo-api" content="{{ $apiBase }}">
-    <link rel="stylesheet" href="/organizer-assets/organizer-dashboard.css?v={{ $version }}">
-    <script src="/organizer-assets/organizer-dashboard.js?v={{ $version }}" defer></script>
+    <meta name="tickabo-panel" content="{{ $panelUrl }}">
+    @if ($eventCode)
+        <meta name="tickabo-event-code" content="{{ $eventCode }}">
+    @endif
+    @if ($signedIn)
+        <meta name="tickabo-signed-in" content="1">
+    @endif
+    @if ($eventId)
+        <meta name="tickabo-event-id" content="{{ $eventId }}">
+    @endif
+    <link rel="stylesheet" href="/organizer-assets/dashboard.css">
+    <script src="/organizer-assets/dashboard.js" defer></script>
 </head>
 <body>
-<header class="top">
-    <div class="top-brand">
-        <span class="wordmark">Tickabo</span>
-        <span class="tag">Organizer</span>
-    </div>
-    <div class="top-user">
-        <span id="who" class="muted small"></span>
-        <button id="logoutBtn" class="btn" type="button" hidden>Sign out</button>
-    </div>
-</header>
-
-<div id="banner" class="banner" role="status" hidden></div>
+{{-- The bar and the message strip stay on screen together, so a result is visible wherever the page is scrolled. --}}
+<div class="top">
+    <header class="bar">
+        <a class="brand" id="homeLink" href="{{ $panelUrl }}">Tickabo <span class="pill">Organizer</span></a>
+        <div class="bar-right">
+            <span id="who" class="muted small"></span>
+            <button id="logoutBtn" class="btn ghost" type="button" hidden>Sign out</button>
+        </div>
+    </header>
+    <div id="banner" class="banner" role="status" aria-live="polite" hidden></div>
+</div>
 
 <main>
-    <section id="view-login" class="auth">
-        <h1>Organizer dashboard</h1>
-        <p class="lead muted">Sign in with your organizer account to see your events.</p>
+    {{-- ---------------------------------------------------------------- sign-in --}}
+    <section id="view-login" class="narrow">
+        <h1>Run your events from one place.</h1>
+        <p class="lead muted">Sign in with your organizer account.</p>
         <form id="loginForm" class="card stack" autocomplete="on">
-            <label class="field"><span>Email</span>
-                <input id="loginEmail" class="input" type="email" autocomplete="username" required></label>
-            <label class="field"><span>Password</span>
-                <input id="loginPassword" class="input" type="password" autocomplete="current-password" required></label>
-            <button id="loginBtn" class="btn primary" type="submit">Sign in</button>
+            <label>Email <input id="loginEmail" class="input" type="email" autocomplete="username" required></label>
+            <label>Password <input id="loginPassword" class="input" type="password" autocomplete="current-password" required></label>
+            <button class="btn primary" type="submit">Sign in</button>
         </form>
-        <p class="muted small">Organizer accounts are approved by the Tickabo team before they can be used here.</p>
+        <p class="muted small">You stay signed in until you close or reload this page.</p>
     </section>
 
-    <section id="view-forbidden" class="auth" hidden>
-        <p class="status-code">403</p>
-        <h1>Organizer accounts only</h1>
-        <p class="lead muted">This account is not an organizer account, so there is nothing to show here.</p>
-        <button id="forbiddenBackBtn" class="btn" type="button">Sign in with a different account</button>
-    </section>
+    {{-- ---------------------------------------------------------------- dashboard --}}
+    <section id="view-dashboard" hidden>
+        <h1>Your events</h1>
+        <p id="eventsInfo" class="lead muted"></p>
 
-    <section id="view-dashboard" class="dash" hidden>
-        <div class="dash-main">
-            <div class="page-head">
-                <h1>Your events</h1>
-                <div id="orgTags" class="tags"></div>
-                <p id="eventsMeta" class="muted"></p>
+        <div class="layout">
+            <div>
+                <ul id="eventList" class="event-list" aria-label="Your events"></ul>
+                <p id="eventsEmpty" class="empty" hidden>No events yet. Create your first draft with the form on this page.</p>
             </div>
 
-            <p id="eventsState" class="state muted" hidden></p>
-            <ul id="eventsList" class="events"></ul>
+            <aside class="stack">
+                <form id="createForm" class="card stack" autocomplete="off">
+                    <h2>Create an event</h2>
+                    <p class="muted small">Saved as a draft. Nobody can see or buy it yet.</p>
+                    <label id="createOrgRow" hidden>Organizer <select id="createOrg" class="input"></select></label>
+                    <label>Title <input id="createTitle" class="input" type="text" maxlength="200" required></label>
+                    <label>Venue <input id="createVenue" class="input" type="text" maxlength="200"></label>
+                    <label>Starts <input id="createStarts" class="input" type="datetime-local" required></label>
+                    <label>Ends <input id="createEnds" class="input" type="datetime-local" required></label>
+                    <p class="muted small">Times are in this device's time zone.</p>
+                    <button class="btn primary" type="submit">Create draft</button>
+                </form>
 
-            <section id="requestEventCard" class="soon-card" aria-disabled="true">
-                <div class="soon-head">
-                    <h2>Request a new event</h2>
-                    <span class="tag tag-soon">Coming soon</span>
+                <div class="card soon" id="requestEventCard" aria-disabled="true">
+                    <div class="row">
+                        <h2>Request a new event</h2>
+                        <span class="pill">Coming soon</span>
+                    </div>
+                    <p class="muted small">Send a new event to the Tickabo team for approval before it goes on sale.</p>
+                    <button class="btn" type="button" disabled>Request a new event</button>
                 </div>
-                <p>Every new event needs platform approval and an event fee. The platform sets the fee and approves
-                    each event manually. The request flow is coming next.</p>
-                <button class="btn" type="button" disabled>Request approval</button>
-            </section>
+
+                <div class="card soon" id="payoutCard" aria-disabled="true">
+                    <div class="row">
+                        <h2>Payouts</h2>
+                        <span class="pill">Coming soon</span>
+                    </div>
+                    <p class="muted small">Ask for your ticket sales to be paid out, and see past payouts.</p>
+                    <button class="btn" type="button" disabled>Request a payout</button>
+                </div>
+            </aside>
+        </div>
+    </section>
+
+    {{-- ---------------------------------------------------------------- one event --}}
+    <section id="view-event" hidden>
+        <p><a id="backLink" class="back" href="{{ $panelUrl }}">All events</a></p>
+        <h1 id="evTitle"></h1>
+        <p class="tags">
+            <span id="evCode" class="pill mono"></span>
+            <span id="evStatus" class="pill"></span>
+        </p>
+        <p id="evMeta" class="lead muted"></p>
+
+        <nav id="tabs" class="tabs" aria-label="Event sections">
+            <button type="button" class="tab" data-tab="types">Ticket types</button>
+            <button type="button" class="tab" data-tab="gates">Gates</button>
+            <button type="button" class="tab" data-tab="codes">Gate Codes</button>
+            <button type="button" class="tab" data-tab="staff">Staff</button>
+            <button type="button" class="tab" data-tab="orders">Orders &amp; tickets</button>
+            <button type="button" class="tab" data-tab="scans">Scans</button>
+            <button type="button" class="tab" data-tab="theme">Ticket theme</button>
+            <button type="button" class="tab" data-tab="gateways">Payment gateways</button>
+        </nav>
+
+        {{-- ticket types --}}
+        <div class="panel" id="panel-types" hidden>
+            <h2>Ticket types</h2>
+            <p id="typesTotals" class="muted small"></p>
+            <div class="scroll">
+                <table class="table">
+                    <thead><tr><th>Name</th><th>Status</th><th class="num">Price</th><th class="num">Total</th><th class="num">Sold</th><th class="num">Held</th><th class="num">Left</th><th class="num">Max per order</th><th>On sale</th><th></th></tr></thead>
+                    <tbody id="typesBody"></tbody>
+                </table>
+            </div>
+            <form id="typeEditForm" class="card grid" autocomplete="off" hidden>
+                <h3 id="typeEditTitle" class="span"></h3>
+                <label>Price (৳) <input id="typeEditPrice" class="input" type="number" min="0" step="0.01" required></label>
+                <label>Total quantity <input id="typeEditTotal" class="input" type="number" min="0" step="1" required></label>
+                <label>Max per order <input id="typeEditMax" class="input" type="number" min="1" step="1" required></label>
+                <label>Sale starts <input id="typeEditStarts" class="input" type="datetime-local"></label>
+                <label>Sale ends <input id="typeEditEnds" class="input" type="datetime-local"></label>
+                <p class="muted small span">Price and sale dates can only change before anything is sold or held. Quantity can go up any time.</p>
+                <div class="actions span">
+                    <button class="btn primary" type="submit">Save changes</button>
+                    <button id="typeEditCancel" class="btn ghost" type="button">Cancel</button>
+                </div>
+            </form>
+            <form id="typeForm" class="card grid" autocomplete="off">
+                <h3 class="span">Add a ticket type</h3>
+                <label>Name <input id="typeName" class="input" type="text" maxlength="100" required></label>
+                <label>Price (৳, 0 for free) <input id="typePrice" class="input" type="number" min="0" step="0.01" required></label>
+                <label>Quantity <input id="typeTotal" class="input" type="number" min="1" step="1" required></label>
+                <label>Max per order <input id="typeMax" class="input" type="number" min="1" step="1" placeholder="Default"></label>
+                <label>Sale starts <input id="typeStarts" class="input" type="datetime-local"></label>
+                <label>Sale ends <input id="typeEnds" class="input" type="datetime-local"></label>
+                <p class="muted small span">A ticket type needs sale dates before its event can go on sale.</p>
+                <div class="actions span"><button class="btn primary" type="submit">Add ticket type</button></div>
+            </form>
         </div>
 
-        <nav class="dash-nav" aria-label="Dashboard sections">
-            <ul class="nav-list">
-                <li class="nav-item is-current" aria-current="page"><span>Events</span></li>
-            </ul>
-            <p class="nav-label muted small">Coming soon</p>
-            <ul id="plannedNav" class="nav-list">
-                <li class="nav-item is-soon" aria-disabled="true"><span>Ticket types</span><span class="tag tag-soon">Soon</span></li>
-                <li class="nav-item is-soon" aria-disabled="true"><span>Gates</span><span class="tag tag-soon">Soon</span></li>
-                <li class="nav-item is-soon" aria-disabled="true"><span>Gate codes</span><span class="tag tag-soon">Soon</span></li>
-                <li class="nav-item is-soon" aria-disabled="true"><span>Staff</span><span class="tag tag-soon">Soon</span></li>
-                <li class="nav-item is-soon" aria-disabled="true"><span>Orders</span><span class="tag tag-soon">Soon</span></li>
-                <li class="nav-item is-soon" aria-disabled="true"><span>Scans</span><span class="tag tag-soon">Soon</span></li>
-                <li class="nav-item is-soon" aria-disabled="true"><span>Ticket themes</span><span class="tag tag-soon">Soon</span></li>
-                <li class="nav-item is-soon" aria-disabled="true"><span>Per-event gateways</span><span class="tag tag-soon">Soon</span></li>
-            </ul>
-            <p class="muted small">More sections arrive after this sample is approved.</p>
-        </nav>
+        {{-- gates --}}
+        <div class="panel" id="panel-gates" hidden>
+            <h2>Gates</h2>
+            <p class="muted small">Each entrance where tickets are scanned. A gate that has been used can be closed, not deleted.</p>
+            <div class="scroll">
+                <table class="table">
+                    <thead><tr><th>Gate</th><th>Status</th><th></th></tr></thead>
+                    <tbody id="gatesBody"></tbody>
+                </table>
+            </div>
+            <form id="gateForm" class="card inline" autocomplete="off">
+                <label>New gate <input id="gateName" class="input" type="text" maxlength="100" placeholder="e.g. North entrance" required></label>
+                <button class="btn primary" type="submit">Add gate</button>
+            </form>
+        </div>
+
+        {{-- gate codes --}}
+        <div class="panel" id="panel-codes" hidden>
+            <h2>Gate Codes</h2>
+            <p class="muted small">One code per gate. Give it to the people scanning there: they sign in on the scanner and type it once. A new code for a gate replaces the old one for new joins.</p>
+            <div id="codeReveal" class="card reveal" hidden>
+                <p class="small">Gate Code for <strong id="codeRevealGate"></strong>. It is shown once, so copy it now.</p>
+                <p id="codeRevealCode" class="code mono"></p>
+                <p class="small muted">Scanner: <span id="codeRevealUrl" class="mono"></span></p>
+                <div class="actions">
+                    <button id="codeCopyBtn" class="btn" type="button">Copy code</button>
+                    <button id="codeHideBtn" class="btn ghost" type="button">Done</button>
+                </div>
+            </div>
+            <div class="scroll">
+                <table class="table">
+                    <thead><tr><th>Gate</th><th>Status</th><th>Expires</th><th class="num">Joined</th><th>Issued</th><th></th></tr></thead>
+                    <tbody id="codesBody"></tbody>
+                </table>
+            </div>
+            <form id="codeForm" class="card inline" autocomplete="off">
+                <label>Gate <select id="codeGate" class="input" required></select></label>
+                <label>Expires (optional) <input id="codeExpires" class="input" type="datetime-local"></label>
+                <button class="btn primary" type="submit">Issue code</button>
+            </form>
+        </div>
+
+        {{-- staff --}}
+        <div class="panel" id="panel-staff" hidden>
+            <h2>Staff</h2>
+            <p class="muted small">People who can scan tickets at this event. Staff only scan; they cannot open this panel. The quick way to add someone is a Gate Code.</p>
+            <p id="staffInfo" class="muted small"></p>
+            <div class="scroll">
+                <table class="table">
+                    <thead><tr><th>Person</th><th>Gate</th><th>Device</th><th>Status</th><th>Shift</th><th></th></tr></thead>
+                    <tbody id="staffBody"></tbody>
+                </table>
+            </div>
+            <div class="pager"><button id="staffPrev" class="btn" type="button">Newer</button><button id="staffNext" class="btn" type="button">Older</button></div>
+            <form id="staffForm" class="card grid" autocomplete="off">
+                <h3 class="span">Add staff by hand</h3>
+                <label>Person <select id="staffUser" class="input"></select></label>
+                <label>Or their Tickabo account ID <input id="staffUserId" class="input mono" type="text" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"></label>
+                <label>Gate <select id="staffGate" class="input" required></select></label>
+                <label>Device <select id="staffDevice" class="input" required></select></label>
+                <label>Shift starts (optional) <input id="staffStarts" class="input" type="datetime-local"></label>
+                <label>Shift ends (optional) <input id="staffEnds" class="input" type="datetime-local"></label>
+                <p class="muted small span">The person needs a staff account and the device must be approved for your organizer.</p>
+                <div class="actions span"><button class="btn primary" type="submit">Add staff</button></div>
+            </form>
+        </div>
+
+        {{-- orders + tickets --}}
+        <div class="panel" id="panel-orders" hidden>
+            <h2>Orders</h2>
+            <form id="ordersFilter" class="inline" autocomplete="off">
+                <label>Status
+                    <select id="ordersStatus" class="input">
+                        <option value="">All</option>
+                        <option value="paid">Paid</option>
+                        <option value="pending_payment">Awaiting payment</option>
+                        <option value="payment_review">In review</option>
+                        <option value="payment_failed">Payment failed</option>
+                        <option value="expired">Expired</option>
+                        <option value="cancelled">Cancelled</option>
+                        <option value="refunded">Refunded</option>
+                    </select>
+                </label>
+            </form>
+            <p id="ordersInfo" class="muted small"></p>
+            <div class="scroll">
+                <table class="table">
+                    <thead><tr><th>Order</th><th>Status</th><th class="num">Total</th><th>Customer</th><th>Placed</th><th>Paid</th></tr></thead>
+                    <tbody id="ordersBody"></tbody>
+                </table>
+            </div>
+            <div class="pager"><button id="ordersPrev" class="btn" type="button">Newer</button><button id="ordersNext" class="btn" type="button">Older</button></div>
+
+            <h2>Tickets</h2>
+            <p id="ticketsInfo" class="muted small"></p>
+            <div class="scroll">
+                <table class="table">
+                    <thead><tr><th>Ticket</th><th>Type</th><th>Holder</th><th>Status</th><th>Order</th><th>Issued</th><th>Used</th></tr></thead>
+                    <tbody id="ticketsBody"></tbody>
+                </table>
+            </div>
+            <div class="pager"><button id="ticketsPrev" class="btn" type="button">Earlier</button><button id="ticketsNext" class="btn" type="button">Later</button></div>
+        </div>
+
+        {{-- scans + stats --}}
+        <div class="panel" id="panel-scans" hidden>
+            <h2>Scans</h2>
+            <div id="statsTiles" class="tiles"></div>
+            <div class="scroll">
+                <table class="table">
+                    <thead><tr><th>Gate</th><th>Status</th><th class="num">Let in</th></tr></thead>
+                    <tbody id="statsGatesBody"></tbody>
+                </table>
+            </div>
+            <form id="scansFilter" class="inline" autocomplete="off">
+                <label>Result
+                    <select id="scansResult" class="input">
+                        <option value="">All</option>
+                        <option value="valid">Let in</option>
+                        <option value="already_used">Already used</option>
+                        <option value="invalid">Not a valid ticket</option>
+                        <option value="wrong_event">Wrong event</option>
+                        <option value="ticket_not_active">Ticket not active</option>
+                        <option value="review_required">Needs review</option>
+                        <option value="event_ended">Event ended</option>
+                    </select>
+                </label>
+                <label>Gate <select id="scansGate" class="input"><option value="">All gates</option></select></label>
+            </form>
+            <p id="scansInfo" class="muted small"></p>
+            <div class="scroll">
+                <table class="table">
+                    <thead><tr><th>When</th><th>Ticket</th><th>Result</th><th>Gate</th><th>Scanned by</th><th>Device</th><th>Mode</th></tr></thead>
+                    <tbody id="scansBody"></tbody>
+                </table>
+            </div>
+            <div class="pager"><button id="scansPrev" class="btn" type="button">Newer</button><button id="scansNext" class="btn" type="button">Older</button></div>
+        </div>
+
+        {{-- ticket theme --}}
+        <div class="panel" id="panel-theme" hidden>
+            <h2>Ticket theme</h2>
+            <p class="muted small">How this event's tickets look. It changes the look only, for tickets already issued too. The QR code never changes.</p>
+            <form id="themeForm" class="stack" autocomplete="off">
+                <div id="themeChoices" class="choices" role="radiogroup" aria-label="Theme"></div>
+                <div id="themeCustom" class="card grid" hidden>
+                    <label>Main colour <input id="themePrimary" class="input color" type="color" value="#111827"></label>
+                    <label>Accent colour <input id="themeAccent" class="input color" type="color" value="#2563EB"></label>
+                    <label>Layout <select id="themeLayout" class="input"></select></label>
+                </div>
+                <div class="actions"><button class="btn primary" type="submit">Save theme</button></div>
+            </form>
+            <form id="bannerForm" class="card stack" autocomplete="off">
+                <h3>Banner or logo</h3>
+                <p id="bannerInfo" class="muted small"></p>
+                <input id="bannerFile" class="input" type="file" accept="image/png,image/jpeg,image/webp" aria-label="Banner image">
+                <div class="actions">
+                    <button class="btn" type="submit">Upload banner</button>
+                    <button id="bannerRemove" class="btn ghost" type="button" hidden>Remove banner</button>
+                </div>
+            </form>
+            <h3>Preview</h3>
+            <iframe id="themePreview" class="preview" sandbox="" title="Ticket preview"></iframe>
+        </div>
+
+        {{-- payment gateways --}}
+        <div class="panel" id="panel-gateways" hidden>
+            <h2>Payment gateways</h2>
+            <p class="muted small">Which payment methods buyers can use for this event. An event with paid tickets needs at least one before it can go on sale.</p>
+            <p id="gatewaysOffered" class="small"></p>
+            <form id="gatewaysForm" class="card stack" autocomplete="off">
+                <div id="gatewaysChoices" class="stack"></div>
+                <p id="gatewaysNote" class="muted small" hidden></p>
+                <div class="actions"><button id="gatewaysSave" class="btn primary" type="submit">Save payment gateways</button></div>
+            </form>
+        </div>
     </section>
 </main>
+
+{{-- One shared dialog for every action that needs a written reason (revoking a Gate Code or a staff member). --}}
+<dialog id="reasonDialog" class="dialog">
+    <form id="reasonForm" method="dialog" class="stack">
+        <h2 id="reasonTitle"></h2>
+        <p id="reasonText" class="muted small"></p>
+        <label>Reason <input id="reasonInput" class="input" type="text" minlength="3" maxlength="500" required></label>
+        <div class="actions">
+            <button id="reasonOk" class="btn primary" type="submit" value="ok">Confirm</button>
+            <button id="reasonCancel" class="btn ghost" type="button">Cancel</button>
+        </div>
+    </form>
+</dialog>
 </body>
 </html>

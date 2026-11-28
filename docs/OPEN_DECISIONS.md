@@ -411,7 +411,7 @@ The lookup page is the deliberate fallback: order code + the email typed at chec
 
 ## OD-040 — organizer dashboard sample (shell + events list)
 
-Status: **Sample, pending owner approval.** One page only. The rest of the dashboard is not built and must not be until the owner approves this page.
+Status: **Superseded by Phase 3.3 (full dashboard build, rebased onto main 9136cf42).** The sample files (sample controller, `organizer-dashboard.{js,css}`, sample test + Node harness) were removed when the full build landed; the live pages are the Phase 3.3 shell (`dashboard.{js,css}`) with tests in `tests/Feature/Events/OrganizerDashboardTest.php`. The record below is kept as the sample's history.
 
 - **OD-017 / OD-037 conflict, resolved by the owner (2026-11-27 ~04:44 +06).** OD-037 (owner, voice call 2026-11-27) says opening a new event needs platform approval AND a fee; OD-017 said organizers publish their own events with no approval step in v1. **OD-037 stands. OD-017 is superseded for event creation.** The admin sets the fee (amount not set yet), the organizer requests, the admin settles the payment with the organizer manually and then approves; only then can the organizer run that event. Each event needs its own approval + fee.
 - **OD-037 as briefed for this task** (it has no entry of its own in this file yet): (1) organizer signup is admin-approved, with ID proof checked manually; (2) a new event needs approval + fee, as above; (3) staff get the QR scanner only and never the organizer or admin panel; (4) the admin sign-in lives on the admin sign-in page only, never on a public page and never linked from this dashboard; (5) links exist only inside a role's own area, with no cross-role access and no shared sign-in across roles.
