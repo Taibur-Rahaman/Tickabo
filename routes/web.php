@@ -4,6 +4,8 @@ use App\Modules\Orders\Http\Controllers\PayoutRequestController;
 use App\Modules\Orders\Http\Controllers\RefundRequestController;
 use App\Modules\Orders\Http\Controllers\RefundRequestQueueController;
 use App\Modules\Audit\Http\Controllers\HistoryController;
+use App\Modules\Identity\Http\Controllers\Admin\OrganizerApplicationQueueController;
+use App\Modules\Identity\Http\Controllers\OrganizerApplicationController;
 use App\Modules\Identity\Http\Controllers\AdminLoginController;
 use App\Modules\Identity\Http\Controllers\ResetPasswordPageController;
 use App\Modules\Marketplace\Http\Controllers\CalendarFileController;
@@ -69,6 +71,12 @@ Route::get('/refund-requests', [RefundRequestQueueController::class, 'page'])->w
 // the page; it signs in through /api/auth/login and uses /api/admin/payout-requests with the bearer token.
 // No session/cookie/CSRF middleware.
 Route::get('/payout-requests', [PayoutRequestController::class, 'page'])->withoutMiddleware('web')->name('payout.requests.page');
+
+// Phase 3.2 (OD-037): organizer-application review queue + applicant status page. Same shell pattern as
+// /refund-requests: no data in the page; sign in through /api/auth/login, then the API with the bearer token in memory only.
+// No session/cookie/CSRF middleware.
+Route::get('/admin/organizer-applications', [OrganizerApplicationQueueController::class, 'page'])->withoutMiddleware('web')->name('admin.organizer-applications.page');
+Route::get('/organizer-application', [OrganizerApplicationController::class, 'page'])->withoutMiddleware('web')->name('organizer-application.page');
 
 // Task 6: PWA gate scanner. Public shell (no secrets in it); every API call it makes is authenticated.
 // No session/cookie/CSRF middleware: the scanner talks to the API with bearer + device tokens only.

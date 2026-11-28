@@ -431,6 +431,39 @@ The lookup page is the deliberate fallback: order code + the email typed at chec
 - Guest cancel of a pending order (it expires on its own after 15 minutes), guest order history, "claim this order into an account", an email-typo confirmation step, and refusing ended events for account checkout too.
 - `/events/{code}` (event detail page) so calendar links stop pointing at a 404.
 
+## OD-037 — organizer applicant flow: ID proof + review queue (Phase 3.2)
+
+Status: **Applicant flow built.** The event fee + approval flow is NOT built here — that is a separate
+later task (Phase 3.1); until it lands, `POST /api/organizer/events` and `POST …/publish` still work for
+any organizer without approval or fee (same as the OD-040 note).
+
+- **Flow.** A customer signs up (Task 25 landing, Customer role only), then submits ID proof at
+  `GET /organizer-application`: `document_type` (`nid` | `trade_licence` | `other`) + one file
+  (image/PDF, up to 10 MB). One pending application per user — a second pending one is 409.
+  An admin reviews at `GET /admin/organizer-applications` (pending first): approve creates an
+  Organizer (name = applicant name, status active) and grants the organizer role through
+  `RoleAssignmentService::change` — the same path `UserAdminController` uses. Reject needs a reason
+  (3–500 chars) and grants nothing. A decided application cannot be decided again (422).
+- **Who can approve.** The queue lists/rejects for a Super Admin or an Admin with the
+  `organizer.applications.review` grant. Approving ALSO needs the roles grant (`admin.roles.manage`),
+  because the role grant goes through the shared service: a review-only Admin gets 403 at approve
+  time (with a denied audit row) and sees the server's message.
+- **ID proof storage.** The file lives on the local disk only
+  (`organizer-applications/{user_id}/<uuid>.<ext>`), served to admins through
+  `GET /api/admin/organizer-applications/{id}/document` (download name `id-proof.<ext>`). No public
+  URL reaches it and no signed URL is ever generated for these files. What counts as ID proof is
+  still TBD by the owner (admin judges manually). No email is sent — the admin contacts the
+  applicant manually.
+- **State.** The application table is the source of truth for the pending state; `organizers.status`
+  is not extended. Audit literals `organizer.application.submitted` / `.approved` / `.rejected` are
+  recorded literally but are NOT in `ActivityQuery::APPROVAL_ACTIONS`, so they do not show in
+  organizer history. No throttle on the submit route (admin routes sit under `throttle:admin`).
+- **Pages.** `GET /organizer-application` (applicant status + upload, `public/applicant-assets/`) and
+  `GET /admin/organizer-applications` (review queue). Same shell pattern as `/refund-requests`:
+  no data in the page, sign-in through `/api/auth/login`, token in memory only, no cross-panel links.
+- **Tests.** `tests/Feature/OrganizerApplicationTest.php` (10 API tests) +
+  `tests/Feature/OrganizerApplicationPagesTest.php` (3 page tests).
+
 ## OD-040 — organizer dashboard sample (shell + events list)
 
 Status: **Superseded by Phase 3.3 (full dashboard build, rebased onto main 9136cf42).** The sample files (sample controller, `organizer-dashboard.{js,css}`, sample test + Node harness) were removed when the full build landed; the live pages are the Phase 3.3 shell (`dashboard.{js,css}`) with tests in `tests/Feature/Events/OrganizerDashboardTest.php`. The record below is kept as the sample's history.

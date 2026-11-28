@@ -1,0 +1,158 @@
+/* Tickabo organizer application (Phase 3.2, OD-037). Vanilla JS, no build step.
+ * The bearer token lives in memory only (never Web Storage, never a URL): reloading the page asks to sign in again.
+ * The applicant signs in, sees their own latest application (or none), and submits ID proof when they have no
+ * pending application. A rejected application may be re-submitted; an approved one cannot be (the account is
+ * already an organizer). All data comes from the authenticated API; the page itself holds nothing.
+ */
+(function () {
+    'use strict';
+    const $ = (id) => document.getElementById(id);
+    const meta = (n) => (document.querySelector('meta[name="' + n + '"]') || {}).content || '';
+    const API = meta('tickabo-api');
+    const S = { token: null };
+    const TYPE_LABELS = { nid: 'National ID (NID)', trade_licence: 'Trade licence', other: 'Other document' };
+
+    function banner(text, kind) {
+        const b = $('banner');
+        b.textContent = text || '';
+        b.className = 'banner ' + (kind || '');
+        b.hidden = !text;
+    }
+
+    async function api(path, opts) {
+        opts = opts || {};
+        const headers = { Accept: 'application/json' };
+        if (S.token) headers.Authorization = 'Bearer ' + S.token;
+        const isForm = opts.form instanceof FormData;
+        if (opts.body) headers['Content-Type'] = 'application/json';
+        const res = await fetch(API + path, {
+            method: opts.method || 'GET', headers,
+            body: isForm ? opts.form : (opts.body ? JSON.stringify(opts.body) : undefined),
+            credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
+        });
+        let data = null;
+        try { data = await res.json(); } catch (e) { /* empty */ }
+        return { status: res.status, ok: res.ok, data: data || {} };
+    }
+
+    function handleError(r) {
+        if (r.status === 401) { signedOut('Your sign-in expired. Please sign in again.'); return true; }
+        if (r.status === 403) { banner('This account cannot apply to be an organizer.', 'bad'); return true; }
+        if (r.status === 429) { banner('Too many requests. Wait a minute.', 'warn'); return true; }
+        if (!r.ok) { banner('Something went wrong (' + r.status + ').', 'bad'); return true; }
+        return false;
+    }
+
+    function localTime(iso) {
+        const d = new Date(iso);
+        return isNaN(d) ? iso : d.toLocaleString();
+    }
+
+    function showStatus(app) {
+        const box = $('statusBox');
+        const none = $('noApplication');
+        const form = $('uploadForm');
+        if (!app) {
+            box.hidden = true;
+            none.hidden = false;
+            form.hidden = false;
+            return;
+        }
+        none.hidden = true;
+        box.hidden = false;
+        $('statusType').textContent = TYPE_LABELS[app.document_type] || app.document_type;
+        const pill = $('statusPill');
+        pill.textContent = app.status;
+        pill.className = 'status-' + app.status;
+        $('statusSubmitted').textContent = localTime(app.submitted_at);
+        const reasonRow = $('statusReasonRow');
+        if (app.review_reason) {
+            reasonRow.hidden = false;
+            $('statusReason').textContent = app.review_reason;
+        } else {
+            reasonRow.hidden = true;
+        }
+        if (app.status === 'approved') {
+            $('statusNote').textContent = 'Approved — your account is now an organizer. You can open the organizer dashboard from your account.';
+            form.hidden = true;
+        } else if (app.status === 'pending') {
+            $('statusNote').textContent = 'Your application is waiting for the Tickabo team to check it. They will contact you.';
+            form.hidden = true;
+        } else {
+            $('statusNote').textContent = 'This application was not approved. You may submit ID proof again below.';
+            form.hidden = false;
+        }
+    }
+
+    async function loadMine() {
+        const r = await api('/organizer-applications/mine');
+        if (handleError(r)) return;
+        banner('');
+        showStatus(r.data.data || null);
+    }
+
+    async function submit(ev) {
+        ev.preventDefault();
+        const file = $('docFile').files[0];
+        if (!file) { banner('Choose the file that proves who you are.', 'warn'); return; }
+        const form = new FormData();
+        form.append('document_type', $('docType').value);
+        form.append('document', file);
+        const r = await api('/organizer-applications', { method: 'POST', form });
+        if (r.status === 409) {
+            banner('You already have a pending application.', 'warn');
+            await loadMine();
+            return;
+        }
+        if (r.status === 422) {
+            const errs = r.data.errors || {};
+            const first = Object.values(errs)[0];
+            banner((first && first[0]) || (r.data.message || 'Check the form.'), 'warn');
+            return;
+        }
+        if (handleError(r)) return;
+        $('uploadForm').reset();
+        banner('Application sent. The Tickabo team will check it and contact you.', 'ok');
+        await loadMine();
+    }
+
+    function signedOut(msg) {
+        S.token = null;
+        $('view-login').hidden = false;
+        $('view-application').hidden = true;
+        $('logoutBtn').hidden = true;
+        $('who').textContent = '';
+        banner(msg || '', msg ? 'warn' : '');
+    }
+
+    async function login(ev) {
+        ev.preventDefault();
+        const email = $('loginEmail').value.trim();
+        const password = $('loginPassword').value;
+        $('loginPassword').value = '';
+        try {
+            S.token = null;
+            const r = await api('/auth/login', { method: 'POST', body: { email, password, token_name: 'organizer-application' } });
+            if (r.status !== 200) return banner(r.status === 429 ? 'Too many attempts. Wait a minute.' : 'Sign-in failed.', 'bad');
+            S.token = r.data.token;
+            const me = await api('/auth/me');
+            $('who').textContent = me.ok ? (me.data.data.name || '') : '';
+            $('view-login').hidden = true;
+            $('view-application').hidden = false;
+            $('logoutBtn').hidden = false;
+            banner('');
+            await loadMine();
+        } catch (e) { banner('No connection.', 'warn'); }
+    }
+
+    async function logout() {
+        try { if (S.token) await api('/auth/logout', { method: 'POST' }); } catch (e) { /* offline */ }
+        signedOut();
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        $('loginForm').addEventListener('submit', login);
+        $('logoutBtn').addEventListener('click', logout);
+        $('uploadForm').addEventListener('submit', submit);
+    });
+})();

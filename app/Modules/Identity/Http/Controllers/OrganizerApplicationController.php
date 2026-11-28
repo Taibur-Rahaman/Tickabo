@@ -1,0 +1,99 @@
+<?php
+
+namespace App\Modules\Identity\Http\Controllers;
+
+use App\Modules\Audit\Services\AuditLogger;
+use App\Modules\Identity\Models\OrganizerApplication;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
+
+/**
+ * Phase 3.2 (OD-037): organizer applicant flow. A signed-in user submits ID proof; an admin
+ * reviews it through the admin queue. Registration still creates CUSTOMER only — approval must
+ * NEVER create a self-serve organizer role (the role is granted by the admin queue, same path
+ * UserAdminController uses). No email is sent; the admin contacts the applicant manually.
+ */
+final class OrganizerApplicationController
+{
+    private const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; "
+        ."connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+    public function __construct(private readonly AuditLogger $audit) {}
+
+    public function page(): Response
+    {
+        return response()->view('organizer-application', [
+            'apiBase' => rtrim(url('/api'), '/'),
+        ])->withHeaders([
+            'Content-Security-Policy' => self::CSP,
+            'X-Content-Type-Options' => 'nosniff',
+            'X-Frame-Options' => 'DENY',
+            'Referrer-Policy' => 'no-referrer',
+            'Cache-Control' => 'no-cache, no-store',
+        ]);
+    }
+
+    /**
+     * Submit ID proof. One open application per user — a second pending one is 409. The file is
+     * stored on the local disk under an unguessable hash name; it is never reachable by a public URL.
+     */
+    public function store(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $data = $request->validate([
+            'document_type' => ['required', Rule::in(OrganizerApplication::DOCUMENT_TYPES)],
+            'document' => ['required', 'file', 'mimes:jpg,jpeg,png,webp,pdf', 'max:10240'],
+        ]);
+
+        $open = OrganizerApplication::query()
+            ->where('user_id', $user->id)->where('status', OrganizerApplication::STATUS_PENDING)->exists();
+        if ($open) {
+            return response()->json(['message' => 'You already have a pending application.'], 409);
+        }
+
+        // Uuid name + the original extension (openable when downloaded), still unguessable as a path.
+        $path = Storage::disk('local')->putFileAs(
+            'organizer-applications/'.$user->id,
+            $request->file('document'),
+            Str::uuid()->toString().'.'.$request->file('document')->getClientOriginalExtension()
+        );
+        $app = OrganizerApplication::create([
+            'user_id' => $user->id,
+            'document_type' => $data['document_type'],
+            'document_path' => $path,
+            'status' => OrganizerApplication::STATUS_PENDING,
+        ]);
+        $this->audit->record('organizer.application.submitted', 'success', $user->id, 'organizer_application', $app->id, [
+            'document_type' => $data['document_type'],
+        ]);
+
+        return response()->json(['data' => $this->row($app)], 201);
+    }
+
+    /** The signed-in user's own application (latest), if any — nothing of anyone else's. */
+    public function mine(Request $request): JsonResponse
+    {
+        $app = OrganizerApplication::query()->where('user_id', $request->user()->id)
+            ->orderByDesc('created_at')->orderBy('id')->first();
+
+        return response()->json(['data' => $app ? $this->row($app) : null]);
+    }
+
+    /** @return array<string, mixed> */
+    private function row(OrganizerApplication $app): array
+    {
+        return [
+            'id' => $app->id,
+            'user_id' => $app->user_id,
+            'document_type' => $app->document_type,
+            'status' => $app->status,
+            'review_reason' => $app->review_reason,
+            'submitted_at' => $app->created_at?->toIso8601String(),
+            'updated_at' => $app->updated_at?->toIso8601String(),
+        ];
+    }
+}

@@ -1,0 +1,9 @@
+/* Tickabo organizer application page. Builds on history-assets/history.css. */
+.card { border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin: 12px 0; background: var(--panel); }
+.status-pending { color: var(--used); font-weight: 700; }
+.status-approved { color: var(--good); font-weight: 700; }
+.status-rejected { color: var(--bad); font-weight: 700; }
+.kv { display: grid; gap: 6px; margin: 0; }
+.kv > div { display: grid; grid-template-columns: 140px 1fr; gap: 12px; }
+.kv dt { color: var(--muted); }
+.kv dd { margin: 0; }

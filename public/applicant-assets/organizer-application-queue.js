@@ -1,0 +1,230 @@
+/* Tickabo organizer-application review queue (Phase 3.2, OD-037). Vanilla JS, no build step.
+ * The bearer token lives in memory only (never Web Storage, never a URL): reloading the page asks to sign in again.
+ * An admin with the organizer.applications.review grant lists applications, pending first, downloads the ID
+ * proof (a token-authenticated fetch, saved as a file — no public URL ever reaches it), and approves or rejects.
+ * Approving creates the organizer and grants the organizer role; rejecting needs a reason. A Super Admin
+ * approves directly; an Admin who only holds the review grant is refused at approve time (the role grant
+ * itself needs the roles grant) and sees the server's message.
+ */
+(function () {
+    'use strict';
+    const $ = (id) => document.getElementById(id);
+    const meta = (n) => (document.querySelector('meta[name="' + n + '"]') || {}).content || '';
+    const API = meta('tickabo-api');
+    const S = { token: null, page: 1, lastPage: 1 };
+    const TYPE_LABELS = { nid: 'National ID (NID)', trade_licence: 'Trade licence', other: 'Other document' };
+
+    function banner(text, kind) {
+        const b = $('banner');
+        b.textContent = text || '';
+        b.className = 'banner ' + (kind || '');
+        b.hidden = !text;
+    }
+
+    async function api(path, opts) {
+        opts = opts || {};
+        const headers = { Accept: 'application/json' };
+        if (S.token) headers.Authorization = 'Bearer ' + S.token;
+        if (opts.body) headers['Content-Type'] = 'application/json';
+        const res = await fetch(API + path, {
+            method: opts.method || 'GET', headers, body: opts.body ? JSON.stringify(opts.body) : undefined,
+            credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
+        });
+        let data = null;
+        try { data = await res.json(); } catch (e) { /* empty */ }
+        return { status: res.status, ok: res.ok, data: data || {}, res };
+    }
+
+    function handleError(r) {
+        if (r.status === 401) { signedOut('Your sign-in expired. Please sign in again.'); return true; }
+        if (r.status === 403) { banner((r.data && r.data.message) || 'This account cannot review organizer applications.', 'bad'); return true; }
+        if (r.status === 422) { banner((r.data && r.data.message) || 'Check the request.', 'warn'); return true; }
+        if (r.status === 429) { banner('Too many requests. Wait a minute.', 'warn'); return true; }
+        if (!r.ok) { banner('Something went wrong (' + r.status + ').', 'bad'); return true; }
+        return false;
+    }
+
+    function cell(tr, text, cls) {
+        const td = document.createElement('td');
+        td.textContent = text === null || text === undefined ? '' : String(text);
+        if (cls) td.className = cls;
+        tr.appendChild(td);
+        return td;
+    }
+
+    function localTime(iso) {
+        const d = new Date(iso);
+        return isNaN(d) ? iso : d.toLocaleString();
+    }
+
+    function params() {
+        const p = new URLSearchParams();
+        const status = $('fStatus').value;
+        if (status) p.set('status', status);
+        p.set('page', String(S.page));
+        p.set('per_page', '25');
+        return p.toString();
+    }
+
+    async function loadQueue() {
+        const r = await api('/admin/organizer-applications?' + params());
+        if (handleError(r)) return;
+        banner('');
+        const body = $('queueBody');
+        body.textContent = '';
+        const rows = r.data.data || [];
+        S.lastPage = (r.data.meta && r.data.meta.last_page) || 1;
+        const total = (r.data.meta && r.data.meta.total) || 0;
+        $('pageInfo').textContent = total ? ('Page ' + S.page + ' of ' + S.lastPage + ' · ' + total + ' applications, pending first') : 'No applications match these filters.';
+        $('prevBtn').disabled = S.page <= 1;
+        $('nextBtn').disabled = S.page >= S.lastPage;
+        rows.forEach((app) => {
+            const tr = body.insertRow();
+            cell(tr, localTime(app.submitted_at));
+            cell(tr, app.applicant ? (app.applicant.name + ' · ' + app.applicant.email) : '');
+            cell(tr, TYPE_LABELS[app.document_type] || app.document_type);
+            const statusTd = cell(tr, app.status);
+            statusTd.className = 'status-' + app.status;
+            cell(tr, app.review_reason || '');
+            const actions = document.createElement('td');
+            const dl = document.createElement('button');
+            dl.className = 'btn small';
+            dl.type = 'button';
+            dl.textContent = 'Download ID proof';
+            dl.addEventListener('click', () => downloadDocument(app));
+            actions.appendChild(dl);
+            if (app.status === 'pending') {
+                const ap = document.createElement('button');
+                ap.className = 'btn small approve';
+                ap.type = 'button';
+                ap.textContent = 'Approve';
+                ap.addEventListener('click', () => openDecision(tr, app, true));
+                const rj = document.createElement('button');
+                rj.className = 'btn small reject';
+                rj.type = 'button';
+                rj.textContent = 'Reject';
+                rj.addEventListener('click', () => openDecision(tr, app, false));
+                actions.append(ap, ' ', rj);
+            }
+            tr.appendChild(actions);
+        });
+    }
+
+    async function downloadDocument(app) {
+        try {
+            const res = await fetch(API + '/admin/organizer-applications/' + app.id + '/document', {
+                headers: { Authorization: 'Bearer ' + S.token, Accept: '*/*' },
+                credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
+            });
+            if (res.status === 401) { signedOut('Your sign-in expired. Please sign in again.'); return; }
+            if (!res.ok) { banner('The ID file could not be downloaded (' + res.status + ').', 'bad'); return; }
+            const blob = await res.blob();
+            const disp = res.headers.get('Content-Disposition') || '';
+            const m = /filename="?([^";]+)"?/.exec(disp);
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = m ? m[1] : 'id-proof';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+        } catch (e) { banner('No connection.', 'warn'); }
+    }
+
+    function openDecision(tr, app, approve) {
+        closeDecision();
+        const row = document.createElement('tr');
+        row.id = 'decisionRow';
+        const td = document.createElement('td');
+        td.colSpan = 6;
+        td.className = 'decision';
+        const label = document.createElement('div');
+        label.className = 'muted small';
+        label.textContent = approve
+            ? 'Approve — creates an organizer account for ' + (app.applicant ? app.applicant.name : 'this applicant') + ' and grants the organizer role. Reason is optional.'
+            : 'Reject — no organizer account is created. A reason is required.';
+        const input = document.createElement('input');
+        input.className = 'input';
+        input.type = 'text';
+        input.maxLength = 500;
+        input.placeholder = approve ? 'Reason (optional)' : 'Why is this application rejected?';
+        input.setAttribute('aria-label', 'Decision reason');
+        const confirm = document.createElement('button');
+        confirm.className = 'btn primary small';
+        confirm.type = 'button';
+        confirm.textContent = 'Confirm ' + (approve ? 'approve' : 'reject');
+        const cancel = document.createElement('button');
+        cancel.className = 'btn small';
+        cancel.type = 'button';
+        cancel.textContent = 'Cancel';
+        cancel.addEventListener('click', closeDecision);
+        confirm.addEventListener('click', () => decide(app, approve, input.value.trim()));
+        td.append(label, input, ' ', confirm, ' ', cancel);
+        row.appendChild(td);
+        tr.after(row);
+        input.focus();
+    }
+
+    function closeDecision() {
+        const old = document.getElementById('decisionRow');
+        if (old) old.remove();
+    }
+
+    async function decide(app, approve, reason) {
+        if (!approve && reason.length < 3) { banner('A reason is required to reject an application.', 'warn'); return; }
+        const body = {};
+        if (reason) body.reason = reason;
+        const r = await api('/admin/organizer-applications/' + app.id + '/' + (approve ? 'approve' : 'reject'), { method: 'POST', body });
+        if (handleError(r)) return;
+        if (r.status === 422) {
+            banner((r.data && r.data.message) || 'This application has already been decided.', 'warn');
+            return;
+        }
+        closeDecision();
+        banner(approve ? 'Application approved. The organizer account is created.' : 'Application rejected.', 'ok');
+        await loadQueue();
+    }
+
+    function signedOut(msg) {
+        S.token = null;
+        $('view-login').hidden = false;
+        $('view-queue').hidden = true;
+        $('logoutBtn').hidden = true;
+        $('who').textContent = '';
+        banner(msg || '', msg ? 'warn' : '');
+    }
+
+    async function login(ev) {
+        ev.preventDefault();
+        const email = $('loginEmail').value.trim();
+        const password = $('loginPassword').value;
+        $('loginPassword').value = '';
+        try {
+            S.token = null;
+            const r = await api('/auth/login', { method: 'POST', body: { email, password, token_name: 'organizer-application-queue' } });
+            if (r.status !== 200) return banner(r.status === 429 ? 'Too many attempts. Wait a minute.' : 'Sign-in failed.', 'bad');
+            S.token = r.data.token;
+            const me = await api('/auth/me');
+            $('who').textContent = me.ok ? (me.data.data.name || '') : '';
+            $('view-login').hidden = true;
+            $('view-queue').hidden = false;
+            $('logoutBtn').hidden = false;
+            banner('');
+            S.page = 1;
+            await loadQueue();
+        } catch (e) { banner('No connection.', 'warn'); }
+    }
+
+    async function logout() {
+        try { if (S.token) await api('/auth/logout', { method: 'POST' }); } catch (e) { /* offline */ }
+        signedOut();
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        $('loginForm').addEventListener('submit', login);
+        $('logoutBtn').addEventListener('click', logout);
+        $('filters').addEventListener('submit', (ev) => { ev.preventDefault(); closeDecision(); S.page = 1; loadQueue(); });
+        $('prevBtn').addEventListener('click', () => { if (S.page > 1) { S.page--; loadQueue(); } });
+        $('nextBtn').addEventListener('click', () => { if (S.page < S.lastPage) { S.page++; loadQueue(); } });
+    });
+})();
