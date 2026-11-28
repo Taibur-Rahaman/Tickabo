@@ -3,6 +3,7 @@
 namespace Tests\Support;
 
 use App\Modules\Events\Models\Event;
+use App\Modules\Events\Models\EventApprovalRequest;
 use App\Modules\Events\Models\Gate;
 use App\Modules\Events\Models\StaffAssignment;
 use App\Modules\Identity\Models\Device;
@@ -63,8 +64,23 @@ trait BuildsTickabo
         return [$event, $gateA, $type, $gateB];
     }
 
-    /** Task 27 (OD-034): the event offers these gateways at checkout (direct write; the API path is tested separately). */
-    protected function offerGateways(Event $event, string ...$keys): void
+    /**
+     * Phase 3.1 (OD-037): request + approve an event through the real APIs so it can
+     * publish (fee 0 by default, so no record-payment step is needed). One helper instead
+     * of duplicating the request/approve flow in every publish test.
+     */
+    protected function requestAndApprove(User $owner, Event $event, ?User $admin = null): void
+    {
+        $this->actingAs($owner, 'sanctum')
+            ->postJson("/api/organizer/events/{$event->id}/approval-request")->assertCreated();
+        $admin ??= $this->user(Role::SUPER_ADMIN);
+        $id = EventApprovalRequest::query()->where('event_id', $event->id)
+            ->where('status', EventApprovalRequest::STATUS_PENDING)->firstOrFail()->id;
+        $this->actingAs($admin, 'sanctum')
+            ->postJson("/api/admin/event-approval-requests/{$id}/approve")->assertOk();
+    }
+
+    /** Task 27 (OD-034): the event offers these gateways at checkout (direct write; the API path is tested separately). */    protected function offerGateways(Event $event, string ...$keys): void
     {
         foreach ($keys as $key) {
             \App\Modules\Orders\Models\EventPaymentGateway::query()->firstOrCreate(['event_id' => $event->id, 'gateway' => $key]);

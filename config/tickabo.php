@@ -9,6 +9,11 @@ return [
 
     'currency' => 'BDT',
 
+    // Phase 3.1 (OD-037): fallback for the event-opening fee in taka when no platform_settings
+    // row exists (env EVENT_OPENING_FEE_BDT, default 0 — approval still required, no fee charged).
+    // The fee amount itself is TBD by the admin and is set through the admin API, not here.
+    'event_opening_fee_bdt' => (int) env('EVENT_OPENING_FEE_BDT', 0),
+
     'orders' => [
         // How long reserved inventory is held while the customer pays.
         'reservation_ttl_minutes' => (int) env('TICKABO_RESERVATION_TTL_MINUTES', 15),

@@ -2,6 +2,9 @@
 
 use App\Modules\Audit\Http\Controllers\ActivityController;
 use App\Modules\Audit\Http\Controllers\HistoryController;
+use App\Modules\Events\Http\Controllers\Admin\EventApprovalQueueController;
+use App\Modules\Events\Http\Controllers\Admin\PlatformSettingAdminController;
+use App\Modules\Events\Http\Controllers\EventApprovalRequestController;
 use App\Modules\Events\Http\Controllers\EventLifecycleController;
 use App\Modules\Events\Http\Controllers\GateCodeController;
 use App\Modules\Events\Http\Controllers\GateController;
@@ -126,6 +129,15 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::post('payment-gateways/{gateway}/test-connection', [PaymentGatewayAdminController::class, 'testConnection'])->where('gateway', '[a-z][a-z0-9_-]{0,29}')
             ->middleware('throttle:gateway-test')->name('admin.payment-gateways.test');
         Route::put('events/{event}/payment-gateways', [PaymentGatewayAdminController::class, 'eventGateways'])->name('admin.events.payment-gateways');
+        // Phase 3.1 (OD-037): the event-opening fee setting. Super Admin only (403 + audit otherwise).
+        Route::get('platform-settings', [PlatformSettingAdminController::class, 'index'])->name('admin.platform-settings.index');
+        Route::put('platform-settings', [PlatformSettingAdminController::class, 'update'])->name('admin.platform-settings.update');
+
+        // Phase 3.1 (OD-037): event-approval queue — Super Admin / Admin with events.approval grant.
+        Route::get('event-approval-requests', [EventApprovalQueueController::class, 'adminIndex'])->name('admin.event-approval-requests.index');
+        Route::post('event-approval-requests/{approvalRequest}/record-payment', [EventApprovalQueueController::class, 'recordPayment'])->name('admin.event-approval-requests.record-payment');
+        Route::post('event-approval-requests/{approvalRequest}/approve', [EventApprovalQueueController::class, 'approve'])->name('admin.event-approval-requests.approve');
+        Route::post('event-approval-requests/{approvalRequest}/reject', [EventApprovalQueueController::class, 'reject'])->name('admin.event-approval-requests.reject');
     });
 
     // Customer
@@ -162,6 +174,9 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::delete('events/{event}/ticket-theme/banner', [\App\Modules\Tickets\Http\Controllers\TicketThemeController::class, 'removeBanner'])->name('organizer.ticket-theme.banner.destroy');
         Route::get('events/{event}/ticket-theme/preview', [\App\Modules\Tickets\Http\Controllers\TicketThemeController::class, 'preview'])->name('organizer.ticket-theme.preview');
         Route::post('events/{event}/publish', [EventLifecycleController::class, 'publish'])->name('organizer.events.publish');
+        // Phase 3.1 (OD-037): approval request for the event (own draft only; one open request).
+        Route::post('events/{event}/approval-request', [EventApprovalRequestController::class, 'store'])->name('organizer.events.approval-request.store');
+        Route::get('events/{event}/approval-request', [EventApprovalRequestController::class, 'show'])->name('organizer.events.approval-request.show');
         Route::post('events/{event}/unpublish', [EventLifecycleController::class, 'unpublish'])->name('organizer.events.unpublish');
         Route::post('events/{event}/cancel', [EventLifecycleController::class, 'cancel'])->name('organizer.events.cancel');
         // Task 27 (OD-034): which globally configured + enabled gateways this event offers (own events; 404 otherwise).

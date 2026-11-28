@@ -303,6 +303,18 @@ Details, the email-delivery gap and the open choices: `docs/OPEN_DECISIONS.md` (
 - Files: `EventPageController`, `Services/EventPage` (Marketplace module), `resources/views/marketplace/event.blade.php`, an "Event page" block at the end of `public/marketplace-assets/site.css`, look in `design-system/pages/event.md`. `marketplace/layout.blade.php` gained optional sections so the bar links reach the home sections from another page. No migration, no new `.env` key, no new dependency.
 - Tests: `tests/Feature/Marketplace/EventPageTest.php`.
 
+## Phase 3.1 — event fee + approval flow (OD-037)
+
+Every new event needs platform approval AND an admin-set fee (owner decision 2026-11-27; OD-017 superseded for event creation). Each event needs its own approval + fee; the fee is paid manually (sorted by talking).
+
+- Fee setting (Super Admin only): `platform_settings.event_opening_fee_bdt`, integer taka >= 0, default 0 (approval still required, no fee charged until the admin sets an amount). `GET/PUT /api/admin/platform-settings`; config fallback `tickabo.event_opening_fee_bdt`.
+- Request: `POST /api/organizer/events/{event}/approval-request` (own draft only, one open request per event, 409 on a second; fee snapshotted at request time) + `GET …/approval-request` (own latest request).
+- Admin queue: `GET /api/admin/event-approval-requests` (Super Admin / Admin with `events.approval` grant, pending first), `POST …/{id}/record-payment` (sets `fee_paid_at` + note, stays pending), `POST …/{id}/approve` (fee > 0 requires the payment recorded; 0-fee approves directly), `POST …/{id}/reject` (reason required). All four decisions are audited and appear in the organizer history feed (approvals group).
+- Publish gate: `EventLifecycleService::publish` returns 422 without an approved request (organizer-created events only; admin-created events exempt, decided by `created_by`). Test helper `requestAndApprove()` in `tests/Support/BuildsTickabo.php`.
+- Pages: `GET /admin/event-approvals` (queue) + `GET /organizer/events/{event}/approval` (request form + status). Same shell pattern as `/refund-requests`.
+- The fee never appears on any public page (home, event pages) — a test asserts the absence.
+- Tests: `tests/Feature/Events/EventFeeSettingTest.php` + `tests/Feature/Events/EventApprovalRequestTest.php` + `tests/Feature/EventApprovalPagesTest.php`.
+
 ## Phase 3.2 — organizer applicant flow (OD-037)
 
 A stranger who wants to sell on Tickabo applies with ID proof; the platform owner checks it by hand and approves. Only then can the organizer work. No new API for the landing page itself — this builds on Task 25 (signup as Customer).

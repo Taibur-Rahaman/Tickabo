@@ -212,9 +212,11 @@ class EventGatewaySelectionTest extends TestCase
         $this->as($owner)->postJson("/api/organizer/events/{$paid->id}/publish")->assertUnprocessable()->assertJsonValidationErrors('payment_gateways');
         $this->assertSame(Event::STATUS_DRAFT, $paid->fresh()->status);
         $this->as($owner)->putJson("/api/organizer/events/{$paid->id}/payment-gateways", ['gateways' => ['paystation']])->assertOk();
+        $this->requestAndApprove($owner, $paid);
         $this->as($owner)->postJson("/api/organizer/events/{$paid->id}/publish")->assertOk()->assertJsonPath('data.status', 'published');
 
         $free = $draft(0);
+        $this->requestAndApprove($owner, $free);
         $this->as($owner)->postJson("/api/organizer/events/{$free->id}/publish")->assertOk()->assertJsonPath('data.status', 'published');
     }
 

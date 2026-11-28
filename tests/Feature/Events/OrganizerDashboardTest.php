@@ -494,13 +494,15 @@ class OrganizerDashboardTest extends TestCase
 
     public function test_request_a_new_event_card_and_payouts_are_disabled_coming_soon_items(): void
     {
-        // No event approval flow exists in this base, so neither item may lead anywhere. (Rebase note: the
-        // original asserted no `payout` route either, but Task 13 payout-requests routes landed in main
-        // (PR #26) after this patch was built — `api/*/payout-requests` + `GET /payout-requests` pre-exist
-        // and are simply not linked from these cards; the xpath checks below + the script check at the
-        // end of this test carry the "links nowhere" rule for payouts.)
+        // Phase 3.1 (OD-037) built the real approval flow, so approval routes exist now — they are
+        // the second exception here, like the payout-requests routes below: the cards themselves
+        // still link nowhere (the xpath checks below + the script check at the end of this test
+        // carry the "links nowhere" rule). (Rebase note: the original asserted no `payout` route
+        // either, but Task 13 payout-requests routes landed in main (PR #26) after this patch was
+        // built — `api/*/payout-requests` + `GET /payout-requests` pre-exist and are simply not
+        // linked from these cards.)
         $uris = collect(Route::getRoutes())->map(fn ($r) => $r->uri());
-        $this->assertFalse($uris->contains(fn ($u) => (bool) preg_match('#event-request|event_request|approval#i', $u)));
+        $this->assertFalse($uris->contains(fn ($u) => (bool) preg_match('#event-request|event_request#i', $u)));
 
         $x = $this->xpath($this->as($this->hostA)->get('/organizer')->assertOk()->getContent());
         foreach (['requestEventCard' => 'Request a new event', 'payoutCard' => 'Payouts'] as $id => $heading) {

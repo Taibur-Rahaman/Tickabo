@@ -1,0 +1,13 @@
+/* Tickabo event-approval pages (Phase 3.1, OD-037). Builds on history-assets/history.css. */
+.banner.ok { border-color: var(--good); }
+.btn.small { padding: 4px 10px; font-size: .85rem; }
+.btn.approve { border-color: var(--good); color: var(--good); }
+.btn.reject { border-color: var(--bad); color: var(--bad); }
+.status-pending { color: var(--used); font-weight: 700; }
+.status-approved { color: var(--good); font-weight: 700; }
+.status-rejected { color: var(--bad); font-weight: 700; }
+.decision { display: grid; gap: 8px; padding: 10px 0; }
+.decision .input { width: 100%; max-width: 560px; }
+.card { padding: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; display: grid; gap: 6px; max-width: 640px; }
+.card .row { display: flex; gap: 8px; }
+.card .row b { min-width: 140px; }

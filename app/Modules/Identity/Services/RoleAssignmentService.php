@@ -27,6 +27,7 @@ final class RoleAssignmentService
         'orders.view', 'orders.refund', 'staff.manage', 'validation.override',
         'admin.activity.view',
         'payouts.manage', // Task 13: payout-request list + status moves
+        'events.approval', // Phase 3.1 (OD-037): event-approval queue (list + record-payment + approve + reject)
         'organizer.applications.review', // Phase 3.2 (OD-037): organizer-application review queue
     ];
 
