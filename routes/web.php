@@ -9,6 +9,7 @@ use App\Modules\Events\Http\Controllers\EventApprovalRequestController;
 use App\Modules\Identity\Http\Controllers\Admin\OrganizerApplicationQueueController;
 use App\Modules\Identity\Http\Controllers\OrganizerApplicationController;
 use App\Modules\Identity\Http\Controllers\AdminLoginController;
+use App\Modules\Identity\Http\Controllers\EmailVerificationController;
 use App\Modules\Identity\Http\Controllers\ResetPasswordPageController;
 use App\Modules\Marketplace\Http\Controllers\CalendarFileController;
 use App\Modules\Marketplace\Http\Controllers\EventListPageController;
@@ -50,6 +51,12 @@ Route::get('/organizers', OrganizerLandingController::class)->withoutMiddleware(
 // Task 23: the page the password-reset email links to (GET /reset-password?token=…&email=…).
 // Public shell; the reset itself is POST /api/auth/password/reset. No session/cookie/CSRF middleware.
 Route::get('/reset-password', [ResetPasswordPageController::class, 'page'])->withoutMiddleware('web')->name('password.reset.page');
+
+// OD-038: the link in the verification email (Laravel's VerifyEmail notification, signed, 60 minutes).
+// No session/cookie/CSRF middleware: the signed URL plus the hash are the whole proof. Verifying claims
+// the buyer's guest orders into the account (Verified event); an already-verified address re-opens the page.
+Route::get('/email/verify/{id}/{hash}', [EmailVerificationController::class, 'verify'])->withoutMiddleware('web')
+    ->middleware(['signed', 'throttle:30,1'])->name('verification.verify');
 
 // P1 (minimal): the customer's own orders + tickets list. Same shell pattern as Task 24:
 // no session/cookie/CSRF middleware, inline sign-in, data from /api/orders + /api/tickets.

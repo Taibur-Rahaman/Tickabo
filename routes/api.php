@@ -16,6 +16,7 @@ use App\Modules\Identity\Http\Controllers\Admin\DeviceAdminController;
 use App\Modules\Identity\Http\Controllers\Admin\OrganizerApplicationQueueController;
 use App\Modules\Identity\Http\Controllers\Admin\UserAdminController;
 use App\Modules\Identity\Http\Controllers\AuthController;
+use App\Modules\Identity\Http\Controllers\EmailVerificationController;
 use App\Modules\Identity\Http\Controllers\OrganizerApplicationController;
 use App\Modules\Identity\Http\Controllers\PasswordResetController;
 use App\Modules\Inventory\Http\Controllers\OrganizerTicketTypeController;
@@ -83,6 +84,8 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::post('auth/logout', [AuthController::class, 'logout'])->name('auth.logout');
     Route::post('auth/logout/all', [AuthController::class, 'logoutAll'])->name('auth.logout.all');
     Route::get('auth/me', [AccountController::class, 'me'])->name('auth.me');
+    // OD-038: re-send the verification email to the caller's own address (6 per minute).
+    Route::post('auth/email/verification-notification', [EmailVerificationController::class, 'resend'])->middleware('throttle:6,1')->name('auth.email.verification-notification');
     Route::post('auth/password/change', [AccountController::class, 'changePassword'])->middleware('throttle:password-change')->name('auth.password.change');
 
     // Phase 3.2 (OD-037): organizer applicant flow — any signed-in user may apply; approval is admin-only.
