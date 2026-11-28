@@ -126,7 +126,7 @@ Driver: `App\Modules\Orders\Payments\Drivers\PayStationGateway`. Flow `redirect`
 
 | Step | Call | What Tickabo sends / uses |
 |---|---|---|
-| Start | `POST {base}/initiate-payment`, form fields | `merchantId`, `password`, `invoice_number` = order public code, `payment_amount` (whole taka), `currency=BDT`, `pay_with_charge=0`, `cust_name`, `cust_email`, `cust_phone` (the buyer's own number, required at checkout — OD-043), `callback_url` = `${APP_URL}/api/payments/paystation/callback`. Customer goes to `payment_url`. |
+| Start | `POST {base}/initiate-payment`, form fields | `merchantId`, `password`, `invoice_number` = order public code, `payment_amount` (whole taka), `currency=BDT`, `pay_with_charge=1` (the customer pays the charge — OD-045), , `cust_name`, `cust_email`, `cust_phone` (the buyer's own number, required at checkout — OD-043), `callback_url` = `${APP_URL}/api/payments/paystation/callback`. Customer goes to `payment_url`. |
 | Return | browser `GET /api/payments/paystation/callback?...` | Only `invoice_number` is used (to find our payment). `status`, `trx_id`, `currency` are hints; a `trx_id` or `currency` that disagrees with the provider is refused. |
 | IPN | `POST /api/payments/paystation/callback` (JSON) | Same handling. Configured with PayStation per merchant, not from code. |
 | Confirm | `POST {base}/transaction-status`, header `merchantId`, field `invoice_number` | Status (`success`/`failed`, any case), amount and `trx_id` come from here. `processing`, `refund`, not found, unreachable, other invoice, amount ≠ order: refused (400), nothing changes. `failed`: order `payment_failed`, stock released. |
