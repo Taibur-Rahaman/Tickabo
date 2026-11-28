@@ -7,6 +7,7 @@ main { padding: 12px; max-width: 1200px; margin: 0 auto; }
 h2 { font-size: 1.1rem; margin: 22px 0 8px; }
 .muted { color: var(--muted); }
 .small { font-size: .85rem; }
+a { color: inherit; } /* links take the surrounding text colour (browser-default blue is unreadable on this dark background) */
 .bar { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 10px 12px; background: #000; border-bottom: 1px solid var(--line); }
 .brand { font-weight: 800; }
 .banner { margin: 10px 12px 0; padding: 10px 12px; border-radius: 8px; font-weight: 700; background: var(--panel); border: 2px solid var(--line); }

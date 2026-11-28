@@ -83,6 +83,7 @@
             <input id="loginEmail" class="input" type="email" placeholder="Email" autocomplete="username" required>
             <input id="loginPassword" class="input" type="password" placeholder="Password" autocomplete="current-password" required>
             <button class="btn primary" type="submit">Sign in</button>
+            <p class="muted small"><a href="/reset-password">Forgot your password?</a></p>
         </form>
 
         <h2>2 · Gate code</h2>

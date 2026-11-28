@@ -121,4 +121,20 @@ class ScannerPageTest extends TestCase
         // Vendored decoder is the pinned jsQR 1.4.0 dist file (see public/scanner-assets/README.md).
         $this->assertSame('bc40c8a15196236b2314db0856f72ca0b49980cd5413b8c852a7349f5fee0859', hash_file('sha256', public_path('scanner-assets/vendor/jsQR.js')));
     }
+
+    /**
+     * P1 (panels audit finding 3): the staff sign-in form links to the reset page. The link is inside the form
+     * (not under it) because the scanner hides only #loginForm once staff are signed in, so it disappears with it.
+     */
+    public function test_the_sign_in_form_links_to_the_password_reset_page(): void
+    {
+        $html = $this->get('/scanner')->assertOk()->getContent();
+        $this->assertSame(1, preg_match('#<form id="loginForm"[^>]*>(.*?)</form>#s', $html, $signIn), 'the shell has one staff sign-in form');
+        $this->assertMatchesRegularExpression(
+            '#<button[^>]*type="submit"[^>]*>Sign in</button>\s*<p[^>]*>\s*<a href="/reset-password">Forgot your password\?</a>\s*</p>\s*$#s',
+            $signIn[1],
+            'the link is the last thing in the staff sign-in form'
+        );
+        $this->assertSame(1, preg_match_all('#<a\b[^>]*href="/reset-password"#', $html), 'exactly one reset link, nowhere else on the page');
+    }
 }
