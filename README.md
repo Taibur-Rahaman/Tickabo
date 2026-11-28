@@ -335,3 +335,9 @@ pages to admin pages, and nothing links across roles. The scanner (staff) has no
   that panel's sign-in form.
 - The token still lives in page memory only, so following a nav link opens the next panel at its sign-in form.
 - No migration, no new route, no new `.env` key, no new dependency.
+
+## Phase 3.5 — shared admin sign-in shell (OD-041)
+
+One admin sign-in page for every admin page: `GET /admin/login`. It signs in through `POST /api/auth/login` (the existing `throttle:login` limiter; failures audited as `auth.login`), checks the role with `GET /api/auth/me`, and goes to the `?next=` destination — allow-listed to `/admin/*` paths only, default `config('tickabo.admin.login_default_destination')` (`/admin/payment-gateways`). A customer, organizer or staff account is signed straight back out; the shell grants nothing, the admin APIs enforce Super Admin / Admin-with-grant on every call. The bearer token lives in memory only, so leaving the page asks to sign in again. No public page links to it (OD-037).
+
+No existing admin shell was rewired to it: `/refund-requests` serves organizers too, and `/payout-requests` would loop on an in-memory-only token. The admin dashboard and approval-queue pages link to it from the start instead. Details: `docs/OPEN_DECISIONS.md` (OD-041).
