@@ -12,8 +12,14 @@ use App\Modules\Orders\Payments\SimulatedPaymentGateway;
 use App\Modules\Orders\Services\OrderService;
 use App\Modules\Orders\Services\PaymentService;
 use App\Modules\Tickets\EntryPass\EntryPass;
+use App\Modules\Tickets\EntryPass\EntryPassTicket;
 use App\Modules\Tickets\Models\Ticket;
 use App\Modules\Tickets\Services\EntryPassPdfRenderer;
+use App\Support\Pdf\BengaliShaper;
+use App\Support\Pdf\Fonts\HindSiliguriBold;
+use App\Support\Pdf\Fonts\HindSiliguriRegular;
+use App\Support\Pdf\OpenTypeFont;
+use App\Support\Pdf\PdfDocument;
 use App\Support\Qr\QrPng;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
@@ -33,6 +39,9 @@ use Tests\TestCase;
  * Task 19 (OD-004 / A2): PDF entry pass. One PDF per order, one page per ticket, the same QR as the account
  * page and the email; downloadable by the order owner only and attached to the ticket email. A PDF failure
  * never blocks issuance or the email.
+ *
+ * Phase 4: Bengali on the pass is drawn with the embedded Hind Siliguri font and properly shaped (conjuncts,
+ * vowel signs, reph), while a pass without Bengali stays byte-for-byte what it was.
  */
 final class EntryPassPdfTest extends TestCase
 {
@@ -202,6 +211,347 @@ final class EntryPassPdfTest extends TestCase
         $this->assertNoCredentialLeak([$this->accountPageCredential($owner, $ticket->public_code)]);
     }
 
+    // ---------------------------------------------------------------- Phase 4: Bengali
+
+    private const BENGALI_TITLE = 'শিক্ষার্থীদের বৈশাখী কনসার্ট ও লোকসঙ্গীত সন্ধ্যা';
+
+    /**
+     * What HarfBuzz 15.0.0 (the shaping engine browsers use) returns for the bundled Hind Siliguri Regular:
+     * "glyph id:advance:x offset:y offset" per glyph, in drawing order, font units. Made with uharfbuzz 0.57 on
+     * the same font file (script Beng, language bn, left to right, default features, default-ignorable glyphs
+     * removed). The shaper must reproduce it exactly.
+     */
+    private const HARFBUZZ_REGULAR = [
+        'শিক্ষার্থীদের' => '54:263:0:0 47:684:0:0 98:1042:0:0 53:263:0:0 35:640:0:0 55:263:0:0 487:0:-261:20 60:287:0:0 36:529:0:0 45:525:0:0',
+        'বৈশাখী' => '485:287:0:0 41:525:0:0 47:684:0:0 53:263:0:0 20:626:0:0 55:263:0:0',
+        'কনসার্ট' => '19:745:0:0 38:566:0:0 49:579:0:0 53:263:0:0 29:543:0:0 101:0:-201:74',
+        'লোকসঙ্গীত' => '484:287:0:0 46:723:0:0 53:263:0:0 19:745:0:0 49:579:0:0 152:688:0:0 55:263:0:0 34:670:0:0',
+        'সন্ধ্যা' => '49:579:0:0 216:714:0:0 103:308:0:0 53:263:0:0',
+        'বঙ্গবন্ধু' => '41:525:0:0 152:688:0:0 41:525:0:0 216:714:0:0 56:0:-175:-10',
+        'আন্তর্জাতিক' => '8:1150:0:0 199:656:0:0 26:831:0:0 101:0:-302:0 53:263:0:0 54:263:0:0 34:670:0:0 19:745:0:0',
+        'সম্মেলন' => '49:579:0:0 60:287:0:0 258:829:0:0 46:723:0:0 38:566:0:0',
+        'কেন্দ্র' => '484:287:0:0 19:745:0:0 342:787:0:0',
+        'বিশ্ববিদ্যালয়' => '54:263:0:0 41:525:0:0 375:684:0:0 54:263:0:0 41:525:0:0 36:529:0:0 103:308:0:0 53:263:0:0 46:723:0:0 69:566:0:0',
+        'স্বাধীনতা' => '377:617:0:0 53:263:0:0 37:569:0:0 55:263:0:0 38:566:0:0 34:670:0:0 53:263:0:0',
+        'রাষ্ট্রপতি' => '45:525:0:0 53:263:0:0 327:614:0:0 39:574:0:0 54:263:0:0 34:670:0:0',
+        'কৃষ্ণচূড়া' => '19:745:0:0 58:0:-218:0 195:828:0:0 24:533:0:0 57:0:-113:-45 67:652:0:0 53:263:0:0',
+        'উজ্জ্বল' => '11:652:0:0 381:1207:0:0 46:723:0:0',
+        'ব্রাহ্মণবাড়িয়া' => '306:580:0:0 53:263:0:0 263:925:0:0 33:561:0:0 41:525:0:0 53:263:0:0 54:263:0:0 67:652:0:0 69:566:0:0 53:263:0:0',
+        'লক্ষ্মীপুর' => '46:723:0:0 264:1166:0:0 55:263:0:0 39:574:0:0 56:0:0:0 45:525:0:0',
+        'জ্ঞান' => '99:939:0:0 53:263:0:0 38:566:0:0',
+        "র\u{200D}্যাব" => '45:525:0:0 103:308:0:0 53:263:0:0 41:525:0:0',           // ZWJ: ra keeps its shape, ya-phala follows
+        'অ্যাপ' => '7:887:0:0 103:308:0:0 53:263:0:0 39:574:0:0',
+        'উৎসব' => '11:652:0:0 65:538:0:0 49:579:0:0 41:525:0:0',
+        'চাঁদ' => '24:533:0:0 4:0:-271:0 53:263:0:0 36:529:0:0',
+        'গুঁড়ি' => '438:724:0:0 4:0:-184:0 54:263:0:0 67:652:0:0',
+        'রূপসী' => '45:525:0:0 483:211:0:0 39:574:0:0 49:579:0:0 55:263:0:0',
+        'শুরু' => '439:789:0:0 45:525:0:0 482:226:0:0',
+        'হৃদয়' => '460:659:0:0 36:529:0:0 69:566:0:0',
+        'দুর্গাপূজা' => '36:529:0:0 56:0:13:0 21:573:0:0 101:0:-5:35 53:263:0:0 39:574:0:0 57:0:0:0 26:831:0:0 53:263:0:0',
+        'ঈদুল' => '10:653:0:0 36:529:0:0 56:0:13:0 46:723:0:0',
+        '৳৫০০' => '86:578:0:0 79:577:0:0 74:574:0:0 74:574:0:0',
+        'খ্রিস্টাব্দ' => '54:263:0:0 285:618:0:0 181:639:0:0 53:263:0:0 212:794:0:0',
+        "উদ্\u{200C}যাপন" => '11:652:0:0 36:529:0:0 64:0:0:0 44:566:0:0 53:263:0:0 39:574:0:0 38:566:0:0', // ZWNJ: visible hasanta, no conjunct
+        'কর্তৃপক্ষ' => '19:745:0:0 34:670:0:0 58:0:-156:-1 101:0:-148:0 39:574:0:0 98:1042:0:0',
+        'স্ট্রিট' => '405:878:0:0 29:543:0:0',
+        'নির্ঝর' => '54:263:0:0 38:566:0:0 27:780:0:0 101:0:-6:37 45:525:0:0',
+        'দৌড়' => '484:287:0:0 36:529:0:0 66:263:0:0 67:652:0:0',
+        'পৌষ' => '484:287:0:0 39:574:0:0 486:263:0:0 48:566:0:0',
+        'ভিআইপি' => '54:263:0:0 42:644:0:0 8:1150:0:0 9:455:0:0 54:263:0:0 39:574:0:0',
+        'গ্যালারি' => '21:573:0:0 103:308:0:0 53:263:0:0 46:723:0:0 53:263:0:0 54:263:0:0 45:525:0:0',
+        'ঢাকা।' => '32:543:0:0 53:263:0:0 19:745:0:0 53:263:0:0 1:311:0:0',
+        // Not valid Bengali: a sign with nothing to sit on gets a dotted circle (glyph 97), as in a browser.
+        'িক' => '54:263:0:0 97:660:0:0 19:745:0:0',
+    ];
+
+    /** The same for Hind Siliguri Bold (the event title is drawn bold): same glyph ids, other widths and offsets. */
+    private const HARFBUZZ_BOLD = [
+        'শিক্ষার্থীদের' => '54:270:0:0 47:677:0:0 98:1081:0:0 53:270:0:0 35:676:0:0 55:270:0:0 487:0:-270:10 60:309:0:0 36:540:0:0 45:540:0:0',
+        'বৈশাখী' => '485:309:0:0 41:540:0:0 47:677:0:0 53:270:0:0 20:679:0:0 55:270:0:0',
+        'কনসার্ট' => '19:780:0:0 38:589:0:0 49:615:0:0 53:270:0:0 29:565:0:0 101:0:-213:90',
+        'লোকসঙ্গীত' => '484:309:0:0 46:760:0:0 53:270:0:0 19:780:0:0 49:615:0:0 152:690:0:0 55:270:0:0 34:665:0:0',
+        'সন্ধ্যা' => '49:615:0:0 216:769:0:0 103:281:0:0 53:270:0:0',
+        'বঙ্গবন্ধু' => '41:540:0:0 152:690:0:0 41:540:0:0 216:769:0:0 56:0:-205:-48',
+        'কৃষ্ণচূড়া' => '19:780:0:0 58:0:-236:0 195:897:0:0 24:535:0:0 57:0:-128:-39 67:678:0:0 53:270:0:0',
+        'গুঁড়ি' => '438:752:0:0 4:0:-218:0 54:270:0:0 67:678:0:0',
+        'দুর্গাপূজা' => '36:540:0:0 56:0:14:0 21:621:0:0 101:0:-13:41 53:270:0:0 39:628:0:0 57:0:0:0 26:887:0:0 53:270:0:0',
+    ];
+
+    /** A 4x4 greyscale PNG as fixed bytes, so the golden PDF below does not depend on the zlib that builds QR images. */
+    private const TINY_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAAAAACMmsGiAAAAE0lEQVR42mNg+A+FQPD/PwgxAABPxAf5DNrrvgAAAABJRU5ErkJggg==';
+
+    public function test_bengali_event_title_and_tier_name_are_drawn_with_the_embedded_font_not_as_question_marks(): void
+    {
+        $this->useArrayMailer();
+        $venue = 'বঙ্গবন্ধু আন্তর্জাতিক সম্মেলন কেন্দ্র, ঢাকা';
+        $tier = 'ভিআইপি গ্যালারি';
+        $owner = User::factory()->create(['name' => 'রহিম উদ্দিন']);
+        $order = $this->pendingOrder($owner, [$tier => 2], $this->event(['title' => self::BENGALI_TITLE, 'venue' => $venue]));
+        $this->assertSame('paid', $this->pay($order));
+        $tickets = $this->orderTickets($order);
+
+        Sanctum::actingAs($owner);
+        $pdf = $this->get('/api/orders/'.$order->public_code.'/tickets.pdf')->assertOk()->getContent();
+        $this->assertSame($pdf, $this->pdfAttachments($this->onlySentEmail())[0]->getBody(), 'the emailed PDF is the same bytes as the download');
+
+        $pages = (new PdfReader($pdf))->pages();
+        $this->assertCount(2, $pages);
+        foreach ($pages as $i => $page) {
+            // The Bengali strings are on the page, whole and in reading order...
+            $shown = implode('', array_column($page['ops'], 'text'));
+            foreach ([self::BENGALI_TITLE, $venue, $tier, 'রহিম উদ্দিন', $tickets[$i]->public_code, 'Asia/Dhaka'] as $expected) {
+                $this->assertStringContainsString($expected, $shown);
+            }
+            // ...and not one of their characters went through Helvetica, where it would have become '?'.
+            $this->assertStringNotContainsString('?', $page['text']);
+            $this->assertDoesNotMatchRegularExpression('/[\x{0980}-\x{09FF}]/u', $page['text']);
+
+            $bengali = array_values(array_filter($page['ops'], fn (array $op) => $op['glyphs'] !== []));
+            $this->assertNotEmpty($bengali);
+            foreach ($bengali as $op) {
+                $this->assertContains($op['font'], ['F3', 'F4']);
+                $this->assertNotContains(0, $op['glyphs'], 'no missing-glyph box in "'.$op['text'].'"');
+            }
+            // The title is bold, like an English title; everything else is regular.
+            $bold = array_column(array_filter($bengali, fn (array $op) => $op['font'] === 'F4'), 'text');
+            $this->assertSame(explode(' ', self::BENGALI_TITLE), array_values($bold));
+            $this->assertContains('গ্যালারি', array_column(array_filter($bengali, fn (array $op) => $op['font'] === 'F3'), 'text'));
+
+            // The two fonts are Hind Siliguri, embedded in the file as TrueType: nothing has to be installed.
+            foreach (['F3' => 'HindSiliguri-Regular', 'F4' => 'HindSiliguri-Bold'] as $resource => $name) {
+                $font = $page['fonts'][$resource];
+                $this->assertMatchesRegularExpression('/^[A-Z]{6}\+'.$name.'$/', $font['name']);
+                $this->assertSame('Type0/CIDFontType2', $font['type']);
+                $this->assertStringStartsWith("\x00\x01\x00\x00", (string) $font['program']);
+                $this->assertLessThan(20000, strlen((string) $font['program']), 'only the glyphs in use are embedded');
+            }
+            $this->assertSame(['Helvetica', 'Helvetica-Bold'], [$page['fonts']['F1']['name'], $page['fonts']['F2']['name']]);
+
+            // Nothing else about the page changed: one QR, and it is still the account page credential.
+            $this->assertCount(1, $page['images']);
+            $this->assertSame($this->accountPageCredential($owner, $tickets[$i]->public_code),
+                QrImageReader::decode(PdfReader::imageAsPng($page['images'][0])));
+        }
+    }
+
+    /**
+     * The important one: Bengali must be SHAPED. One glyph per character, in typing order, is wrong Bengali, and
+     * this test fails on such an implementation.
+     *
+     * How the expected glyphs were derived: from the GSUB table of the bundled Hind Siliguri Regular (script
+     * bng2). The glyph ids in the comments are that font's. The helpers below read the same lookups out of the
+     * font file at run time, so the numbers are tied to the font, not typed in by hand:
+     *  - ক ্ ষ  -> one conjunct glyph: feature akhn, lookup 10, ligature [19 ক, 64 ্, 48 ষ] -> 98;
+     *  - র ্    -> reph: feature rphf, lookup 12, ligature [45 র, 64 ্] -> 101; the shaper then moves it behind
+     *             the consonant it sits on (OpenType Bengali rule, reph position "after sub");
+     *  - ে at the start of a word -> its initial form: feature init, lookup 16, single 60 -> 484;
+     *  - reph next to ী -> feature pres, lookup 17, context [101 reph, 55 ী] swapped through lookup 0 to
+     *             [55 ী, 487 reph drawn over the ী];
+     *  - ি ে ৈ are typed after their consonant and drawn before it; ো is ে before plus া after (reordering
+     *             and the split are shaping rules, not font data).
+     * The whole sequences were then checked against HarfBuzz (HARFBUZZ_REGULAR above).
+     */
+    public function test_bengali_is_shaped_with_the_fonts_gsub_data_not_one_glyph_per_character(): void
+    {
+        $font = OpenTypeFont::fromPacked(HindSiliguriRegular::DATA);
+        [$ka, $ssa, $sha, $tha, $da, $ra, $la, $hasanta, $aa, $i, $ii, $e] = array_map(
+            fn (int $cp) => $font->glyph($cp), [0x0995, 0x09B7, 0x09B6, 0x09A5, 0x09A6, 0x09B0, 0x09B2, 0x09CD, 0x09BE, 0x09BF, 0x09C0, 0x09C7]);
+        $kssa = $this->gsubLigature($font, 'akhn', [$ka, $hasanta, $ssa]);
+        $reph = $this->gsubLigature($font, 'rphf', [$ra, $hasanta]);
+        $eInitial = $this->gsubSingle($font, 'init', $e);
+        $rephOverIi = $this->gsubSingle($font, 'pres', $ii, nested: true);
+        $this->assertSame([98, 101, 484, 487], [$kssa, $reph, $eInitial, $rephOverIi], 'the ids quoted in the comment above');
+
+        $expected = [
+            'ক্ষ' => [$kssa],                              // conjunct: 3 characters, 1 glyph
+            'কি' => [$i, $ka],                              // vowel sign before its consonant
+            'কো' => [$eInitial, $ka, $aa],                  // two-part vowel sign around its consonant
+            'র্ক' => [$ka, $reph],                          // reph after the consonant it is drawn over
+            'শিক্ষার্থীদের' => [$i, $sha, $kssa, $aa, $tha, $ii, $rephOverIi, $e, $da, $ra],
+            'লোকসঙ্গীত' => [$eInitial, $la, $aa, $ka, $font->glyph(0x09B8), 152, $ii, $font->glyph(0x09A4)], // 152 = ঙ্গ
+        ];
+        $pdf = new PdfDocument;
+        $pdf->addPage();
+        $y = 100;
+        foreach (array_keys($expected) as $text) {
+            $pdf->text(50, $y += 20, $text, 10);
+        }
+        $ops = (new PdfReader($pdf->output()))->pages()[0]['ops'];
+        $this->assertSame(array_keys($expected), array_column($ops, 'text'));
+        foreach (array_values($expected) as $n => $glyphs) {
+            $text = $ops[$n]['text'];
+            $naive = array_map(fn (string $ch) => $font->glyph(mb_ord($ch)), mb_str_split($text));
+            $this->assertSame($glyphs, $ops[$n]['glyphs'], "glyphs written to the PDF for {$text}");
+            $this->assertNotSame($naive, $ops[$n]['glyphs'], "{$text} must not be drawn one glyph per character");
+            $this->assertSame('F3', $ops[$n]['font']);
+        }
+
+        // Marks are placed by the font's anchors (GPOS): the reph of র্থী goes 261 units left and 20 up
+        // (0.2pt at 10pt): TJ moves left by 261, draws glyph 0x01E7 (487), moves back; Ts lifts the baseline.
+        $this->assertSame('[<0036002F0062003500230037>] TJ 0.2 Ts [261 <01E7> -261] TJ 0 Ts [<003C0024002D>] TJ', $ops[4]['body']);
+        $this->assertEqualsWithDelta(44.96, $pdf->textWidth('শিক্ষার্থীদের', 10), 0.0001, 'width = sum of the glyph advances');
+
+        // The glyph-to-text map of the embedded font gives the conjunct back as its three characters.
+        $toUnicode = (new PdfReader($pdf->output()))->pages()[0]['fonts']['F3']['toUnicode'];
+        $this->assertStringContainsString('<0062> <099509CD09B7>', (string) $toUnicode);
+    }
+
+    public function test_shaped_glyphs_and_positions_equal_harfbuzz_for_real_words(): void
+    {
+        foreach ([[HindSiliguriRegular::DATA, self::HARFBUZZ_REGULAR], [HindSiliguriBold::DATA, self::HARFBUZZ_BOLD]] as [$data, $expected]) {
+            $shaper = new BengaliShaper(OpenTypeFont::fromPacked($data));
+            foreach ($expected as $word => $glyphs) {
+                $this->assertSame($glyphs, implode(' ', array_map(fn (array $g) => implode(':', $g), $shaper->shape($word))), $word);
+            }
+        }
+    }
+
+    public function test_an_all_english_pass_is_byte_identical_to_before_bengali_support(): void
+    {
+        // Rendered with EntryPassPdfRenderer + PdfDocument as they were on main 410e5930 (before Phase 4), this
+        // exact pass gave 9247 bytes with this SHA-256. It has two tickets, a title long enough to be cut, a
+        // 140-letter word that must be broken, and characters outside Windows-1252 (which stay '?': Chinese,
+        // Hindi, and a ZWNJ and a dotted circle that touch no Bengali).
+        $pass = new EntryPass(
+            orderCode: 'OR-GOLDEN01', holderName: 'Rahim Uddin', holderPhone: '+880 1711-000000',
+            eventTitle: 'Dhaka International Rock & Folk Festival 2026 with Special Guests, an Unusually Long Opening Ceremony and a Closing Night Gala (Day 2)',
+            venue: "Bashundhara Hall \u{2013} Caf\u{E9} entrance, \u{20AC}5 parking", startsAt: 'Saturday, 5 December 2026, 7:00 PM (Asia/Dhaka)',
+            terms: 'No re-entry. '.str_repeat('Doors close at 9 PM; latecomers wait for a break. ', 40).str_repeat('W', 140)." \u{4E2D}\u{6587} \u{200C} \u{25CC} \u{0915} (end)",
+            tickets: [
+                new EntryPassTicket('TK-GOLD0001', 'General', null, (string) base64_decode(self::TINY_PNG)),
+                new EntryPassTicket('TK-GOLD0002', 'VIP (Front Row)', 'Gate 3', (string) base64_decode(self::TINY_PNG)),
+            ],
+        );
+
+        $pdf = (new EntryPassPdfRenderer)->render($pass);
+
+        $this->assertSame(9247, strlen($pdf));
+        $this->assertSame('2d80c459bdaa2c7c41a4bdde5145001dcf11934d167747346c9f55e9b510ab16', hash('sha256', $pdf));
+        $this->assertStringNotContainsString('HindSiliguri', $pdf, 'no Bengali, so no embedded font and no extra objects');
+        $this->assertSame(['F1', 'F2'], array_keys((new PdfReader($pdf))->pages()[0]['fonts']));
+    }
+
+    public function test_mixed_english_and_bengali_are_drawn_on_the_same_page_each_in_its_own_font(): void
+    {
+        $pass = new EntryPass(
+            orderCode: 'OR-MIXED001', holderName: 'Rahim Uddin', holderPhone: null,
+            eventTitle: 'Dhaka Rock Fest 2026 - ঢাকা রক ফেস্ট (Live)', venue: 'Bashundhara Hall (বসুন্ধরা)',
+            startsAt: 'Saturday, 5 December 2026, 7:00 PM (Asia/Dhaka)', terms: null,
+            tickets: [new EntryPassTicket('TK-MIXED001', 'VIP - ভিআইপি', null, (string) base64_decode(self::TINY_PNG))],
+        );
+
+        $pdf = (new EntryPassPdfRenderer)->render($pass);
+        $this->assertSame($pdf, (new EntryPassPdfRenderer)->render($pass), 'same pass, same bytes');
+        $pages = (new PdfReader($pdf))->pages();
+        $this->assertCount(1, $pages);
+        $ops = $pages[0]['ops'];
+
+        // The title is one line made of seven pieces: English in Helvetica-Bold, Bengali in Hind Siliguri Bold.
+        $start = array_search('Dhaka Rock Fest 2026 - ', array_column($ops, 'text'), true);
+        $this->assertNotFalse($start);
+        $title = array_slice($ops, $start, 7);
+        $this->assertSame(['Dhaka Rock Fest 2026 - ', 'ঢাকা', ' ', 'রক', ' ', 'ফেস্ট', ' (Live)'], array_column($title, 'text'));
+        $this->assertSame(['F2', 'F4', 'F2', 'F4', 'F2', 'F4', 'F2'], array_column($title, 'font'));
+        $measure = new PdfDocument;
+        foreach ($title as $n => $op) {
+            $this->assertSame($title[0]['y'], $op['y'], 'one baseline');
+            $this->assertSame(20.0, $op['size']);
+            $this->assertSame($op['glyphs'] !== [], $op['font'] === 'F4', 'glyph ids only in the embedded font');
+            if ($n > 0) { // every piece starts where the one before it ends
+                $this->assertEqualsWithDelta($title[$n - 1]['x'] + $measure->textWidth($title[$n - 1]['text'], 20, true), $op['x'], 0.011);
+            }
+        }
+        $this->assertEqualsWithDelta($measure->textWidth($pass->eventTitle, 20, true),
+            $title[6]['x'] + $measure->textWidth(' (Live)', 20, true) - $title[0]['x'], 0.011, 'the pieces add up to the measured width');
+
+        // Regular weight too, and the English around it is untouched.
+        $shown = implode('', array_column($ops, 'text'));
+        foreach (['Bashundhara Hall (বসুন্ধরা)', 'VIP - ভিআইপি', 'Rahim Uddin', 'TK-MIXED001', 'Entry is subject to'] as $expected) {
+            $this->assertStringContainsString($expected, $shown);
+        }
+        $this->assertStringNotContainsString('?', $pages[0]['text']);
+        $this->assertSame(['F1', 'F2', 'F3', 'F4'], array_keys($pages[0]['fonts']));
+    }
+
+    public function test_long_bengali_text_is_wrapped_and_cut_only_between_syllables(): void
+    {
+        $pdf = new PdfDocument;
+        $dottedCircle = OpenTypeFont::fromPacked(HindSiliguriRegular::DATA)->glyph(0x25CC);
+
+        // One 200-character "word" with conjuncts, reph and vowel signs: it must be broken, but never so that
+        // a line starts with a sign or hasanta or ends in the middle of a conjunct.
+        $word = str_repeat('শিক্ষার্থীদের', 12).'সন্ধ্যা';
+        $lines = $pdf->wrap($word, 120, 12);
+        $this->assertGreaterThan(3, count($lines));
+        $this->assertSame($word, implode('', $lines));
+        foreach ($lines as $line) {
+            $this->assertLessThanOrEqual(120, $pdf->textWidth($line, 12));
+            $this->assertFalse(BengaliShaper::isDependent(mb_ord(mb_substr($line, 0, 1))), "line starts inside a syllable: {$line}");
+            $this->assertNotSame('্', mb_substr($line, -1), "line ends inside a conjunct: {$line}");
+        }
+
+        // The title cut ("first line + shortened second line ...") keeps whole syllables as well.
+        $this->assertSame('সন্ধ্যা', PdfDocument::head('সন্ধ্যা', 7));
+        $this->assertSame('স', PdfDocument::head('সন্ধ্যা', 6));       // not "সন্ধ্য" + a stray sign later
+        $this->assertSame('শিক্ষা', PdfDocument::head('শিক্ষার্থী', 8)); // not "শিক্ষার্" with a bare hasanta
+        $this->assertSame('Delivery Test', PdfDocument::head('Delivery Test Night', 13));
+
+        $pass = new EntryPass(
+            orderCode: 'OR-LONG0001', holderName: 'কৃষ্ণচূড়া শ্রীবাস্তব', holderPhone: null,
+            eventTitle: 'আন্তর্জাতিক মাতৃভাষা দিবস উপলক্ষে বিশ্ববিদ্যালয়ের শিক্ষার্থীদের অংশগ্রহণে আয়োজিত বর্ণাঢ্য সাংস্কৃতিক অনুষ্ঠান, আবৃত্তি, নৃত্য ও সঙ্গীত সন্ধ্যা',
+            venue: 'কেন্দ্রীয় শহীদ মিনার প্রাঙ্গণ', startsAt: '', terms: str_repeat('প্রতিটি কিউআর কোড একবারই ব্যবহার করা যাবে। ', 60),
+            tickets: [new EntryPassTicket('TK-LONG0001', 'প্রিমিয়াম', null, (string) base64_decode(self::TINY_PNG))],
+        );
+        $ops = (new PdfReader((new EntryPassPdfRenderer)->render($pass)))->pages()[0]['ops'];
+        $this->assertContains(' ...', array_column($ops, 'text'), 'the title was too long and was cut');
+        foreach ($ops as $op) {
+            $this->assertNotContains($dottedCircle, $op['glyphs'], 'a cut through a syllable would show as a dotted circle: '.$op['text']);
+            $this->assertNotContains(0, $op['glyphs']);
+        }
+    }
+
+    // ---------------------------------------------------------------- helpers (Phase 4)
+
+    /**
+     * The glyph that one of the feature's ligature lookups makes of exactly these glyphs, read from the font's GSUB.
+     *
+     * @param  list<int>  $glyphs
+     */
+    private function gsubLigature(OpenTypeFont $font, string $feature, array $glyphs): int
+    {
+        foreach ($font->features('GSUB', 'bng2')[$feature] ?? [] as $index) {
+            foreach ($font->lookup('GSUB', $index)['subtables'] as $subtable) {
+                foreach ($subtable['ligatures'][$glyphs[0]] ?? [] as [$rest, $ligature]) {
+                    if ($rest === array_slice($glyphs, 1)) {
+                        return $ligature;
+                    }
+                }
+            }
+        }
+        $this->fail("GSUB feature {$feature} has no ligature for glyphs ".implode(' ', $glyphs));
+    }
+
+    /**
+     * The glyph a single substitution of the feature turns $glyph into. With $nested, the substitution is looked
+     * for in the lookups that the feature's contextual lookups call.
+     */
+    private function gsubSingle(OpenTypeFont $font, string $feature, int $glyph, bool $nested = false): int
+    {
+        foreach ($font->features('GSUB', 'bng2')[$feature] ?? [] as $index) {
+            foreach ($font->lookup('GSUB', $index)['subtables'] as $subtable) {
+                $maps = $nested
+                    ? array_map(fn (array $record) => $font->lookup('GSUB', $record[1])['subtables'][0]['map'] ?? [], $subtable['records'] ?? [])
+                    : [$subtable['map'] ?? []];
+                foreach ($maps as $map) {
+                    if (isset($map[$glyph])) {
+                        return $map[$glyph];
+                    }
+                }
+            }
+        }
+        $this->fail("GSUB feature {$feature} has no single substitution for glyph {$glyph}");
+    }
+
     // ---------------------------------------------------------------- helpers (Task 19)
 
     /** @return list<Ticket> in page order */
@@ -324,13 +674,14 @@ final class EntryPassPdfTest extends TestCase
     /**
      * A published event. PM NOTE: if tests/Support/BuildsTickabo.php has an event/organizer builder, use it
      * here instead; this fallback fills any other required organizer/event columns generically.
+     * Phase 4: $attributes replaces the default title / venue.
      */
-    private function event(): Event
+    private function event(array $attributes = []): Event
     {
         $creator = User::factory()->create();
         $organizerId = $this->insertWithRequiredColumns('organizers', []);
         $event = new Event;
-        $event->forceFill($this->requiredColumns('events', [
+        $event->forceFill($this->requiredColumns('events', $attributes + [
             'organizer_id' => $organizerId, 'title' => 'Delivery Test Night', 'venue' => 'Bashundhara Hall',
             'timezone' => 'Asia/Dhaka', 'starts_at' => now()->addDays(10), 'ends_at' => now()->addDays(10)->addHours(4),
             'status' => Event::STATUS_PUBLISHED, 'created_by' => $creator->id,
