@@ -155,7 +155,7 @@ class GuestCheckoutPageTest extends TestCase
             'tickabo.payments.driver' => 'paystation',
             'tickabo.payments.drivers.paystation' => [
                 'class' => PayStationGateway::class, 'merchant_id' => 'test-merchant', 'password' => 'test-password-not-real',
-                'base_url' => 'https://sandbox.paystation.com.bd', 'customer_phone_fallback' => '01000000000', 'timeout_seconds' => 5,
+                'base_url' => 'https://sandbox.paystation.com.bd', 'timeout_seconds' => 5,
             ],
             'tickabo.payments.drivers.testpay' => ['class' => FakeGateway::class, 'secret' => bin2hex(random_bytes(32)), 'name' => 'testpay', 'merchant_id' => 'test-tp', 'password' => 'test-tp-password-not-real'],
             'tickabo.payments.gateways.testpay' => [

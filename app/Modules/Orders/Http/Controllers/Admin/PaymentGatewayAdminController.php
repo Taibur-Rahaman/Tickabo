@@ -96,7 +96,6 @@ final class PaymentGatewayAdminController
             'charge_percent' => ['sometimes', 'nullable', 'numeric', 'min:0', 'max:100'],
             'customer_pays_charge' => ['sometimes', 'nullable', 'boolean'],
             'timeout_seconds' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:60'],
-            'customer_phone_fallback' => ['sometimes', 'nullable', 'string', 'regex:/^\+?[0-9]{6,15}$/'],
             'sandbox_merchant_id' => ['sometimes', 'nullable', 'string', 'max:100', 'regex:/^[A-Za-z0-9._@-]+$/'],
             'live_merchant_id' => ['sometimes', 'nullable', 'string', 'max:100', 'regex:/^[A-Za-z0-9._@-]+$/'],
             'sandbox_password' => ['sometimes', 'nullable', 'string', 'max:200'],

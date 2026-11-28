@@ -64,7 +64,7 @@ class ComplimentaryTicketTest extends TestCase
     private function buyFree(int $qty = 2, ?User $customer = null): array
     {
         $customer ??= $this->user(Role::CUSTOMER);
-        $res = $this->as($customer)->postJson('/api/orders', ['items' => [['ticket_type_id' => $this->comp->id, 'quantity' => $qty]]]);
+        $res = $this->as($customer)->postJson('/api/orders', ['buyer' => ['phone' => '01712345678'], 'items' => [['ticket_type_id' => $this->comp->id, 'quantity' => $qty]]]);
 
         return [$res, $customer];
     }
@@ -130,7 +130,7 @@ class ComplimentaryTicketTest extends TestCase
     public function test_a_mixed_order_with_a_paid_line_goes_through_payment_as_before(): void
     {
         $paid = TicketType::query()->where('event_id', $this->event->id)->where('is_complimentary', false)->firstOrFail();
-        $res = $this->as($this->user(Role::CUSTOMER))->postJson('/api/orders', ['items' => [
+        $res = $this->as($this->user(Role::CUSTOMER))->postJson('/api/orders', ['buyer' => ['phone' => '01712345678'], 'items' => [
             ['ticket_type_id' => $this->comp->id, 'quantity' => 1], ['ticket_type_id' => $paid->id, 'quantity' => 1],
         ]])->assertCreated()->assertJsonPath('data.status', Order::STATUS_PENDING_PAYMENT)->assertJsonPath('data.payment.provider', 'simulated');
         $this->assertSame($paid->price_minor, $res->json('data.total_minor'));

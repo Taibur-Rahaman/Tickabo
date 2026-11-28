@@ -126,7 +126,7 @@ Driver: `App\Modules\Orders\Payments\Drivers\PayStationGateway`. Flow `redirect`
 
 | Step | Call | What Tickabo sends / uses |
 |---|---|---|
-| Start | `POST {base}/initiate-payment`, form fields | `merchantId`, `password`, `invoice_number` = order public code, `payment_amount` (whole taka), `currency=BDT`, `pay_with_charge=0`, `cust_name`, `cust_email`, `cust_phone` (configured fallback), `callback_url` = `${APP_URL}/api/payments/paystation/callback`. Customer goes to `payment_url`. |
+| Start | `POST {base}/initiate-payment`, form fields | `merchantId`, `password`, `invoice_number` = order public code, `payment_amount` (whole taka), `currency=BDT`, `pay_with_charge=0`, `cust_name`, `cust_email`, `cust_phone` (the buyer's own number, required at checkout — OD-043), `callback_url` = `${APP_URL}/api/payments/paystation/callback`. Customer goes to `payment_url`. |
 | Return | browser `GET /api/payments/paystation/callback?...` | Only `invoice_number` is used (to find our payment). `status`, `trx_id`, `currency` are hints; a `trx_id` or `currency` that disagrees with the provider is refused. |
 | IPN | `POST /api/payments/paystation/callback` (JSON) | Same handling. Configured with PayStation per merchant, not from code. |
 | Confirm | `POST {base}/transaction-status`, header `merchantId`, field `invoice_number` | Status (`success`/`failed`, any case), amount and `trx_id` come from here. `processing`, `refund`, not found, unreachable, other invoice, amount ≠ order: refused (400), nothing changes. `failed`: order `payment_failed`, stock released. |
@@ -146,7 +146,7 @@ Driver: `App\Modules\Orders\Payments\Drivers\PayStationGateway`. Flow `redirect`
   - Evidence: `test_simulated_still_works_and_secrets_never_reach_logs_or_audit` checks logs, `audit_logs` and `payments`; exception messages never include the password.
   - Allowed provider hosts are fixed in `config/tickabo.php`, so a wrong `PAYSTATION_BASE_URL` cannot send credentials elsewhere.
 - [ ] **Sandbox on staging first. NOT DONE**: needs a staging server with HTTPS. Steps:
-  1. Set the sandbox `PAYSTATION_MERCHANT_ID` / `PAYSTATION_PASSWORD` from PayStation's docs, plus `PAYSTATION_BASE_URL=https://sandbox.paystation.com.bd`, `PAYSTATION_CUSTOMER_PHONE_FALLBACK=<support number>` and `PAYMENT_DRIVER=paystation`, on staging only.
+  1. Set the sandbox `PAYSTATION_MERCHANT_ID` / `PAYSTATION_PASSWORD` from PayStation's docs, plus `PAYSTATION_BASE_URL=https://sandbox.paystation.com.bd` and `PAYMENT_DRIVER=paystation`, on staging only. (OD-043: there is no phone fallback to set any more — the buyer's own number is collected at checkout.)
   2. Buy a ticket and pay at the sandbox checkout.
   3. Confirm the order turns `paid`.
 - [ ] **Callback URL. PARTLY DONE.**
@@ -251,11 +251,11 @@ exception (empty list + non-catalog `PAYMENT_DRIVER`) is in OD-034.
 - `GET /api/admin/payment-gateways`: every catalog gateway (+ `fake` while registered): `key`, `display_name`, `state`
   (`configured` | `not_configured` | `needs_reentry`), `configured`, `enabled`, `mode`, `charge_percent`,
   `sandbox_test_passed_at`, `password_configured`, `password_source` (`db` | `env` | `none`), `test_available`, `note` for slots.
-- `GET /api/admin/payment-gateways/{gateway}`: plus `customer_pays_charge`, `timeout_seconds`, `customer_phone_fallback`,
+- `GET /api/admin/payment-gateways/{gateway}`: plus `customer_pays_charge`, `timeout_seconds`,
   per-mode flags (`modes.sandbox|live.{merchant_id_configured, merchant_id_source, password_configured, password_source, password_needs_reentry}`),
   fixed hosts, `sandbox_tested_merchant_id_hint` (last four characters).
 - `PUT /api/admin/payment-gateways/{gateway}`: `enabled`, `mode`, `charge_percent` (0–100 or null), `customer_pays_charge`,
-  `timeout_seconds` (1–60), `customer_phone_fallback`, `sandbox_merchant_id`, `sandbox_password`, `live_merchant_id`,
+  `timeout_seconds` (1–60), `sandbox_merchant_id`, `sandbox_password`, `live_merchant_id`,
   `live_password`. `base_url` / `allowed_hosts` / `production_host` are refused. Passwords: omitted = kept, sent = replaced.
   Null in a fallback field = use `.env`. Refusals answer 422 with a `reason`.
 - `POST /api/admin/payment-gateways/{gateway}/test-connection`: admin throttle + `gateway-test` limiter.
@@ -305,8 +305,8 @@ Guest checkout adds no payment code path. `POST /api/guest/orders` reaches `Orde
 
 What a driver sees differently for a guest order:
 
-- `orders.user_id` is NULL. A driver that needs the payer's details must not look up a user. Use `App\Modules\Orders\Services\OrderContact::of($order)`: it returns name, email and phone from the order's buyer columns for a guest, and name and email from the account (phone null) otherwise.
-- `PayStationGateway` and `FakePayStationGateway` send `cust_name` and `cust_email` from that contact and `cust_phone` from the buyer's own number; for an account order they still send the configured `customer_phone_fallback`, exactly as before.
+- `orders.user_id` is NULL. A driver that needs the payer's details must not look up a user. Use `App\Modules\Orders\Services\OrderContact::of($order)`: it returns name, email and phone from the order's buyer columns for a guest, and name and email from the account plus the per-order `contact_phone` (OD-043) otherwise.
+- `PayStationGateway` and `FakePayStationGateway` send `cust_name`, `cust_email` and `cust_phone` from that contact — the buyer's own number in both cases (guest `buyer_phone`, account `contact_phone`); there is no fallback number any more, and an order with no phone is refused at initiate (OD-043).
 
 Add to "Tests to write for a new driver": a guest order (`createGuest`) initiates with the buyer's contact and completes through the callback with no `users` row present.
 

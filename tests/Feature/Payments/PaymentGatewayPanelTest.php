@@ -92,7 +92,7 @@ class PaymentGatewayPanelTest extends TestCase
             'class' => PayStationGateway::class, 'merchant_id' => self::ENV_MERCHANT, 'password' => self::ENV_PASSWORD,
             'base_url' => 'https://sandbox.paystation.com.bd',
             'allowed_hosts' => ['sandbox.paystation.com.bd', 'api.paystation.com.bd'], 'production_host' => 'api.paystation.com.bd',
-            'customer_phone_fallback' => '01000000000', 'customer_pays_charge' => false, 'timeout_seconds' => 5,
+            'customer_pays_charge' => false, 'timeout_seconds' => 5,
         ], $over)]);
         $this->forget();
     }
@@ -118,7 +118,7 @@ class PaymentGatewayPanelTest extends TestCase
     private function saveSandbox(User $admin, string $merchant = self::DB_MERCHANT, string $password = self::DB_PASSWORD): void
     {
         $this->putGateway($admin, ['sandbox_merchant_id' => $merchant, 'sandbox_password' => $password,
-            'customer_phone_fallback' => '01000000000', 'enabled' => true])->assertOk();
+            'enabled' => true])->assertOk();
     }
 
     private function everything(): string
@@ -190,7 +190,7 @@ class PaymentGatewayPanelTest extends TestCase
 
         $detail = $this->as($admin)->getJson('/api/admin/payment-gateways/paystation')->assertOk();
         $detail->assertJsonPath('data.modes.sandbox.password_configured', true)->assertJsonPath('data.modes.sandbox.merchant_id_source', 'db')
-            ->assertJsonPath('data.modes.live.password_configured', false)->assertJsonPath('data.customer_phone_fallback', '01000000000')
+            ->assertJsonPath('data.modes.live.password_configured', false)
             ->assertJsonPath('data.sandbox_host', 'sandbox.paystation.com.bd')->assertJsonPath('data.live_host', 'api.paystation.com.bd');
         $this->as($admin)->getJson('/api/admin/payment-gateways/eps')->assertOk()->assertJsonPath('data.state', 'not_configured');
 
@@ -202,7 +202,7 @@ class PaymentGatewayPanelTest extends TestCase
         $admin = $this->admin();
         $this->initiatePasswords = [self::DB_PASSWORD];
         $save = $this->putGateway($admin, ['sandbox_merchant_id' => self::DB_MERCHANT, 'sandbox_password' => self::DB_PASSWORD,
-            'customer_phone_fallback' => '01000000000', 'enabled' => true])->assertOk();
+            'enabled' => true])->assertOk();
         $row = PaymentGatewaySetting::query()->where('gateway', 'paystation')->firstOrFail();
         $this->assertNotSame(self::DB_PASSWORD, $row->sandbox_password_encrypted);
         $this->assertSame(self::DB_PASSWORD, Crypt::decryptString($row->sandbox_password_encrypted));
@@ -228,16 +228,16 @@ class PaymentGatewayPanelTest extends TestCase
         [$event, , $type] = $this->publishedEvent();
         $this->offerGateways($event, 'paystation');
         $customer = $this->user(Role::CUSTOMER);
-        $this->as($customer)->postJson('/api/orders', ['items' => [['ticket_type_id' => $type->id, 'quantity' => 1]]])->assertCreated();
+        $this->as($customer)->postJson('/api/orders', ['buyer' => ['phone' => '01712345678'], 'items' => [['ticket_type_id' => $type->id, 'quantity' => 1]]])->assertCreated();
         $replace = $this->putGateway($admin, ['sandbox_password' => self::NEW_PASSWORD])->assertOk();
-        $this->as($customer)->postJson('/api/orders', ['items' => [['ticket_type_id' => $type->id, 'quantity' => 1]]])->assertStatus(503);
+        $this->as($customer)->postJson('/api/orders', ['buyer' => ['phone' => '01712345678'], 'items' => [['ticket_type_id' => $type->id, 'quantity' => 1]]])->assertStatus(503);
         $this->initiatePasswords = [self::NEW_PASSWORD];
-        $this->as($customer)->postJson('/api/orders', ['items' => [['ticket_type_id' => $type->id, 'quantity' => 1]]])->assertCreated();
+        $this->as($customer)->postJson('/api/orders', ['buyer' => ['phone' => '01712345678'], 'items' => [['ticket_type_id' => $type->id, 'quantity' => 1]]])->assertCreated();
         $sent = collect(Http::recorded())->filter(fn ($p) => str_ends_with($p[0]->url(), '/initiate-payment'))->map(fn ($p) => $p[0]['password'])->values()->all();
         $this->assertSame([self::DB_PASSWORD, self::NEW_PASSWORD, self::NEW_PASSWORD], $sent);
 
         $audit = DB::table('audit_logs')->where('action', 'payment_gateway.updated')->orderBy('id')->get();
-        $this->assertSame(['sandbox_merchant_id', 'sandbox_password', 'customer_phone_fallback'], array_slice(json_decode($audit[0]->metadata, true)['fields'], 0, 3));
+        $this->assertSame(['sandbox_merchant_id', 'sandbox_password'], array_slice(json_decode($audit[0]->metadata, true)['fields'], 0, 2));
         $this->assertSame($admin->id, $audit[0]->actor_user_id);
         $this->assertNoSecrets($this->everything().$save->getContent().$keep->getContent().$bad->getContent().$range->getContent().$replace->getContent(),
             [self::DB_PASSWORD, self::NEW_PASSWORD, self::DB_MERCHANT]);
@@ -266,7 +266,7 @@ class PaymentGatewayPanelTest extends TestCase
         // DB row with only a merchant id and a timeout: those two win, the password still comes from .env.
         PaymentGatewaySetting::create(['gateway' => 'paystation', 'enabled' => true, 'mode' => 'sandbox', 'sandbox_merchant_id' => self::DB_MERCHANT, 'timeout_seconds' => 9]);
         $cfg = $settings->effectiveConfig('paystation');
-        $this->assertSame([self::DB_MERCHANT, self::ENV_PASSWORD, 9, '01000000000'], [$cfg['merchant_id'], $cfg['password'], $cfg['timeout_seconds'], $cfg['customer_phone_fallback']]);
+        $this->assertSame([self::DB_MERCHANT, self::ENV_PASSWORD, 9], [$cfg['merchant_id'], $cfg['password'], $cfg['timeout_seconds']]);
         $this->assertSame('db', $settings->describe('paystation', true)['modes']['sandbox']['merchant_id_source']);
         $this->assertSame('env', $settings->describe('paystation')['password_source']);
 
@@ -275,10 +275,10 @@ class PaymentGatewayPanelTest extends TestCase
         $this->offerGateways($event, 'paystation');
         $this->initiatePasswords = [self::ENV_PASSWORD, self::DB_PASSWORD];
         $customer = $this->user(Role::CUSTOMER);
-        $this->as($customer)->postJson('/api/orders', ['items' => [['ticket_type_id' => $type->id, 'quantity' => 1]]])->assertCreated();
+        $this->as($customer)->postJson('/api/orders', ['buyer' => ['phone' => '01712345678'], 'items' => [['ticket_type_id' => $type->id, 'quantity' => 1]]])->assertCreated();
         PaymentGatewaySetting::query()->where('gateway', 'paystation')->update(['sandbox_merchant_id' => 'test-changed-merchant',
             'sandbox_password_encrypted' => Crypt::encryptString(self::DB_PASSWORD)]);
-        $this->as($customer)->postJson('/api/orders', ['items' => [['ticket_type_id' => $type->id, 'quantity' => 1]]])->assertCreated();
+        $this->as($customer)->postJson('/api/orders', ['buyer' => ['phone' => '01712345678'], 'items' => [['ticket_type_id' => $type->id, 'quantity' => 1]]])->assertCreated();
         $sent = collect(Http::recorded())->filter(fn ($p) => str_ends_with($p[0]->url(), '/initiate-payment'))
             ->map(fn ($p) => [$p[0]['merchantId'], $p[0]['password']])->values()->all();
         $this->assertSame([[self::DB_MERCHANT, self::ENV_PASSWORD], ['test-changed-merchant', self::DB_PASSWORD]], $sent);
@@ -302,7 +302,7 @@ class PaymentGatewayPanelTest extends TestCase
         $this->as($admin)->getJson('/api/admin/payment-gateways/paystation')->assertOk()
             ->assertJsonPath('data.state', 'needs_reentry')->assertJsonPath('data.password_needs_reentry', true)
             ->assertJsonPath('data.modes.sandbox.password_needs_reentry', true)->assertJsonPath('data.configured', false);
-        $this->as($this->user(Role::CUSTOMER))->postJson('/api/orders', ['items' => [['ticket_type_id' => $type->id, 'quantity' => 1]]])
+        $this->as($this->user(Role::CUSTOMER))->postJson('/api/orders', ['buyer' => ['phone' => '01712345678'], 'items' => [['ticket_type_id' => $type->id, 'quantity' => 1]]])
             ->assertUnprocessable()->assertJsonPath('reason', 'no_gateway_for_event');
         $this->getJson("/api/events/{$event->public_code}")->assertJsonPath('data.payment_gateways', []);
         $this->assertSame([0, 0], [Order::query()->count(), $type->fresh()->reserved_quantity]);

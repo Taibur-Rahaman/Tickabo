@@ -129,7 +129,6 @@ return [
                 'merchant_id' => env('FAKE_PAYMENT_MERCHANT_ID', 'demo-merchant'),   // obviously fake placeholders
                 'password' => env('FAKE_PAYMENT_PASSWORD', 'demo-password'),
                 'base_url' => env('FAKE_PAYMENT_BASE_URL'),                          // default: APP_URL/api/fake-paystation
-                'customer_phone_fallback' => env('FAKE_PAYMENT_CUSTOMER_PHONE', '01000000000'),
                 'timeout_seconds' => (int) env('FAKE_PAYMENT_TIMEOUT_SECONDS', 10),
                 'enabled_in_production' => filter_var(env('FAKE_PAYMENTS_ENABLED', false), FILTER_VALIDATE_BOOLEAN),
                 // OD-029 split shown on the demo checkout for reporting only (nothing deducts or pays out).
@@ -144,9 +143,6 @@ return [
                 // Fixed here on purpose (not .env): the only hosts that get our credentials or our customers.
                 'allowed_hosts' => ['sandbox.paystation.com.bd', 'api.paystation.com.bd'],
                 'production_host' => 'api.paystation.com.bd', // needs APP_URL on https
-                // Tickabo accounts have no phone number yet and PayStation requires cust_phone: send this one
-                // (use the platform's support number). The payer enters their own wallet/card number at checkout.
-                'customer_phone_fallback' => env('PAYSTATION_CUSTOMER_PHONE_FALLBACK'),
                 // pay_with_charge: false = the platform pays PayStation's charge (OD-029: deducted from proceeds).
                 'customer_pays_charge' => (bool) env('PAYSTATION_CUSTOMER_PAYS_CHARGE', false),
                 'timeout_seconds' => (int) env('PAYSTATION_TIMEOUT_SECONDS', 15),

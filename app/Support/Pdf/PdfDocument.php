@@ -84,23 +84,44 @@ final class PdfDocument
         return count($this->pages);
     }
 
-    /** Draws one line of text. $grey: 0 = black, 1 = white. */
-    public function text(float $x, float $y, string $text, float $size = 11, bool $bold = false, float $grey = 0): void
+    /** Draws one line of text. $grey: 0 = black, 1 = white. $hex replaces the grey with an RGB colour. */
+    public function text(float $x, float $y, string $text, float $size = 11, bool $bold = false, float $grey = 0, ?string $hex = null): void
     {
         $font = $bold ? 'F2' : 'F1';
         $runs = $this->runs($text, $bold);
         foreach ($runs as [$bengali, $run]) {
             if ($bengali) {
-                $x += $this->drawShaped($x, $y, $run, $size, $bold, $grey);
+                $x += $this->drawShaped($x, $y, $run, $size, $bold, $grey, $hex);
 
                 continue;
             }
-            $this->draw(sprintf("BT %s g /%s %s Tf %s %s Td (%s) Tj ET\n",
-                self::n($grey), $font, self::n($size), self::n($x), self::n($this->height - $y), self::escape(self::winAnsi($run))));
+            $this->draw(sprintf("BT %s /%s %s Tf %s %s Td (%s) Tj ET\n",
+                self::colour($grey, $hex), $font, self::n($size), self::n($x), self::n($this->height - $y), self::escape(self::winAnsi($run))));
             if (count($runs) > 1) {
                 $x += $this->latinWidth($run, $size, $bold);
             }
         }
+    }
+
+    /** Parses #RRGGBB into 0–1 RGB components. */
+    public static function rgb(string $hex): array
+    {
+        if (! preg_match('/^#([0-9A-Fa-f]{2})([0-9A-Fa-f]{2})([0-9A-Fa-f]{2})$/', $hex, $m)) {
+            throw new InvalidArgumentException("Not a #RRGGBB colour: {$hex}");
+        }
+
+        return [hexdec($m[1]) / 255, hexdec($m[2]) / 255, hexdec($m[3]) / 255];
+    }
+
+    /** The non-stroking colour operator: a grey, or an RGB hex when one is given. */
+    private static function colour(float $grey, ?string $hex): string
+    {
+        if ($hex === null) {
+            return self::n($grey).' g';
+        }
+        [$r, $g, $b] = self::rgb($hex);
+
+        return self::n($r).' '.self::n($g).' '.self::n($b).' rg';
     }
 
     /** Text width in points, for centring and wrapping. */
@@ -164,16 +185,53 @@ final class PdfDocument
         return $lines;
     }
 
-    public function line(float $x1, float $y1, float $x2, float $y2, float $lineWidth = 0.75, float $grey = 0): void
+    public function line(float $x1, float $y1, float $x2, float $y2, float $lineWidth = 0.75, float $grey = 0, ?string $hex = null): void
     {
-        $this->draw(sprintf("%s G %s w %s %s m %s %s l S\n", self::n($grey), self::n($lineWidth),
+        $this->draw(sprintf("%s %s w %s %s m %s %s l S\n", self::strokeColour($grey, $hex), self::n($lineWidth),
             self::n($x1), self::n($this->height - $y1), self::n($x2), self::n($this->height - $y2)));
     }
 
-    /** Outlined rectangle; (x, y) is the top-left corner. */
-    public function rect(float $x, float $y, float $w, float $h, float $lineWidth = 0.75, float $grey = 0): void
+    /** Dashed line (a ticket-stub perforation); same arguments as line(). */
+    public function dashedLine(float $x1, float $y1, float $x2, float $y2, float $lineWidth = 0.75, float $grey = 0, ?string $hex = null): void
     {
-        $this->draw(sprintf("%s G %s w %s %s %s %s re S\n", self::n($grey), self::n($lineWidth),
+        $this->draw(sprintf("[4 3] 0 d %s %s w %s %s m %s %s l S [] 0 d\n", self::strokeColour($grey, $hex), self::n($lineWidth),
+            self::n($x1), self::n($this->height - $y1), self::n($x2), self::n($this->height - $y2)));
+    }
+
+    /** The stroking colour operator: a grey, or an RGB hex when one is given. */
+    private static function strokeColour(float $grey, ?string $hex): string
+    {
+        if ($hex === null) {
+            return self::n($grey).' G';
+        }
+        [$r, $g, $b] = self::rgb($hex);
+
+        return self::n($r).' '.self::n($g).' '.self::n($b).' RG';
+    }
+
+    /**
+     * One line of Latin text reading bottom-to-top, starting at ($x, $y) (the bottom end of the text).
+     * Latin only: the stub's vertical labels (ADMIT ONE, TICKET NO., the ticket code) are ASCII.
+     */
+    public function textUp(float $x, float $y, string $text, float $size = 11, bool $bold = false, float $grey = 0, ?string $hex = null): void
+    {
+        $font = $bold ? 'F2' : 'F1';
+        $this->draw(sprintf("BT %s /%s %s Tf 0 1 -1 0 %s %s Tm (%s) Tj ET\n",
+            self::colour($grey, $hex), $font, self::n($size), self::n($x), self::n($this->height - $y), self::escape(self::winAnsi($text))));
+    }
+
+    /** Outlined rectangle; (x, y) is the top-left corner. */
+    public function rect(float $x, float $y, float $w, float $h, float $lineWidth = 0.75, float $grey = 0, ?string $hex = null): void
+    {
+        $this->draw(sprintf("%s %s w %s %s %s %s re S\n", self::strokeColour($grey, $hex), self::n($lineWidth),
+            self::n($x), self::n($this->height - $y - $h), self::n($w), self::n($h)));
+    }
+
+    /** Filled rectangle in an RGB hex colour; (x, y) is the top-left corner. */
+    public function fillRect(float $x, float $y, float $w, float $h, string $hex): void
+    {
+        [$r, $g, $b] = self::rgb($hex);
+        $this->draw(sprintf("%s %s %s rg %s %s %s %s re f\n", self::n($r), self::n($g), self::n($b),
             self::n($x), self::n($this->height - $y - $h), self::n($w), self::n($h)));
     }
 
@@ -323,7 +381,7 @@ final class PdfDocument
      * by glyph id (Identity-H). A mark's sideways offset is a TJ adjustment before and after it, its height a
      * text rise; /ActualText carries the original characters so copying and searching give the real text.
      */
-    private function drawShaped(float $x, float $y, string $run, float $size, bool $bold, float $grey): float
+    private function drawShaped(float $x, float $y, string $run, float $size, bool $bold, float $grey, ?string $hex = null): float
     {
         ['font' => $font, 'shaper' => $shaper] = $this->unicodeFont($bold);
         $scale = 1000 / $font->unitsPerEm;
@@ -343,8 +401,8 @@ final class PdfDocument
             $units += $advance;
         }
         $ops .= $show($items).($rise === 0 ? '' : '0 Ts ');
-        $this->draw(sprintf("/Span << /ActualText <FEFF%s> >> BDC BT %s g /%s %s Tf %s %s Td %sET EMC\n",
-            strtoupper(bin2hex(mb_convert_encoding($run, 'UTF-16BE', 'UTF-8'))), self::n($grey), self::UNICODE_FONTS[$bold][0],
+        $this->draw(sprintf("/Span << /ActualText <FEFF%s> >> BDC BT %s /%s %s Tf %s %s Td %sET EMC\n",
+            strtoupper(bin2hex(mb_convert_encoding($run, 'UTF-16BE', 'UTF-8'))), self::colour($grey, $hex), self::UNICODE_FONTS[$bold][0],
             self::n($size), self::n($x), self::n($this->height - $y), $ops));
 
         return $units * $size / $font->unitsPerEm;

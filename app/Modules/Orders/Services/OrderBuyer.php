@@ -11,6 +11,8 @@ use App\Modules\Identity\Models\User;
  * Idempotency-Key and the per-buyer mutex are scoped to.
  *
  * Holds a guest's name, email and phone: never log it, never put it in audit metadata or a URL.
+ * OD-043: an account order also carries a per-order phone (contact_phone), collected at checkout;
+ * accounts still store no phone on the users row.
  */
 final class OrderBuyer
 {
@@ -21,9 +23,9 @@ final class OrderBuyer
         public readonly ?string $phone = null,
     ) {}
 
-    public static function account(User $customer): self
+    public static function account(User $customer, ?string $phone = null): self
     {
-        return new self((string) $customer->id);
+        return new self((string) $customer->id, phone: $phone);
     }
 
     /** @param  string  $phone  already normalized (BdMobile::normalize) */
@@ -48,7 +50,9 @@ final class OrderBuyer
     {
         return $this->isGuest()
             ? ['user_id' => null, 'buyer_name' => $this->name, 'buyer_email' => $this->email, 'buyer_phone' => $this->phone]
-            : ['user_id' => $this->userId];
+            // OD-043: the account's per-order phone lives in contact_phone, not the guest-only buyer columns
+            // (chk_orders_buyer keeps buyer_* NULL on account orders).
+            : ['user_id' => $this->userId, 'contact_phone' => $this->phone];
     }
 
     /**

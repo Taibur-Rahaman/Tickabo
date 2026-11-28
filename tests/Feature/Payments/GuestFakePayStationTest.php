@@ -42,7 +42,7 @@ class GuestFakePayStationTest extends TestCase
             'tickabo.payments.driver' => 'fake',
             'tickabo.payments.drivers.fake' => [
                 'class' => FakePayStationGateway::class, 'merchant_id' => 'demo-merchant', 'password' => 'demo-password',
-                'base_url' => null, 'customer_phone_fallback' => '01000000000', 'timeout_seconds' => 5, 'enabled_in_production' => false,
+                'base_url' => null, 'timeout_seconds' => 5, 'enabled_in_production' => false,
             ],
         ]);
         $this->app->forgetInstance(PaymentGatewayManager::class);
@@ -176,13 +176,13 @@ class GuestFakePayStationTest extends TestCase
         $this->assertSame(0, User::query()->count());
     }
 
-    public function test_an_account_order_still_sends_the_account_and_the_fallback_phone_to_the_provider(): void
+    public function test_an_account_order_sends_the_account_and_its_own_phone_to_the_provider(): void
     {
         [, , $type] = $this->publishedEvent();
         $customer = $this->user(\App\Modules\Identity\Models\Role::CUSTOMER);
-        $this->actingAs($customer, 'sanctum')->postJson('/api/orders', ['items' => [['ticket_type_id' => $type->id, 'quantity' => 1]]])->assertCreated();
+        $this->actingAs($customer, 'sanctum')->postJson('/api/orders', ['buyer' => ['phone' => '01712345678'], 'items' => [['ticket_type_id' => $type->id, 'quantity' => 1]]])->assertCreated();
         Http::assertSent(fn (HttpRequest $r) => str_ends_with($r->url(), '/initiate-payment')
-            && $r['cust_name'] === $customer->name && $r['cust_email'] === $customer->email && $r['cust_phone'] === '01000000000');
+            && $r['cust_name'] === $customer->name && $r['cust_email'] === $customer->email && $r['cust_phone'] === '01712345678');
     }
 
     public function test_guest_checkout_offers_only_the_gateways_the_event_activated(): void
@@ -192,7 +192,7 @@ class GuestFakePayStationTest extends TestCase
             'tickabo.payments.driver' => 'paystation',
             'tickabo.payments.drivers.paystation' => [
                 'class' => PayStationGateway::class, 'merchant_id' => 'test-merchant', 'password' => 'test-password-not-real',
-                'base_url' => 'https://sandbox.paystation.com.bd', 'customer_phone_fallback' => '01000000000', 'timeout_seconds' => 5,
+                'base_url' => 'https://sandbox.paystation.com.bd', 'timeout_seconds' => 5,
             ],
         ]);
         $this->app->forgetInstance(PaymentGatewayManager::class);

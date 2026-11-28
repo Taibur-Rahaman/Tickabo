@@ -27,7 +27,8 @@ class Order extends Model
     public const STATUS_REFUNDED = 'refunded';   // organizer/admin refund (A7)
 
     // Task 28 (OD-035): buyer_* are set only on a guest order (user_id NULL); an account order leaves them NULL.
-    protected $fillable = ['user_id', 'buyer_name', 'buyer_email', 'buyer_phone', 'event_id', 'status', 'currency', 'total_minor'];
+    // OD-043: an account order carries its own per-order phone in contact_phone instead.
+    protected $fillable = ['user_id', 'buyer_name', 'buyer_email', 'buyer_phone', 'contact_phone', 'event_id', 'status', 'currency', 'total_minor'];
 
     protected function casts(): array
     {

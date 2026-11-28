@@ -23,6 +23,10 @@ final class EntryPass
         public readonly string $startsAt, // in the event's timezone, e.g. "Saturday, 5 December 2026, 7:00 PM (Asia/Dhaka)"
         public readonly ?string $terms,   // the event's own terms text, or null (the renderer prints a generic line)
         public readonly array $tickets,
+        public readonly ?array $theme = null,      // TicketThemes::forEvent() result; null = the default look
+        public readonly ?string $bannerPng = null, // flattened RGB PNG bytes for the header, or null (theme band)
+        public readonly string $shortDate = '',    // e.g. "5 Dec 2026, 7:00 PM (Asia/Dhaka)"; '' falls back to startsAt
+        public readonly string $city = '',         // derived from the venue; '' falls back to the venue
     ) {}
 
     /** @return list<string> public ticket codes, page order */

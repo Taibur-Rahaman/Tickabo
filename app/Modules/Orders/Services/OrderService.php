@@ -61,12 +61,16 @@ final class OrderService
      *    Lock order: order_customer_locks -> ticket_types -> ..., and no other code locks order_customer_locks.
      *
      * @param  array<string,int>  $lines  ticket_type_id => quantity
+     * @param  ?string  $phone  OD-043: the account buyer's per-order phone, already normalized (BdMobile).
+     *                         Null only for non-HTTP callers (e.g. the demo command passes its own);
+     *                         the account endpoint requires it, and the payment drivers refuse to
+     *                         initiate an order without one.
      *
      * @throws ComplimentaryLimitReached|GatewaySelectionFailed|IdempotencyKeyReused
      */
-    public function create(User $customer, array $lines, ?string $idempotencyKey = null, ?string $gateway = null): Order
+    public function create(User $customer, array $lines, ?string $idempotencyKey = null, ?string $gateway = null, ?string $phone = null): Order
     {
-        return $this->place(OrderBuyer::account($customer), $lines, $idempotencyKey, $gateway);
+        return $this->place(OrderBuyer::account($customer, $phone), $lines, $idempotencyKey, $gateway);
     }
 
     /**

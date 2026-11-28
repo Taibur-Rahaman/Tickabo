@@ -85,7 +85,7 @@ class EventLifecycleTest extends TestCase
         $this->actingAs($owner, 'sanctum')->patchJson("/api/organizer/events/{$event->id}", ['title' => 'Back!'])->assertStatus(422);
         $this->assertSame(Event::STATUS_CANCELLED, $event->fresh()->status);
         // No sale can start on a cancelled event.
-        $this->actingAs($this->user(Role::CUSTOMER), 'sanctum')->postJson('/api/orders', ['items' => [['ticket_type_id' => $type->id, 'quantity' => 1]]])->assertStatus(422);
+        $this->actingAs($this->user(Role::CUSTOMER), 'sanctum')->postJson('/api/orders', ['buyer' => ['phone' => '01712345678'], 'items' => [['ticket_type_id' => $type->id, 'quantity' => 1]]])->assertStatus(422);
     }
 
     public function test_cancel_fails_when_tickets_are_sold_or_reserved(): void

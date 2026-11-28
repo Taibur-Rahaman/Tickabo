@@ -39,7 +39,7 @@ class EventGatewaySelectionTest extends TestCase
             'app.url' => 'https://tickabo.test',
             'tickabo.payments.drivers.paystation' => [
                 'class' => PayStationGateway::class, 'merchant_id' => 'test-merchant', 'password' => 'test-password-not-real',
-                'base_url' => 'https://sandbox.paystation.com.bd', 'customer_phone_fallback' => '01000000000', 'timeout_seconds' => 5,
+                'base_url' => 'https://sandbox.paystation.com.bd', 'timeout_seconds' => 5,
             ],
             'tickabo.payments.drivers.testpay' => ['class' => FakeGateway::class, 'secret' => $this->testpaySecret, 'name' => 'testpay', 'merchant_id' => 'test-tp', 'password' => 'test-tp-password-not-real'],
             'tickabo.payments.gateways.testpay' => [
@@ -66,7 +66,7 @@ class EventGatewaySelectionTest extends TestCase
 
     private function buy(TicketType $type, ?string $gateway = null, int $qty = 1)
     {
-        $body = ['items' => [['ticket_type_id' => $type->id, 'quantity' => $qty]]] + ($gateway ? ['gateway' => $gateway] : []);
+        $body = ['buyer' => ['phone' => '01712345678'], 'items' => [['ticket_type_id' => $type->id, 'quantity' => $qty]]] + ($gateway ? ['gateway' => $gateway] : []);
 
         return $this->as($this->user(Role::CUSTOMER))->postJson('/api/orders', $body);
     }
@@ -228,7 +228,7 @@ class EventGatewaySelectionTest extends TestCase
         $this->as($owner)->putJson("/api/organizer/events/{$event->id}/payment-gateways", ['gateways' => ['fake']])->assertUnprocessable();
 
         config(['tickabo.payments.drivers.fake' => ['class' => FakePayStationGateway::class, 'merchant_id' => 'demo-merchant', 'password' => 'demo-password',
-            'customer_phone_fallback' => '01000000000', 'enabled_in_production' => false]]);
+            'enabled_in_production' => false]]);
         $this->as($owner)->putJson("/api/organizer/events/{$event->id}/payment-gateways", ['gateways' => ['paystation', 'fake']])->assertOk()
             ->assertJsonPath('data.offered', [['key' => 'paystation', 'name' => 'PayStation'], ['key' => 'fake', 'name' => 'Demo payment (fake PayStation)']]);
         $fake = collect($this->as($this->user(Role::SUPER_ADMIN))->getJson('/api/admin/payment-gateways')->json('data'))->keyBy('key')['fake'];

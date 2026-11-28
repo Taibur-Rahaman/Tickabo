@@ -6,10 +6,12 @@ use App\Modules\Orders\Http\Controllers\Concerns\PlacesOrders;
 use App\Modules\Orders\Models\Order;
 use App\Modules\Orders\Services\OrderService;
 use App\Modules\Tickets\Models\Ticket;
+use App\Support\BdMobile;
 use App\Support\PublicCode;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate as Authz;
+use Illuminate\Validation\ValidationException;
 
 final class OrderController
 {
@@ -20,12 +22,22 @@ final class OrderController
     public function store(Request $request): JsonResponse
     {
         Authz::authorize('create', Order::class);
-        $data = $request->validate($this->orderRules());
+        $data = $request->validate($this->orderRules() + [
+            // OD-043: a phone number is mandatory at ticket purchase, exactly as on guest checkout
+            // (same required + BdMobile rule, same message). PayStation lists cust_phone as Required.
+            'buyer.phone' => ['required', 'string', 'max:20'],
+        ]);
+        // Same rule as the guest endpoint and the Task 26 refund-request form: a Bangladeshi mobile
+        // number, stored as 01XXXXXXXXX.
+        $phone = BdMobile::normalize($data['buyer']['phone']);
+        if ($phone === null) {
+            throw ValidationException::withMessages(['buyer.phone' => 'Enter a valid Bangladeshi mobile number, e.g. 01712345678.']);
+        }
         $lines = $this->orderLines($data);
 
         // Task 28: rules, Idempotency-Key handling, error answers and the response body live in PlacesOrders,
         // shared with the guest endpoint. Nothing about this endpoint changed.
-        return $this->placeOrder($request, fn (?string $key) => $this->orders->create($request->user(), $lines, $key, $data['gateway'] ?? null));
+        return $this->placeOrder($request, fn (?string $key) => $this->orders->create($request->user(), $lines, $key, $data['gateway'] ?? null, $phone));
     }
 
     public function index(Request $request): JsonResponse
