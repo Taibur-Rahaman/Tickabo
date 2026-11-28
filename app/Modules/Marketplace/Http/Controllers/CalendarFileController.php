@@ -31,7 +31,9 @@ final class CalendarFileController
             $event->venue,
             CarbonImmutable::instance($event->starts_at)->setTimezone($tz),
             $event->ends_at ? CarbonImmutable::instance($event->ends_at)->setTimezone($tz) : null,
-            url('/events/'.$event->public_code),
+            // Calendar repoint (Task 28 merged): the .ics purchase link is guest checkout, not the
+            // /events/{code} page, which does not exist yet.
+            url('/events/'.$event->public_code.'/checkout'),
         );
 
         return self::download($body, 'tickabo-'.$event->public_code.'.ics');
