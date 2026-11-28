@@ -17,10 +17,16 @@ final class ProfilePresenter
         $orgIds = $assignments->where('scope_type', UserRoleAssignment::SCOPE_ORGANIZER)->pluck('scope_id')->unique()->values();
         $orgs = Organizer::query()->whereIn('id', $orgIds)->get(['id', 'name', 'status'])->keyBy('id');
 
+        // email_verified_at is read through the raw attributes: a model that was never re-read from the
+        // database (e.g. a factory model handed to actingAs) does not carry the key, and strict mode
+        // throws on $user->email_verified_at for it. A guard-loaded user always has the full row.
+        $verifiedAt = $user->getAttributes()['email_verified_at'] ?? null;
+
         return [
             'id' => $user->id,
             'name' => $user->name,
             'email' => $user->email,
+            'email_verified_at' => $verifiedAt !== null ? $user->email_verified_at?->toIso8601String() : null,
             'status' => $user->status,
             'roles' => $assignments->map(fn (UserRoleAssignment $a) => [
                 'role' => $a->role->key,

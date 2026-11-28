@@ -5,14 +5,17 @@ namespace App\Providers;
 use App\Modules\Audit\Services\AuditLogger;
 use App\Modules\Events\Models\Event;
 use App\Modules\Events\Policies\EventPolicy;
+use App\Modules\Identity\Listeners\ClaimGuestOrders;
 use App\Modules\Identity\Services\AccessControl;
 use App\Modules\Orders\Models\Order;
 use App\Modules\Orders\Payments\PaymentGateway;
 use App\Modules\Orders\Payments\PaymentGatewayManager;
 use App\Modules\Orders\Policies\OrderPolicy;
+use Illuminate\Auth\Events\Verified;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Event as EventFacade;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
@@ -40,6 +43,9 @@ class AppServiceProvider extends ServiceProvider
 
         Gate::policy(Event::class, EventPolicy::class);
         Gate::policy(Order::class, OrderPolicy::class);
+
+        // OD-038: verifying an email claims the buyer's guest orders into the account.
+        EventFacade::listen(Verified::class, ClaimGuestOrders::class);
 
         $limits = config('tickabo.rate_limits');
         RateLimiter::for('login', fn (Request $r) => [

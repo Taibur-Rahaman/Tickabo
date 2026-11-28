@@ -12,8 +12,10 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rules\Password;
 use Laravel\Sanctum\PersonalAccessToken;
+use Throwable;
 
 final class AccountController
 {
@@ -55,6 +57,10 @@ final class AccountController
         }
 
         $this->audit->record('auth.register', 'success', $user->id, 'user', $user->id);
+        // OD-038: the verification email goes out after the response (same pattern as Task 21's reset
+        // email): an SMTP round trip or failure can never change the registration response. Claiming a
+        // guest order happens only when the buyer verifies, never at registration.
+        $this->sendVerificationEmailAfterResponse($user);
         $minutes = config('sanctum.expiration');
         $token = $user->createToken('api', ['*'], $minutes ? now()->addMinutes((int) $minutes) : null);
 
@@ -69,6 +75,28 @@ final class AccountController
     public function me(Request $request): JsonResponse
     {
         return response()->json(['data' => $this->profiles->present($request->user())]);
+    }
+
+    /**
+     * Runs once the response has been sent (same pattern as Task 21's reset email). The guard keeps it to
+     * one send even if the terminate callbacks run more than once in the same process (they do in feature
+     * tests). A mail failure is logged without the address and never reaches the caller.
+     */
+    private function sendVerificationEmailAfterResponse(User $user): void
+    {
+        $userId = (string) $user->id;
+        $done = false;
+        app()->terminating(function () use (&$done, $userId) {
+            if ($done) {
+                return;
+            }
+            $done = true;
+            try {
+                User::query()->findOrFail($userId)->sendEmailVerificationNotification();
+            } catch (Throwable $e) {
+                Log::warning('email_verification_send_failed', ['error' => $e->getMessage()]);
+            }
+        });
     }
 
     public function changePassword(Request $request): JsonResponse
