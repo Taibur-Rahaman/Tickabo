@@ -61,6 +61,16 @@ The role names do not replace resource-level authorization. Every sensitive acti
 
 A browser redirect alone must never be treated as proof of payment.
 
+### 6.1a Buyer journey on the public site (P1)
+
+How steps 1 and 2 of 6.1 look on the public pages:
+
+1. **Home card** (`GET /`): the buyer sees a published, upcoming event with its date, venue, lowest price and availability, and presses "টিকিট কিনুন". The card links to `/events/{public_code}`.
+2. **Event page** (`GET /events/{public_code}`, built in P1): title, date and time in the event's own timezone, venue, every active ticket type with its price, and one buy button. No sign-in, no session. A sold-out type is marked as sold out. There's no buy button when nothing can be bought right now (every type sold out, sales not open yet, sales closed) or once the event has started; a started event still opens and is marked as ended. A draft, unpublished or cancelled event, or an unknown code, is a 404.
+3. **Checkout** (`GET /events/{public_code}/checkout`, Task 28): the buy button links here. Choosing a quantity, reserving, paying and getting tickets (steps 2 to 7 of 6.1) happen from this page on. P1 builds none of it.
+
+Organizer pricing terms are not shown at any step of this journey.
+
 ### 6.1.1 Guest checkout — Task 28 (OD-035)
 
 A buyer does not need an account. From the public home page:

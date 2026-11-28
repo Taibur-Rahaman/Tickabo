@@ -86,7 +86,8 @@ final class HomeEventCards
         return [
             'code' => $event->public_code,
             'url' => url('/events/'.$event->public_code),
-            // Task 28 (OD-035): the buy action goes to guest checkout. 'url' stays the event's own address (calendar links).
+            // Task 28 (OD-035): 'checkout_url' is the guest-checkout address (calendar return links).
+            // 'url' is the event's own page — the home card's buy action opens it (P1).
             'checkout_url' => url('/events/'.$event->public_code.'/checkout'),
             'title' => $event->title,
             'venue' => $event->venue,
