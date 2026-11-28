@@ -11,6 +11,8 @@
     <meta name="tickabo-api" content="{{ $apiBase }}">
     <meta name="tickabo-code" content="{{ $code }}">
     <link rel="stylesheet" href="/account-assets/account-ticket.css">
+    <link rel="stylesheet" href="/panel-assets/nav.css">
+    <script src="/panel-assets/nav.js" defer></script>
     <script src="/account-assets/account-ticket.js" defer></script>
 </head>
 <body>
@@ -18,6 +20,11 @@
     <div class="brand">Tickabo · Your ticket</div>
     <button id="logoutBtn" class="btn" type="button" hidden>Sign out</button>
 </header>
+{{-- Phase 3.6 (OD-037): customer nav. It is in the page (hidden until sign-in) because, on this URL, a signed-in
+     request gets the ticket itself, not this shell, and because its links are public pages. Customer links only. --}}
+<div id="panelNav" class="panel-nav-slot panel-nav-slot--narrow" data-nav-source="page" hidden>
+    @include('nav.customer')
+</div>
 <div id="banner" class="banner" hidden></div>
 <main>
     <section id="view-login">

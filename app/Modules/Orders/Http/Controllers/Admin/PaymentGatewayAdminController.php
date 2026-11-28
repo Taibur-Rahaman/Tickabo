@@ -5,6 +5,7 @@ namespace App\Modules\Orders\Http\Controllers\Admin;
 use App\Modules\Audit\Services\AuditLogger;
 use App\Modules\Events\Models\Event;
 use App\Modules\Identity\Services\AccessControl;
+use App\Modules\Identity\Services\PanelNavigation;
 use App\Modules\Orders\Models\PaymentGatewaySetting;
 use App\Modules\Orders\Payments\GatewaySettingRefused;
 use App\Modules\Orders\Payments\GatewaySettings;
@@ -41,16 +42,22 @@ final class PaymentGatewayAdminController
         private readonly GatewaySettings $settings,
         private readonly GatewaySettingsService $service,
         private readonly EventGatewaySelection $selection,
+        private readonly PanelNavigation $nav,
     ) {}
 
-    public function page(): Response
+    public function page(Request $request): Response
     {
-        return response()->view('admin-payment-gateways', ['apiBase' => rtrim(url('/api'), '/')])->withHeaders([
+        // Phase 3.6 (OD-037): the shell stays public and data-free. A request that carries a signed-in
+        // Super Admin's or Admin's bearer token (the page script sends one after sign-in) also gets the admin nav.
+        $navArea = $this->nav->areaFor($request->user('sanctum'), [PanelNavigation::ADMIN]);
+
+        return response()->view('admin-payment-gateways', ['apiBase' => rtrim(url('/api'), '/'), 'navArea' => $navArea])->withHeaders([
             'Content-Security-Policy' => self::CSP,
             'X-Content-Type-Options' => 'nosniff',
             'X-Frame-Options' => 'DENY',
             'Referrer-Policy' => 'no-referrer',
-            'Cache-Control' => 'no-cache',
+            'Cache-Control' => $navArea === null ? 'no-cache' : 'no-store, private',
+            'Vary' => 'Authorization',
         ]);
     }
 

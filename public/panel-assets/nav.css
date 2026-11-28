@@ -1,0 +1,43 @@
+/* Tickabo in-panel navigation (Phase 3.6, OD-037). Self-contained: no external fonts, no build step, and it
+ * does not depend on (or change) any shell's own stylesheet. White card, near-black text, hairline border,
+ * pill links, restrained hover; the current page is the one solid black pill. */
+.panel-nav-slot { padding: 12px 12px 0; }
+.panel-nav-slot[hidden] { display: none; }
+.panel-nav-slot--narrow .panel-nav { max-width: 616px; }
+.panel-nav {
+    box-sizing: border-box; display: flex; align-items: center; gap: 10px;
+    /* Lines up with the shells' content column (1200px / 640px wide with 12px side padding). */
+    max-width: 1176px; margin: 0 auto; padding: 6px 6px 6px 12px;
+    background: #fff; color: #0a0a0a; border: 1px solid #e5e5e5; border-radius: 16px;
+    font: 500 14px/1.2 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+.panel-nav__badge {
+    flex: none; padding: 4px 10px; border: 1px solid #e5e5e5; border-radius: 999px;
+    background: #fafafa; color: #525252; font-size: 12px; font-weight: 600;
+}
+.panel-nav__links { display: flex; flex: 1; gap: 2px; min-width: 0; margin: 0; padding: 0; list-style: none; overflow-x: auto; }
+.panel-nav__links li { flex: none; }
+.panel-nav__link {
+    display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px; border-radius: 999px;
+    color: #0a0a0a; text-decoration: none; white-space: nowrap; transition: background-color .15s ease;
+}
+.panel-nav__link:hover { background: #f4f4f5; }
+.panel-nav__link[aria-current="page"] { background: #0a0a0a; color: #fff; font-weight: 600; }
+.panel-nav__signout {
+    flex: none; min-height: 40px; padding: 0 16px; border: 1px solid #e5e5e5; border-radius: 999px;
+    background: #fff; color: #0a0a0a; font: inherit; font-weight: 600; cursor: pointer;
+    transition: background-color .15s ease, border-color .15s ease;
+}
+.panel-nav__signout:hover { background: #f4f4f5; border-color: #d4d4d4; }
+.panel-nav__link:focus-visible, .panel-nav__signout:focus-visible { outline: 2px solid #0a0a0a; outline-offset: 2px; }
+.panel-nav__link[aria-current="page"]:focus-visible { outline-offset: 3px; }
+
+/* Phones: label and sign-out stay on the first row, the links take the full second row and scroll sideways. */
+@media (max-width: 560px) {
+    .panel-nav { flex-wrap: wrap; padding: 8px; }
+    .panel-nav__badge { margin-right: auto; }
+    .panel-nav__links { order: 3; flex: 0 0 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .panel-nav__link, .panel-nav__signout { transition: none; }
+}

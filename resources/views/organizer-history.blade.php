@@ -9,6 +9,8 @@
     <meta name="tickabo-api" content="{{ $apiBase }}">
     <meta name="tickabo-csv" content="{{ $csvUrl }}">
     <link rel="stylesheet" href="/history-assets/history.css">
+    <link rel="stylesheet" href="/panel-assets/nav.css">
+    <script src="/panel-assets/nav.js" defer></script>
     <script src="/history-assets/history.js" defer></script>
 </head>
 <body>
@@ -17,6 +19,12 @@
     <div id="who" class="muted small"></div>
     <button id="logoutBtn" class="btn" type="button" hidden>Sign out</button>
 </header>
+
+{{-- Phase 3.6 (OD-037): organizer nav. Empty for visitors; the server fills it only for a signed-in organizer
+     (nav.js asks for it with the bearer token after sign-in). Organizer links only, never another role's. --}}
+<div id="panelNav" class="panel-nav-slot" data-nav-source="server" {{ $navArea === 'organizer' ? '' : 'hidden' }}>
+    @includeWhen($navArea === 'organizer', 'nav.organizer')
+</div>
 
 <div id="banner" class="banner" hidden></div>
 
