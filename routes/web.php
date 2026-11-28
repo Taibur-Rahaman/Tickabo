@@ -8,6 +8,7 @@ use App\Modules\Events\Http\Controllers\Admin\EventApprovalQueueController;
 use App\Modules\Events\Http\Controllers\EventApprovalRequestController;
 use App\Modules\Identity\Http\Controllers\Admin\OrganizerApplicationQueueController;
 use App\Modules\Identity\Http\Controllers\OrganizerApplicationController;
+use App\Modules\Identity\Http\Controllers\Admin\AdminDashboardController;
 use App\Modules\Identity\Http\Controllers\AdminLoginController;
 use App\Modules\Identity\Http\Controllers\EmailVerificationController;
 use App\Modules\Identity\Http\Controllers\ResetPasswordPageController;
@@ -80,6 +81,12 @@ Route::get('/refund-requests', [RefundRequestQueueController::class, 'page'])->w
 // the page; it signs in through /api/auth/login and uses /api/admin/payout-requests with the bearer token.
 // No session/cookie/CSRF middleware.
 Route::get('/payout-requests', [PayoutRequestController::class, 'page'])->withoutMiddleware('web')->name('payout.requests.page');
+
+// Phase 3.4 (admin dashboard sample): one page — approval-queue summary (coming soon slots),
+// users/roles + devices (wired to the existing admin APIs). Same shell pattern as
+// /admin/payment-gateways: no data in the page; sign in through /api/auth/login, then the
+// API with the bearer token in memory only. No session/cookie/CSRF middleware.
+Route::get('/admin', [AdminDashboardController::class, 'page'])->withoutMiddleware('web')->name('admin.dashboard.page');
 
 // Phase 3.1 (OD-037): event-approval pages. Same shell pattern as /refund-requests: no data in
 // the page; sign in through /api/auth/login, then the API with the bearer token in memory only.
