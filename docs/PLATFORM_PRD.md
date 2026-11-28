@@ -117,6 +117,14 @@ This subsection describes the built organizer panel. It adds no requirement to 6
 
 Staff never enter this panel (OD-037). A staff account that opens either page is refused with 403 and the attempt is audited; so is a customer, and so is an organizer asking for another organizer's event.
 
+### 6.2a Admin journey — dashboard sample (Phase 3.4)
+
+1. Admin signs in on `GET /admin` (own sign-in form; no shared login, no session/cookie, bearer token in memory only).
+2. The dashboard shows what the signed-in account is granted: Super Admin sees every section; an Admin sees only the sections their explicit grants allow; any other account is signed straight back out.
+3. Sample sections: approval queues (event approvals + organizer applicants — counted live from their real queue APIs, with a Coming Soon card only while a flow is unmerged), users & roles (list + change roles via the existing API), devices (list + approve/revoke via the existing API), activity log (recent platform activity via the existing API), staff assignments (list + revoke via the existing API).
+4. Only the validation-override UI stays Coming Soon: no list of validation events exists yet, so there is nothing real to show until that list is built.
+5. All admin actions are audited (existing audit actions).
+
 ### 6.3 Gate validation
 
 1. Staff signs in on an approved device.

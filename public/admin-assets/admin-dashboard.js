@@ -1,0 +1,452 @@
+/* Tickabo admin dashboard sample (Phase 3.4). Vanilla JS, no build step.
+ * The bearer token lives in memory only (never Web Storage, never a URL): reloading the page asks to sign in again.
+ * All data comes from the authenticated API; the page itself holds nothing.
+ * Super Admin sees every section; an Admin sees only the sections their grants allow —
+ * a section whose list call answers 403 stays hidden. Everyone else is signed straight back out.
+ * Fix 3 (OD-043): what exists stays real — activity log + staff assignments are real sections on
+ * existing APIs, and each approval queue calls its real queue API, showing Coming Soon only when
+ * the API answers 404 (that flow is not merged yet). Only the validation override has no list API
+ * yet, so only it stays Coming Soon.
+ */
+(function () {
+    'use strict';
+    const $ = (id) => document.getElementById(id);
+    const meta = (n) => (document.querySelector('meta[name="' + n + '"]') || {}).content || '';
+    const API = meta('tickabo-api');
+    const S = { token: null, usersPage: 1, usersLast: 1, devicesPage: 1, devicesLast: 1, activityPage: 1, activityLast: 1, staffPage: 1, staffLast: 1 };
+
+    function banner(text, kind) {
+        const b = $('banner');
+        b.textContent = text || '';
+        b.className = 'banner ' + (kind || '');
+        b.hidden = !text;
+    }
+
+    async function api(path, opts) {
+        opts = opts || {};
+        const headers = { Accept: 'application/json' };
+        if (S.token) headers.Authorization = 'Bearer ' + S.token;
+        if (opts.body) headers['Content-Type'] = 'application/json';
+        const res = await fetch(API + path, {
+            method: opts.method || 'GET', headers, body: opts.body ? JSON.stringify(opts.body) : undefined,
+            credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
+        });
+        let data = null;
+        try { data = await res.json(); } catch (e) { /* empty */ }
+        return { status: res.status, ok: res.ok, data: data || {} };
+    }
+
+    function handleError(r) {
+        if (r.status === 401) { signedOut('Your sign-in expired. Please sign in again.'); return true; }
+        if (r.status === 403) { banner('This account cannot do that.', 'bad'); return true; }
+        if (r.status === 422) { banner((r.data && r.data.message) || 'Check the request.', 'warn'); return true; }
+        if (r.status === 429) { banner('Too many requests. Wait a minute.', 'warn'); return true; }
+        if (!r.ok) { banner('Something went wrong (' + r.status + ').', 'bad'); return true; }
+        return false;
+    }
+
+    function cell(tr, text, cls) {
+        const td = document.createElement('td');
+        td.textContent = text === null || text === undefined ? '' : String(text);
+        if (cls) td.className = cls;
+        tr.appendChild(td);
+        return td;
+    }
+
+    function localTime(iso) {
+        const d = new Date(iso);
+        return isNaN(d) ? iso : d.toLocaleString();
+    }
+
+    // ------------------------------------------------------------------ users
+
+    function rolesText(roles) {
+        return (roles || []).map((r) => r.role + (r.scope_type ? (' (' + r.scope_type + ')') : '')).join(', ');
+    }
+
+    async function loadUsers() {
+        const p = new URLSearchParams();
+        if ($('qUser').value.trim()) p.set('q', $('qUser').value.trim());
+        p.set('page', String(S.usersPage));
+        p.set('per_page', '25');
+        const r = await api('/admin/users?' + p.toString());
+        if (r.status === 403) { $('section-users').hidden = true; return; }
+        if (handleError(r)) return;
+        $('section-users').hidden = false;
+        const body = $('usersBody');
+        body.textContent = '';
+        const rows = r.data.data || [];
+        S.usersLast = (r.data.meta && r.data.meta.last_page) || 1;
+        const total = (r.data.meta && r.data.meta.total) || 0;
+        $('usersInfo').textContent = total ? ('Page ' + S.usersPage + ' of ' + S.usersLast + ' · ' + total + ' users, oldest first') : 'No users match this search.';
+        $('usersPrevBtn').disabled = S.usersPage <= 1;
+        $('usersNextBtn').disabled = S.usersPage >= S.usersLast;
+        rows.forEach((u) => {
+            const tr = body.insertRow();
+            cell(tr, u.name);
+            cell(tr, u.email);
+            cell(tr, u.status);
+            cell(tr, rolesText(u.roles));
+            cell(tr, u.created_at ? localTime(u.created_at) : '');
+            const actions = document.createElement('td');
+            const btn = document.createElement('button');
+            btn.className = 'btn small';
+            btn.type = 'button';
+            btn.textContent = 'Change role';
+            btn.addEventListener('click', () => openRoleChange(tr, u));
+            actions.appendChild(btn);
+            tr.appendChild(actions);
+        });
+    }
+
+    function openRoleChange(tr, u) {
+        closeRoleChange();
+        const row = document.createElement('tr');
+        row.id = 'roleRow';
+        const td = document.createElement('td');
+        td.colSpan = 6;
+        td.className = 'decision';
+        const label = document.createElement('div');
+        label.className = 'muted small';
+        label.textContent = 'Change a role for ' + u.name + ' (' + u.email + '). Assign adds the role; revoke removes it. Organizer ID scopes an organizer/staff role to one organizer; permissions (comma-separated) apply to the admin role only.';
+        const action = document.createElement('select');
+        action.className = 'input';
+        ['assign', 'revoke'].forEach((v) => { const o = document.createElement('option'); o.value = v; o.textContent = v; action.appendChild(o); });
+        const role = document.createElement('select');
+        role.className = 'input';
+        ['super_admin', 'admin', 'organizer', 'staff', 'customer'].forEach((v) => { const o = document.createElement('option'); o.value = v; o.textContent = v; role.appendChild(o); });
+        const org = document.createElement('input');
+        org.className = 'input';
+        org.type = 'text';
+        org.placeholder = 'Organizer ID (optional)';
+        org.setAttribute('aria-label', 'Organizer ID');
+        const perms = document.createElement('input');
+        perms.className = 'input';
+        perms.type = 'text';
+        perms.placeholder = 'Permissions, comma-separated (optional)';
+        perms.setAttribute('aria-label', 'Permissions');
+        const confirm = document.createElement('button');
+        confirm.className = 'btn primary small';
+        confirm.type = 'button';
+        confirm.textContent = 'Confirm';
+        const cancel = document.createElement('button');
+        cancel.className = 'btn small';
+        cancel.type = 'button';
+        cancel.textContent = 'Cancel';
+        cancel.addEventListener('click', closeRoleChange);
+        confirm.addEventListener('click', () => changeRole(u, action.value, role.value, org.value.trim(), perms.value.trim()));
+        td.append(label, action, ' ', role, ' ', org, ' ', perms, ' ', confirm, ' ', cancel);
+        row.appendChild(td);
+        tr.after(row);
+        action.focus();
+    }
+
+    function closeRoleChange() {
+        const old = document.getElementById('roleRow');
+        if (old) old.remove();
+    }
+
+    async function changeRole(u, action, role, organizerId, permsText) {
+        const body = { action, role };
+        if (organizerId) body.organizer_id = organizerId;
+        if (permsText) body.permissions = permsText.split(',').map((s) => s.trim()).filter(Boolean);
+        const r = await api('/admin/users/' + u.id + '/roles', { method: 'POST', body });
+        if (handleError(r)) return;
+        closeRoleChange();
+        banner('Role ' + action + 'd: ' + role + ' for ' + u.email + '.', 'ok');
+        await loadUsers();
+    }
+
+    // ---------------------------------------------------------------- devices
+
+    async function loadDevices() {
+        const p = new URLSearchParams();
+        if ($('fDeviceStatus').value) p.set('status', $('fDeviceStatus').value);
+        p.set('page', String(S.devicesPage));
+        p.set('per_page', '25');
+        const r = await api('/admin/devices?' + p.toString());
+        if (r.status === 403) { $('section-devices').hidden = true; return; }
+        if (handleError(r)) return;
+        $('section-devices').hidden = false;
+        const body = $('devicesBody');
+        body.textContent = '';
+        const rows = r.data.data || [];
+        S.devicesLast = (r.data.meta && r.data.meta.last_page) || 1;
+        const total = (r.data.meta && r.data.meta.total) || 0;
+        $('devicesInfo').textContent = total ? ('Page ' + S.devicesPage + ' of ' + S.devicesLast + ' · ' + total + ' devices, newest first') : 'No devices match these filters.';
+        $('devicesPrevBtn').disabled = S.devicesPage <= 1;
+        $('devicesNextBtn').disabled = S.devicesPage >= S.devicesLast;
+        rows.forEach((d) => {
+            const tr = body.insertRow();
+            cell(tr, d.name);
+            cell(tr, d.organizer_id || 'Platform');
+            const statusTd = cell(tr, d.status);
+            statusTd.className = 'status-' + d.status;
+            cell(tr, d.has_public_key ? 'Yes' : 'No');
+            cell(tr, d.approved_at ? localTime(d.approved_at) : '—');
+            cell(tr, d.last_seen_at ? localTime(d.last_seen_at) : '—');
+            const actions = document.createElement('td');
+            if (d.status === 'pending') {
+                const ap = document.createElement('button');
+                ap.className = 'btn small approve';
+                ap.type = 'button';
+                ap.textContent = 'Approve';
+                ap.addEventListener('click', () => decideDevice(d, true));
+                actions.append(ap, ' ');
+            }
+            if (d.status !== 'revoked') {
+                const rj = document.createElement('button');
+                rj.className = 'btn small reject';
+                rj.type = 'button';
+                rj.textContent = 'Revoke';
+                rj.addEventListener('click', () => openRevoke(tr, d));
+                actions.appendChild(rj);
+            }
+            tr.appendChild(actions);
+        });
+    }
+
+    function openRevoke(tr, d) {
+        closeRevoke();
+        const row = document.createElement('tr');
+        row.id = 'revokeRow';
+        const td = document.createElement('td');
+        td.colSpan = 7;
+        td.className = 'decision';
+        const label = document.createElement('div');
+        label.className = 'muted small';
+        label.textContent = 'Revoke device "' + d.name + '"? A revoked device cannot be re-approved; register a new one instead. A reason is required.';
+        const input = document.createElement('input');
+        input.className = 'input';
+        input.type = 'text';
+        input.maxLength = 500;
+        input.placeholder = 'Why is this device revoked?';
+        input.setAttribute('aria-label', 'Revoke reason');
+        const confirm = document.createElement('button');
+        confirm.className = 'btn primary small';
+        confirm.type = 'button';
+        confirm.textContent = 'Confirm revoke';
+        const cancel = document.createElement('button');
+        cancel.className = 'btn small';
+        cancel.type = 'button';
+        cancel.textContent = 'Cancel';
+        cancel.addEventListener('click', closeRevoke);
+        confirm.addEventListener('click', () => decideDevice(d, false, input.value.trim()));
+        td.append(label, input, ' ', confirm, ' ', cancel);
+        row.appendChild(td);
+        tr.after(row);
+        input.focus();
+    }
+
+    function closeRevoke() {
+        const old = document.getElementById('revokeRow');
+        if (old) old.remove();
+    }
+
+    async function decideDevice(d, approve, reason) {
+        if (!approve && (!reason || reason.length < 3)) { banner('A reason is required to revoke a device.', 'warn'); return; }
+        const body = approve ? {} : { reason };
+        const r = await api('/admin/devices/' + d.id + '/' + (approve ? 'approve' : 'revoke'), { method: 'POST', body });
+        if (handleError(r)) return;
+        if (r.status === 409) { banner((r.data && r.data.message) || 'This device can no longer be decided.', 'warn'); return; }
+        closeRevoke();
+        banner(approve ? 'Device approved.' : 'Device revoked.', 'ok');
+        await loadDevices();
+    }
+
+    // ------------------------------------------------------------------ queues (Fix 3, OD-043)
+    // Real queue APIs with a Coming Soon fallback: 200 -> live count + link to the queue page;
+    // 404 -> the flow is not merged yet, so the Coming Soon card stays; 403 -> no grant, hide both.
+
+    async function loadQueue(liveId, soonId, countId, path, label) {
+        const r = await api(path + '?status=pending&per_page=1');
+        if (r.status === 404) { $(liveId).hidden = true; $(soonId).hidden = false; return; }
+        if (r.status === 403) { $(liveId).hidden = true; $(soonId).hidden = true; return; }
+        if (handleError(r)) { $(liveId).hidden = true; $(soonId).hidden = true; return; }
+        const total = (r.data.meta && r.data.meta.total) || 0;
+        $(countId).textContent = total === 1 ? '1 pending' : total + ' pending';
+        $(liveId).hidden = false;
+        $(soonId).hidden = true;
+    }
+
+    async function loadQueues() {
+        await loadQueue('queueApprovalsLive', 'queueApprovalsSoon', 'approvalsCount', '/admin/event-approval-requests', 'approvals');
+        await loadQueue('queueApplicantsLive', 'queueApplicantsSoon', 'applicantsCount', '/admin/organizer-applications', 'applicants');
+    }
+
+    // ------------------------------------------------------------------ activity (Fix 3: real, was Soon)
+
+    async function loadActivity() {
+        const p = new URLSearchParams();
+        p.set('page', String(S.activityPage));
+        p.set('per_page', '25');
+        const r = await api('/admin/activity?' + p.toString());
+        if (r.status === 403) { $('section-activity').hidden = true; return; }
+        if (handleError(r)) return;
+        $('section-activity').hidden = false;
+        const body = $('activityBody');
+        body.textContent = '';
+        const rows = r.data.data || [];
+        S.activityLast = (r.data.meta && r.data.meta.last_page) || 1;
+        const total = (r.data.meta && r.data.meta.total) || 0;
+        $('activityInfo').textContent = total ? ('Page ' + S.activityPage + ' of ' + S.activityLast + ' · ' + total + ' entries, newest first') : 'No activity yet.';
+        $('activityPrevBtn').disabled = S.activityPage <= 1;
+        $('activityNextBtn').disabled = S.activityPage >= S.activityLast;
+        rows.forEach((a) => {
+            const tr = body.insertRow();
+            cell(tr, a.created_at ? localTime(a.created_at) : '');
+            cell(tr, a.action);
+            cell(tr, a.result);
+            cell(tr, (a.actor && a.actor.name) || '—');
+            cell(tr, a.event_code ? (a.resource_type + ' · ' + a.event_code) : (a.resource_type + (a.resource_id ? ' · ' + a.resource_id : '')));
+        });
+    }
+
+    // ------------------------------------------------------------------ staff (Fix 3: real, was Soon)
+
+    async function loadStaff() {
+        const p = new URLSearchParams();
+        p.set('page', String(S.staffPage));
+        p.set('per_page', '25');
+        const r = await api('/admin/staff-assignments?' + p.toString());
+        if (r.status === 403) { $('section-staff').hidden = true; return; }
+        if (handleError(r)) return;
+        $('section-staff').hidden = false;
+        const body = $('staffBody');
+        body.textContent = '';
+        const rows = r.data.data || [];
+        S.staffLast = (r.data.meta && r.data.meta.last_page) || 1;
+        const total = (r.data.meta && r.data.meta.total) || 0;
+        $('staffInfo').textContent = total ? ('Page ' + S.staffPage + ' of ' + S.staffLast + ' · ' + total + ' assignments, newest first') : 'No staff assignments yet.';
+        $('staffPrevBtn').disabled = S.staffPage <= 1;
+        $('staffNextBtn').disabled = S.staffPage >= S.staffLast;
+        rows.forEach((a) => {
+            const tr = body.insertRow();
+            cell(tr, (a.user && a.user.name ? a.user.name + ' (' + a.user.email + ')' : '—'));
+            cell(tr, (a.event && a.event.code ? a.event.code + ' · ' + a.event.title : '—'));
+            cell(tr, (a.gate && a.gate.name) || '—');
+            cell(tr, (a.device && a.device.name + ' (' + a.device.status + ')') || '—');
+            const statusTd = cell(tr, a.status);
+            statusTd.className = 'status-' + a.status;
+            const actions = document.createElement('td');
+            if (a.status === 'active') {
+                const rj = document.createElement('button');
+                rj.className = 'btn small reject';
+                rj.type = 'button';
+                rj.textContent = 'Revoke';
+                rj.addEventListener('click', () => openStaffRevoke(tr, a));
+                actions.appendChild(rj);
+            }
+            tr.appendChild(actions);
+        });
+    }
+
+    function openStaffRevoke(tr, a) {
+        closeStaffRevoke();
+        const row = document.createElement('tr');
+        row.id = 'staffRevokeRow';
+        const td = document.createElement('td');
+        td.colSpan = 6;
+        td.className = 'decision';
+        const label = document.createElement('div');
+        label.className = 'muted small';
+        label.textContent = 'Revoke this staff assignment? The staff member cannot scan for this event any more. A reason is required.';
+        const input = document.createElement('input');
+        input.className = 'input';
+        input.type = 'text';
+        input.maxLength = 500;
+        input.placeholder = 'Why is this assignment revoked?';
+        input.setAttribute('aria-label', 'Revoke reason');
+        const confirm = document.createElement('button');
+        confirm.className = 'btn primary small';
+        confirm.type = 'button';
+        confirm.textContent = 'Confirm revoke';
+        const cancel = document.createElement('button');
+        cancel.className = 'btn small';
+        cancel.type = 'button';
+        cancel.textContent = 'Cancel';
+        cancel.addEventListener('click', closeStaffRevoke);
+        confirm.addEventListener('click', () => revokeStaff(a, input.value.trim()));
+        td.append(label, input, ' ', confirm, ' ', cancel);
+        row.appendChild(td);
+        tr.after(row);
+        input.focus();
+    }
+
+    function closeStaffRevoke() {
+        const old = document.getElementById('staffRevokeRow');
+        if (old) old.remove();
+    }
+
+    async function revokeStaff(a, reason) {
+        if (!reason || reason.length < 3) { banner('A reason is required to revoke a staff assignment.', 'warn'); return; }
+        const r = await api('/admin/staff-assignments/' + a.id + '/revoke', { method: 'POST', body: { reason } });
+        if (handleError(r)) return;
+        closeStaffRevoke();
+        banner('Staff assignment revoked.', 'ok');
+        await loadStaff();
+    }
+
+    // ------------------------------------------------------------------ login
+
+    function signedOut(msg) {
+        S.token = null;
+        $('view-login').hidden = false;
+        $('view-dashboard').hidden = true;
+        $('logoutBtn').hidden = true;
+        $('who').textContent = '';
+        banner(msg || '', msg ? 'warn' : '');
+    }
+
+    async function login(ev) {
+        ev.preventDefault();
+        const email = $('loginEmail').value.trim();
+        const password = $('loginPassword').value;
+        $('loginPassword').value = '';
+        try {
+            S.token = null;
+            const r = await api('/auth/login', { method: 'POST', body: { email, password, token_name: 'admin-dashboard' } });
+            if (r.status !== 200) return banner(r.status === 429 ? 'Too many attempts. Wait a minute.' : 'Sign-in failed.', 'bad');
+            S.token = r.data.token;
+            const me = await api('/auth/me');
+            if (!me.ok) return signedOut('Could not read your account. Please sign in again.');
+            $('who').textContent = me.data.data.name || '';
+            const roles = me.data.data.roles || [];
+            const isAdmin = roles.some((a) => a.role === 'super_admin' || a.role === 'admin');
+            if (!isAdmin) return signedOut('This account cannot see the admin dashboard.');
+            $('view-login').hidden = true;
+            $('view-dashboard').hidden = false;
+            $('logoutBtn').hidden = false;
+            banner('');
+            S.usersPage = 1;
+            S.devicesPage = 1;
+            S.activityPage = 1;
+            S.staffPage = 1;
+            await loadQueues();
+            await loadUsers();
+            await loadDevices();
+            await loadActivity();
+            await loadStaff();
+        } catch (e) { banner('No connection.', 'warn'); }
+    }
+
+    async function logout() {
+        try { if (S.token) await api('/auth/logout', { method: 'POST' }); } catch (e) { /* offline */ }
+        signedOut();
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        $('loginForm').addEventListener('submit', login);
+        $('logoutBtn').addEventListener('click', logout);
+        $('userSearch').addEventListener('submit', (ev) => { ev.preventDefault(); closeRoleChange(); S.usersPage = 1; loadUsers(); });
+        $('usersPrevBtn').addEventListener('click', () => { if (S.usersPage > 1) { S.usersPage--; loadUsers(); } });
+        $('usersNextBtn').addEventListener('click', () => { if (S.usersPage < S.usersLast) { S.usersPage++; loadUsers(); } });
+        $('deviceFilters').addEventListener('submit', (ev) => { ev.preventDefault(); closeRevoke(); S.devicesPage = 1; loadDevices(); });
+        $('devicesPrevBtn').addEventListener('click', () => { if (S.devicesPage > 1) { S.devicesPage--; loadDevices(); } });
+        $('devicesNextBtn').addEventListener('click', () => { if (S.devicesPage < S.devicesLast) { S.devicesPage++; loadDevices(); } });
+        $('activityPrevBtn').addEventListener('click', () => { if (S.activityPage > 1) { S.activityPage--; loadActivity(); } });
+        $('activityNextBtn').addEventListener('click', () => { if (S.activityPage < S.activityLast) { S.activityPage++; loadActivity(); } });
+        $('staffPrevBtn').addEventListener('click', () => { if (S.staffPage > 1) { S.staffPage--; loadStaff(); } });
+        $('staffNextBtn').addEventListener('click', () => { if (S.staffPage < S.staffLast) { S.staffPage++; loadStaff(); } });
+    });
+})();
