@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex">
+    <title>Tickabo · Event approval</title>
+    
+    
+    <meta name="tickabo-api" content="<?php echo e($apiBase); ?>">
+    <meta name="tickabo-event" content="<?php echo e($eventId); ?>">
+    <link rel="stylesheet" href="/history-assets/history.css">
+    <link rel="stylesheet" href="/approval-assets/event-approvals.css">
+    <script src="/approval-assets/event-approval.js" defer></script>
+</head>
+<body>
+<header class="bar">
+    <div class="brand">Tickabo · Event approval</div>
+    <div id="who" class="muted small"></div>
+    <button id="logoutBtn" class="btn" type="button" hidden>Sign out</button>
+</header>
+
+<div id="banner" class="banner" hidden></div>
+
+<main>
+    <section id="view-login">
+        <h2>Sign-in</h2>
+        <p class="muted">Sign in with your organizer account to request approval for this event and see its status.</p>
+        <form id="loginForm" class="stack" autocomplete="on">
+            <input id="loginEmail" class="input" type="email" placeholder="Email" aria-label="Email" required>
+            <input id="loginPassword" class="input" type="password" placeholder="Password" aria-label="Password" required>
+            <button class="btn primary" type="submit">Sign in</button>
+        </form>
+        <p class="muted small"><a href="/reset-password">Forgot your password?</a></p>
+    </section>
+
+    <section id="view-status" hidden>
+        <h2>Event approval</h2>
+        <p class="muted small">Every new event needs platform approval before it can be published. Request approval below; the platform owner contacts you manually about the fee, then approves.</p>
+        <div id="statusCard" class="card"></div>
+        <form id="requestForm" class="stack" hidden>
+            <p class="muted">No open request for this event yet.</p>
+            <button class="btn primary" type="submit">Request approval</button>
+        </form>
+    </section>
+</main>
+</body>
+</html>
+<?php /**PATH /home/hatch/workspace/merge-chain/mm-guestclaim-verify/resources/views/event-approval.blade.php ENDPATH**/ ?>
