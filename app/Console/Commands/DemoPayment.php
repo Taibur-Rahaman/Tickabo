@@ -60,7 +60,8 @@ final class DemoPayment extends Command
         }
 
         [$event, $type, $customer] = $this->demoData();
-        $order = $orders->create($customer, [$type->id => max(1, min(10, (int) $this->option('quantity')))]);
+        // OD-043: the demo order is an account order, so it carries a per-order phone like any checkout.
+        $order = $orders->create($customer, [$type->id => max(1, min(10, (int) $this->option('quantity')))], phone: '01700000000');
         $checkout = (string) $order->paymentRedirectUrl;
         $this->info("[DEMO] Order {$order->public_code} for {$event->title} ({$event->public_code}), total ৳".number_format(intdiv($order->total_minor, 100)).'.');
         $this->line("Demo checkout: {$checkout}");

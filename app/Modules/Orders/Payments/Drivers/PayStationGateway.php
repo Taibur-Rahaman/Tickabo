@@ -41,7 +41,6 @@ final class PayStationGateway implements PaymentDriver
         private readonly string $password,
         private readonly string $baseUrl,
         private readonly string $callbackUrl,
-        private readonly string $customerPhoneFallback,
         private readonly bool $customerPaysCharge = false,
         private readonly int $timeoutSeconds = 15,
         /** Only PayStation's own hosts (config, not .env) may receive our credentials or send customers to checkout. */
@@ -50,7 +49,7 @@ final class PayStationGateway implements PaymentDriver
 
     public static function fromConfig(array $config): static
     {
-        foreach (['merchant_id', 'password', 'base_url', 'customer_phone_fallback'] as $key) {
+        foreach (['merchant_id', 'password', 'base_url'] as $key) {
             if (! is_string($config[$key] ?? null) || trim($config[$key]) === '') {
                 throw new InvalidPaymentDriver("payments.drivers.paystation.{$key} is not configured.");
             }
@@ -67,7 +66,7 @@ final class PayStationGateway implements PaymentDriver
         }
 
         return new static(
-            trim($config['merchant_id']), $config['password'], $base, $callback, trim($config['customer_phone_fallback']),
+            trim($config['merchant_id']), $config['password'], $base, $callback,
             (bool) ($config['customer_pays_charge'] ?? false), max(1, (int) ($config['timeout_seconds'] ?? 15)), $hosts,
         );
     }
@@ -102,7 +101,12 @@ final class PayStationGateway implements PaymentDriver
             throw ValidationException::withMessages(['items' => 'This payment method needs a total in whole taka.']);
         }
         // Task 28 (OD-035): a guest order carries its own buyer contact; an account order reads the account as before.
+        // OD-043: the phone is the buyer's own number in both cases (guest buyer_phone, account contact_phone).
+        // No fallback number exists any more: an order without one cannot start a payment at all.
         $customer = OrderContact::of($order);
+        if ($customer->phone === null) {
+            throw ValidationException::withMessages(['buyer.phone' => 'A phone number is required to start the payment. Add one at checkout and try again.']);
+        }
 
         try {
             $res = Http::asForm()->acceptJson()->timeout($this->timeoutSeconds)->post($this->baseUrl.'/initiate-payment', [
@@ -114,7 +118,7 @@ final class PayStationGateway implements PaymentDriver
                 'pay_with_charge' => $this->customerPaysCharge ? 1 : 0,
                 'reference' => $order->public_code,
                 'cust_name' => mb_substr((string) $customer->name, 0, 100) ?: 'Tickabo customer',
-                'cust_phone' => $customer->phone ?? $this->customerPhoneFallback,
+                'cust_phone' => $customer->phone,
                 'cust_email' => (string) $customer->email,
                 'callback_url' => $this->callbackUrl,
             ]);

@@ -19,8 +19,8 @@ class ReservationTest extends TestCase
         $alice = $this->user(Role::CUSTOMER);
         $bob = $this->user(Role::CUSTOMER);
 
-        $this->actingAs($alice, 'sanctum')->postJson('/api/orders', ['items' => [['ticket_type_id' => $type->id, 'quantity' => 2]]])->assertCreated();
-        $this->actingAs($bob, 'sanctum')->postJson('/api/orders', ['items' => [['ticket_type_id' => $type->id, 'quantity' => 2]]])
+        $this->actingAs($alice, 'sanctum')->postJson('/api/orders', ['buyer' => ['phone' => '01712345678'], 'items' => [['ticket_type_id' => $type->id, 'quantity' => 2]]])->assertCreated();
+        $this->actingAs($bob, 'sanctum')->postJson('/api/orders', ['buyer' => ['phone' => '01712345678'], 'items' => [['ticket_type_id' => $type->id, 'quantity' => 2]]])
             ->assertStatus(409)->assertJson(['available' => 1]);
 
         $type->refresh();
@@ -43,6 +43,7 @@ class ReservationTest extends TestCase
         $customer = $this->user(Role::CUSTOMER);
 
         $this->actingAs($customer, 'sanctum')->postJson('/api/orders', [
+            'buyer' => ['phone' => '01712345678'],
             'items' => [['ticket_type_id' => $type->id, 'quantity' => 3]],
             'total_minor' => 1, // ignored: client-supplied totals are never read
         ])->assertCreated()->assertJsonPath('data.total_minor', 370368)->assertJsonPath('data.currency', 'BDT');

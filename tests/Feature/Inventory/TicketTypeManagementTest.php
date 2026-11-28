@@ -73,7 +73,7 @@ class TicketTypeManagementTest extends TestCase
 
         $public = array_column($this->getJson("/api/events/{$event->public_code}/ticket-types")->json('data'), 'id');
         $this->assertNotContains($unused->id, $public);
-        $this->actingAs($this->user(Role::CUSTOMER), 'sanctum')->postJson('/api/orders', ['items' => [['ticket_type_id' => $unused->id, 'quantity' => 1]]])->assertStatus(422);
+        $this->actingAs($this->user(Role::CUSTOMER), 'sanctum')->postJson('/api/orders', ['buyer' => ['phone' => '01712345678'], 'items' => [['ticket_type_id' => $unused->id, 'quantity' => 1]]])->assertStatus(422);
     }
 
     public function test_reservation_rechecks_terms_on_the_locked_row(): void

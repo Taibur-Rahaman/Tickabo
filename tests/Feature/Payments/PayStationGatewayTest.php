@@ -70,7 +70,7 @@ class PayStationGatewayTest extends TestCase
             'class' => PayStationGateway::class,
             'merchant_id' => self::MERCHANT, 'password' => self::PASSWORD, 'base_url' => self::SANDBOX,
             'allowed_hosts' => ['sandbox.paystation.com.bd', 'api.paystation.com.bd'], 'production_host' => 'api.paystation.com.bd',
-            'customer_phone_fallback' => '01000000000', 'customer_pays_charge' => false, 'timeout_seconds' => 5,
+            'customer_pays_charge' => false, 'timeout_seconds' => 5,
         ], $over);
     }
 
@@ -132,7 +132,7 @@ class PayStationGatewayTest extends TestCase
     private function buy(TicketType $type, int $qty = 1): array
     {
         $res = $this->actingAs($this->user(Role::CUSTOMER), 'sanctum')
-            ->postJson('/api/orders', ['items' => [['ticket_type_id' => $type->id, 'quantity' => $qty]]]);
+            ->postJson('/api/orders', ['buyer' => ['phone' => '01712345678'], 'items' => [['ticket_type_id' => $type->id, 'quantity' => $qty]]]);
         $this->app['auth']->forgetGuards();
 
         return [$res->json('data.public_code') ? Order::query()->where('public_code', $res->json('data.public_code'))->first() : null, $res];
@@ -157,7 +157,7 @@ class PayStationGatewayTest extends TestCase
             && $r['merchantId'] === self::MERCHANT && $r['password'] === self::PASSWORD
             && $r['invoice_number'] === $order->public_code && (int) $r['payment_amount'] === 1000 && $r['currency'] === 'BDT'
             && (int) $r['pay_with_charge'] === 0 && $r['callback_url'] === 'https://tickabo.test/api/payments/paystation/callback'
-            && $r['cust_phone'] === '01000000000' && $r['cust_email'] !== '');
+            && $r['cust_phone'] === '01712345678' && $r['cust_email'] !== '');
 
         // The customer says "Successful" but PayStation still says processing: nothing happens.
         $this->browserReturn(['status' => 'Successful', 'invoice_number' => $order->public_code, 'trx_id' => 'FAKE'])->assertStatus(400);
@@ -185,7 +185,7 @@ class PayStationGatewayTest extends TestCase
         $this->app->forgetInstance(PaymentGatewayManager::class);
         $this->assertFalse(app(PaymentGatewayManager::class)->has('paystation'));
         $this->actingAs($this->user(Role::SUPER_ADMIN), 'sanctum')->putJson('/api/admin/payment-gateways/paystation', [
-            'sandbox_merchant_id' => self::MERCHANT, 'sandbox_password' => self::PASSWORD, 'customer_phone_fallback' => '01000000000', 'enabled' => true,
+            'sandbox_merchant_id' => self::MERCHANT, 'sandbox_password' => self::PASSWORD, 'enabled' => true,
         ])->assertOk()->assertJsonPath('data.state', 'configured')->assertJsonPath('data.password_source', 'db');
         $this->app['auth']->forgetGuards();
 
@@ -292,7 +292,7 @@ class PayStationGatewayTest extends TestCase
             $this->addToAssertionCount(1);
         }
 
-        foreach ([['password' => ''], ['base_url' => 'https://evil.example'], ['base_url' => 'http://sandbox.paystation.com.bd'], ['customer_phone_fallback' => null]] as $bad) {
+        foreach ([['password' => ''], ['base_url' => 'https://evil.example'], ['base_url' => 'http://sandbox.paystation.com.bd'], ['password' => '   ']] as $bad) {
             $this->register($bad);
             try {
                 app(PaymentGatewayManager::class)->driver('paystation');

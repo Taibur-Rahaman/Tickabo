@@ -32,7 +32,7 @@ final class PdfReader
     /**
      * Pages in page-tree order.
      *
-     * @return list<array{text: string, images: list<array{width: int, height: int, colors: int, filter: string, predictor: ?int, data: string}>, ops: list<array{font: string, size: float, x: float, y: float, text: string, glyphs: list<int>, body: string}>, fonts: array<string, array{name: string, type: string, program: ?string, toUnicode: ?string}>}>
+     * @return list<array{text: string, content: string, images: list<array{width: int, height: int, colors: int, filter: string, predictor: ?int, data: string}>, ops: list<array{font: string, size: float, x: float, y: float, text: string, glyphs: list<int>, body: string}>, fonts: array<string, array{name: string, type: string, program: ?string, toUnicode: ?string}>}>
      */
     public function pages(): array
     {
@@ -55,7 +55,7 @@ final class PdfReader
                     $images[] = $this->image((int) $ref);
                 }
             }
-            $pages[] = ['text' => $this->text($content), 'images' => $images, 'ops' => $this->ops($content), 'fonts' => $this->fonts($dict)];
+            $pages[] = ['text' => $this->text($content), 'content' => $content, 'images' => $images, 'ops' => $this->ops($content), 'fonts' => $this->fonts($dict)];
         }
 
         return $pages;
@@ -173,7 +173,7 @@ final class PdfReader
      */
     private function ops(string $content): array
     {
-        preg_match_all('/(?:\/Span\s*<<\s*\/ActualText\s*<([0-9A-F]*)>\s*>>\s*BDC\s+)?BT\s+\S+\s+g\s+\/(\w+)\s+(\S+)\s+Tf\s+(\S+)\s+(\S+)\s+Td\s+(?:(\((?:[^\\\\()]|\\\\.)*\))\s*Tj|([^()]*?))\s*ET/s',
+        preg_match_all('/(?:\/Span\s*<<\s*\/ActualText\s*<([0-9A-F]*)>\s*>>\s*BDC\s+)?BT\s+(?:\S+\s+g|\S+\s+\S+\s+\S+\s+rg)\s+\/(\w+)\s+(\S+)\s+Tf\s+(\S+)\s+(\S+)\s+Td\s+(?:(\((?:[^\\\\()]|\\\\.)*\))\s*Tj|([^()]*?))\s*ET/s',
             $content, $matches, PREG_SET_ORDER);
         $ops = [];
         foreach ($matches as $m) {

@@ -26,6 +26,7 @@ use Illuminate\Http\Request;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
 use RuntimeException;
@@ -85,15 +86,23 @@ final class EntryPassPdfTest extends TestCase
                 }
             }
             $this->assertStringContainsString(($i + 1).' of 3', $text);
+            $this->assertStringContainsString(($i < 2 ? 'GENERAL' : 'VIP').' - ENTRY PASS - '.($i + 1).' of 3', $text, 'the designed title line');
             $this->assertStringContainsString($order->public_code, $text);
             $this->assertStringContainsString('Delivery Test Night', $text);
             $this->assertStringContainsString('Bashundhara Hall', $text);
             $this->assertStringContainsString('Asia/Dhaka', $text);
-            $this->assertStringContainsString($i < 2 ? 'General' : 'VIP', $text);
+            $this->assertStringContainsString($i < 2 ? 'GENERAL' : 'VIP', $text);
             $this->assertStringContainsString('Rahim Uddin', $text);
+            $this->assertStringContainsString('TICKET ID', $text, 'the detail grid');
+            $this->assertStringContainsString('TICKET HOLDER', $text);
+            // The partner line is two runs ("Ticketing Partner: " + bold "Tickabo"), so it is split
+            // across two text operators in the page text.
+            $this->assertStringContainsString('Ticketing Partner:', $text, 'the partner line');
+            $this->assertStringContainsString('Tickabo', $text);
             $this->assertStringContainsString('Entry is subject to', $text, 'generic terms line: the event carries no terms');
             $this->assertStringNotContainsString('Phone', $text, 'no phone on the account, so no phone line');
-            $this->assertStringNotContainsString('Gate', $text, 'no gate assigned, so no gate line');
+            $this->assertStringContainsString('GATE', $text, 'the grid always shows the gate cell');
+            $this->assertStringContainsString('—', $text, 'no gate assigned, so the gate cell shows an em dash');
 
             $this->assertCount(1, $pages[$i]['images'], 'one QR per page');
             $png = PdfReader::imageAsPng($pages[$i]['images'][0]);
@@ -163,6 +172,114 @@ final class EntryPassPdfTest extends TestCase
             'the attachment is the same PDF as the download');
 
         $this->assertNoCredentialLeak($credentials);
+    }
+
+    // ---------------------------------------------------------------- OD-039: the five designs
+
+    public function test_stub_theme_renders_the_stub_header_with_a_second_qr_ticket_number_and_admit_one(): void
+    {
+        $owner = User::factory()->create(['name' => 'Rahim Uddin']);
+        $order = $this->pendingOrder($owner, ['General' => 1], $this->event(['ticket_theme' => 'purple-stub']));
+        $this->assertSame('paid', $this->pay($order));
+        $ticket = $this->orderTickets($order)[0];
+
+        Sanctum::actingAs($owner);
+        $pdf = $this->get('/api/orders/'.$order->public_code.'/tickets.pdf')->assertOk()->getContent();
+        $pages = (new PdfReader($pdf))->pages();
+        $this->assertCount(1, $pages);
+        $this->assertCount(2, $pages[0]['images'], 'the header QR and the terms QR');
+        foreach ($pages[0]['images'] as $image) {
+            $this->assertSame($this->accountPageCredential($owner, $ticket->public_code),
+                QrImageReader::decode(PdfReader::imageAsPng($image)), 'both QRs decode to the account page credential');
+        }
+        $this->assertStringContainsString('ADMIT ONE', $pages[0]['text']);
+        $this->assertStringContainsString('TICKET NO. '.$ticket->public_code, $pages[0]['text']);
+        $this->assertStringContainsString('GENERAL - ENTRY PASS - 1 of 1', $pages[0]['text']);
+        $this->assertStringContainsString('0.12 0.04 0.22 rg', $pages[0]['content'], 'the dark purple page background');
+        $this->assertNoCredentialLeak([$this->accountPageCredential($owner, $ticket->public_code)]);
+    }
+
+    public function test_full_page_theme_has_no_stub_parts_and_a_white_page(): void
+    {
+        $owner = User::factory()->create();
+        $order = $this->pendingOrder($owner, ['General' => 1], $this->event(['ticket_theme' => 'purple-full']));
+        $this->assertSame('paid', $this->pay($order));
+
+        Sanctum::actingAs($owner);
+        $pdf = $this->get('/api/orders/'.$order->public_code.'/tickets.pdf')->assertOk()->getContent();
+        $pages = (new PdfReader($pdf))->pages();
+        $this->assertCount(1, $pages);
+        $this->assertCount(1, $pages[0]['images'], 'only the terms QR: a full header has no stub QR');
+        $this->assertStringNotContainsString('ADMIT ONE', $pages[0]['text']);
+        $this->assertStringNotContainsString('TICKET NO.', $pages[0]['text']);
+        $this->assertStringContainsString('1 1 1 rg', $pages[0]['content'], 'the white page background');
+    }
+
+    public function test_each_of_the_five_designs_renders_with_its_own_primary(): void
+    {
+        $themes = [
+            'purple-full' => '0.3 0.11 0.58 rg',  // #4C1D95 (OD-042)
+            'purple-stub' => '0.49 0.23 0.93 rg', // #7C3AED (OD-042)
+            'maroon-gold' => '0.42 0.06 0.1 rg',  // #6B0F1A (OD-042)
+            'red-black' => '0.73 0.11 0.11 rg',   // #B91C1C (OD-042)
+            'white-red' => '0.86 0.15 0.15 rg',   // #DC2626
+        ];
+        foreach ($themes as $key => $primaryOp) {
+            $owner = User::factory()->create();
+            $order = $this->pendingOrder($owner, ['General' => 1], $this->event(['ticket_theme' => $key]));
+            $this->assertSame('paid', $this->pay($order));
+            Sanctum::actingAs($owner);
+            $pdf = $this->get('/api/orders/'.$order->public_code.'/tickets.pdf')->assertOk()->getContent();
+            $pages = (new PdfReader($pdf))->pages();
+            $this->assertCount(1, $pages, $key);
+            $this->assertStringContainsString($primaryOp, $pages[0]['content'], $key.' draws its primary');
+            $this->assertStringContainsString('GENERAL - ENTRY PASS - 1 of 1', $pages[0]['text'], $key);
+            $this->assertStringContainsString('Ticketing Partner:', $pages[0]['text'], $key);
+        }
+    }
+
+    public function test_event_banner_is_drawn_as_the_header_artwork(): void
+    {
+        $owner = User::factory()->create();
+        $event = $this->event(['ticket_theme' => 'purple-full']);
+        $img = imagecreatetruecolor(1200, 500);
+        imagefilledrectangle($img, 0, 0, 1200, 500, imagecolorallocate($img, 90, 20, 120));
+        ob_start();
+        imagepng($img);
+        $bytes = (string) ob_get_clean();
+        imagedestroy($img);
+        $path = 'ticket-banners/'.$event->id.'/'.Str::random(32).'.png';
+        Storage::disk('local')->put($path, $bytes);
+        $event->forceFill(['ticket_banner_path' => $path])->save();
+
+        $order = $this->pendingOrder($owner, ['General' => 1], $event);
+        $this->assertSame('paid', $this->pay($order));
+        $ticket = $this->orderTickets($order)[0];
+
+        Sanctum::actingAs($owner);
+        $pdf = $this->get('/api/orders/'.$order->public_code.'/tickets.pdf')->assertOk()->getContent();
+        $pages = (new PdfReader($pdf))->pages();
+        $this->assertCount(2, $pages[0]['images'], 'the banner and the QR');
+        [$banner, $qr] = $pages[0]['images'];
+        $this->assertSame([1200, 533], [$banner['width'], $banner['height']], 'flattened to the header slot aspect');
+        $this->assertSame($this->accountPageCredential($owner, $ticket->public_code),
+            QrImageReader::decode(PdfReader::imageAsPng($qr)));
+        $this->assertStringContainsString('Delivery Test Night', $pages[0]['text'], 'the title is drawn below the artwork');
+    }
+
+    public function test_download_contains_no_placeholder_or_sample_text(): void
+    {
+        $owner = User::factory()->create();
+        $order = $this->pendingOrder($owner, ['General' => 1]);
+        $this->assertSame('paid', $this->pay($order));
+
+        Sanctum::actingAs($owner);
+        $pdf = $this->get('/api/orders/'.$order->public_code.'/tickets.pdf')->assertOk()->getContent();
+        $text = (new PdfReader($pdf))->pages()[0]['text'];
+        foreach (['Sample test PDF', 'not a real ticket', 'Modern Event Pass', 'Design version', 'Template:',
+            'SAMPLE TICKET', 'NOT VALID FOR ENTRY', 'SAMPLE ONLY'] as $banned) {
+            $this->assertStringNotContainsString($banned, $text, 'the placeholder test PDF is not what the download serves');
+        }
     }
 
     public function test_pdf_failure_never_blocks_payment_issuance_or_the_email(): void
@@ -312,10 +429,11 @@ final class EntryPassPdfTest extends TestCase
                 $this->assertContains($op['font'], ['F3', 'F4']);
                 $this->assertNotContains(0, $op['glyphs'], 'no missing-glyph box in "'.$op['text'].'"');
             }
-            // The title is bold, like an English title; everything else is regular.
+            // The title is bold, like an English title, and so is the tier in the title line ("<TIER> -
+            // ENTRY PASS - N of M"); everything else is regular.
             $bold = array_column(array_filter($bengali, fn (array $op) => $op['font'] === 'F4'), 'text');
-            $this->assertSame(explode(' ', self::BENGALI_TITLE), array_values($bold));
-            $this->assertContains('গ্যালারি', array_column(array_filter($bengali, fn (array $op) => $op['font'] === 'F3'), 'text'));
+            $this->assertSame([...explode(' ', self::BENGALI_TITLE), 'ভিআইপি', 'গ্যালারি'], array_values($bold));
+            $this->assertContains('বঙ্গবন্ধু', array_column(array_filter($bengali, fn (array $op) => $op['font'] === 'F3'), 'text'));
 
             // The two fonts are Hind Siliguri, embedded in the file as TrueType: nothing has to be installed.
             foreach (['F3' => 'HindSiliguri-Regular', 'F4' => 'HindSiliguri-Bold'] as $resource => $name) {
@@ -409,9 +527,12 @@ final class EntryPassPdfTest extends TestCase
     public function test_an_all_english_pass_is_byte_identical_to_before_bengali_support(): void
     {
         // Rendered with EntryPassPdfRenderer + PdfDocument as they were on main 410e5930 (before Phase 4), this
-        // exact pass gave 9247 bytes with this SHA-256. It has two tickets, a title long enough to be cut, a
-        // 140-letter word that must be broken, and characters outside Windows-1252 (which stay '?': Chinese,
-        // Hindi, and a ZWNJ and a dotted circle that touch no Bengali).
+        // exact pass gave 9247 bytes with SHA-256 2d80c459…. The redesigned layout (OD-039, 2026-11-28: the
+        // five Studio designs, default purple-full) re-captured the golden below: 14334 bytes. The OD-042
+        // rebase (2026-11-28: picker primaries, margin 28.35 pt) re-captured it again: 14634 bytes. It has two
+        // tickets, a title long enough to be cut, a 140-letter word that must be broken, and characters
+        // outside Windows-1252 (which stay '?': Chinese, Hindi, and a ZWNJ and a dotted circle that touch
+        // no Bengali).
         $pass = new EntryPass(
             orderCode: 'OR-GOLDEN01', holderName: 'Rahim Uddin', holderPhone: '+880 1711-000000',
             eventTitle: 'Dhaka International Rock & Folk Festival 2026 with Special Guests, an Unusually Long Opening Ceremony and a Closing Night Gala (Day 2)',
@@ -425,8 +546,8 @@ final class EntryPassPdfTest extends TestCase
 
         $pdf = (new EntryPassPdfRenderer)->render($pass);
 
-        $this->assertSame(9247, strlen($pdf));
-        $this->assertSame('2d80c459bdaa2c7c41a4bdde5145001dcf11934d167747346c9f55e9b510ab16', hash('sha256', $pdf));
+        $this->assertSame(14634, strlen($pdf));
+        $this->assertSame('f497e5405d1d1c4010f7e35c31271075fccf3b74789a471b5934ec5b9cfd0414', hash('sha256', $pdf));
         $this->assertStringNotContainsString('HindSiliguri', $pdf, 'no Bengali, so no embedded font and no extra objects');
         $this->assertSame(['F1', 'F2'], array_keys((new PdfReader($pdf))->pages()[0]['fonts']));
     }

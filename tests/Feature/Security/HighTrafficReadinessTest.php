@@ -27,7 +27,7 @@ class HighTrafficReadinessTest extends TestCase
 
     private function orderBody(TicketType $type): array
     {
-        return ['items' => [['ticket_type_id' => $type->id, 'quantity' => 1]]];
+        return ['buyer' => ['phone' => '01712345678'], 'items' => [['ticket_type_id' => $type->id, 'quantity' => 1]]];
     }
 
     private function listCodes(string $qs = ''): array
@@ -176,7 +176,7 @@ class HighTrafficReadinessTest extends TestCase
         [$event, , $type] = $this->publishedEvent(capacity: 2);
         $this->assertSame([$event->public_code], $this->listCodes()); // cached while 2 are available
 
-        $this->as($this->user(Role::CUSTOMER))->postJson('/api/orders', ['items' => [['ticket_type_id' => $type->id, 'quantity' => 2]]])->assertCreated();
+        $this->as($this->user(Role::CUSTOMER))->postJson('/api/orders', ['buyer' => ['phone' => '01712345678'], 'items' => [['ticket_type_id' => $type->id, 'quantity' => 2]]])->assertCreated();
         $this->assertSame([$event->public_code], $this->listCodes()); // still listed (stale is allowed)...
 
         // ...but the order path reads the locked row: sold out is sold out, exactly as before.

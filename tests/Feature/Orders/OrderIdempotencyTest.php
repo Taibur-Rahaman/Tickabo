@@ -55,7 +55,7 @@ class OrderIdempotencyTest extends TestCase
     {
         $headers = $key === null ? [] : ['Idempotency-Key' => $key];
 
-        return $this->as($customer)->postJson('/api/orders', ['items' => [['ticket_type_id' => $type->id, 'quantity' => $qty]]], $headers);
+        return $this->as($customer)->postJson('/api/orders', ['buyer' => ['phone' => '01712345678'], 'items' => [['ticket_type_id' => $type->id, 'quantity' => $qty]]], $headers);
     }
 
     public function test_same_key_twice_returns_the_same_free_order_and_moves_stock_and_issues_tickets_once(): void

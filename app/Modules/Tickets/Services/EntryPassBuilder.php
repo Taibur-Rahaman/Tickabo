@@ -9,8 +9,10 @@ use App\Modules\Orders\Models\Order;
 use App\Modules\Tickets\EntryPass\EntryPass;
 use App\Modules\Tickets\EntryPass\EntryPassTicket;
 use App\Modules\Tickets\Models\Ticket;
+use App\Modules\Tickets\Themes\TicketThemes;
 use App\Support\Qr\QrPng;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Storage;
 use RuntimeException;
 
 /**
@@ -65,6 +67,12 @@ final class EntryPassBuilder
         $types = TicketType::query()->whereIn('id', array_map(fn (Ticket $t) => $t->ticket_type_id, $tickets))->pluck('name', 'id');
         $tz = $event->timezone ?: config('app.timezone', 'UTC');
         $startsAt = $event->starts_at ? Carbon::parse($event->starts_at)->setTimezone($tz) : null;
+        $endsAt = $event->ends_at ? Carbon::parse($event->ends_at)->setTimezone($tz) : null;
+        // Short date for the detail grid, e.g. "5 Dec 2026, 7:00 PM – 11:00 PM (Asia/Dhaka)"; the end time
+        // only when the event ends the same day it starts.
+        $shortDate = $startsAt
+            ? $startsAt->format('j M Y, g:i A').($endsAt && $endsAt->isSameDay($startsAt) ? ' – '.$endsAt->format('g:i A') : '').' ('.$tz.')'
+            : '';
 
         $entries = [];
         foreach ($tickets as $t) {
@@ -92,7 +100,75 @@ final class EntryPassBuilder
             startsAt: $startsAt ? $startsAt->format('l, j F Y, g:i A').' ('.$tz.')' : '',
             terms: self::optional($event, 'terms'),
             tickets: $entries,
+            // OD-042 (Fix 1 rebase): the theme resolves per ticket class — a per-category saved design wins
+            // for that class. The pass is one order, so the first ticket's class decides the pass theme;
+            // a multi-class order still renders every page in that one theme.
+            theme: TicketThemes::forEvent($event, ($tickets[0] ?? null) !== null && (string) ($types[$tickets[0]->ticket_type_id] ?? '') !== '' ? (string) $types[$tickets[0]->ticket_type_id] : null),
+            bannerPng: $this->bannerPng($event),
+            shortDate: $shortDate,
+            city: self::city($event->venue),
         );
+    }
+
+    /** The city is the part of the venue after the last comma ("Test Hall, Dhaka" -> "Dhaka"). */
+    private static function city(?string $venue): string
+    {
+        if ($venue === null || trim($venue) === '') {
+            return '';
+        }
+        $parts = explode(',', $venue);
+
+        return trim((string) end($parts));
+    }
+
+    /**
+     * The event banner flattened to an opaque RGB PNG at the header's aspect (1200 x 339), or null when there
+     * is no banner, it cannot be read, or GD is missing. Never throws: a banner that fails here falls back
+     * to the theme's primary band, and a PDF failure must never block issuance or the email.
+     */
+    private function bannerPng(Event $event): ?string
+    {
+        $path = self::optional($event, 'ticket_banner_path');
+        if ($path === null || ! function_exists('imagecreatefromstring')) {
+            return null;
+        }
+        try {
+            $disk = Storage::disk((string) config('ticket_themes.banner.disk', 'local'));
+            if (! $disk->exists($path)) {
+                return null;
+            }
+            $src = @imagecreatefromstring((string) $disk->get($path));
+            if ($src === false) {
+                return null;
+            }
+            $w = imagesx($src);
+            $h = imagesy($src);
+            if ($w <= 0 || $h <= 0) {
+                imagedestroy($src);
+
+                return null;
+            }
+            // Cover-crop to the header slot's aspect (2.25:1: the stub art panel is 405x180, the full header
+            // 595x264), flattened onto white (the PDF image has no alpha channel).
+            $targetW = 1200;
+            $targetH = 533;
+            $scale = max($targetW / $w, $targetH / $h);
+            $cropW = (int) round($targetW / $scale);
+            $cropH = (int) round($targetH / $scale);
+            $out = imagecreatetruecolor($targetW, $targetH);
+            imagefilledrectangle($out, 0, 0, $targetW, $targetH, imagecolorallocate($out, 255, 255, 255));
+            imagecopyresampled($out, $src, 0, 0, (int) round(($w - $cropW) / 2), (int) round(($h - $cropH) / 2),
+                $targetW, $targetH, $cropW, $cropH);
+            imagedestroy($src);
+            ob_start();
+            imagepng($out);
+            $png = (string) ob_get_clean();
+            imagedestroy($out);
+
+            return $png === '' ? null : $png;
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     /**

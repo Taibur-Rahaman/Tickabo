@@ -47,7 +47,7 @@ class ComplimentaryCapTest extends TestCase
     /** @param  array<int, array{0: TicketType, 1: int}>  $lines */
     private function buy(User $customer, array $lines): TestResponse
     {
-        return $this->as($customer)->postJson('/api/orders', ['items' => array_map(
+        return $this->as($customer)->postJson('/api/orders', ['buyer' => ['phone' => '01712345678'], 'items' => array_map(
             fn ($l) => ['ticket_type_id' => $l[0]->id, 'quantity' => $l[1]], $lines)]);
     }
 
@@ -136,7 +136,7 @@ class ComplimentaryCapTest extends TestCase
     public function test_a_replayed_key_at_the_cap_returns_the_original_order_instead_of_422(): void
     {
         $customer = $this->user(Role::CUSTOMER);
-        $payload = ['items' => [['ticket_type_id' => $this->free->id, 'quantity' => 3]]];
+        $payload = ['buyer' => ['phone' => '01712345678'], 'items' => [['ticket_type_id' => $this->free->id, 'quantity' => 3]]];
         $code = $this->as($customer)->postJson('/api/orders', $payload, ['Idempotency-Key' => 'k'])->assertCreated()->json('data.public_code');
         $this->as($customer)->postJson('/api/orders', $payload, ['Idempotency-Key' => 'k'])->assertCreated()->assertJsonPath('data.public_code', $code);
         $this->as($customer)->postJson('/api/orders', $payload, ['Idempotency-Key' => 'k2'])->assertStatus(422);

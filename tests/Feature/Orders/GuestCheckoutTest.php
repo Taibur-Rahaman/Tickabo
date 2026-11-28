@@ -141,7 +141,7 @@ class GuestCheckoutTest extends TestCase
 
         // Same body as POST /api/orders: the account endpoint answers with exactly these keys.
         $account = $this->actingAs($this->user(Role::CUSTOMER), 'sanctum')
-            ->postJson('/api/orders', ['items' => [['ticket_type_id' => $type->id, 'quantity' => 1]]])->assertCreated();
+            ->postJson('/api/orders', ['buyer' => ['phone' => '01712345678'], 'items' => [['ticket_type_id' => $type->id, 'quantity' => 1]]])->assertCreated();
         $this->assertSame(array_keys($account->json('data')), array_keys($res->json('data')));
         $this->assertSame(array_keys($account->json('data.payment')), array_keys($res->json('data.payment')));
         // The response never echoes the buyer's contact details back.
@@ -153,7 +153,7 @@ class GuestCheckoutTest extends TestCase
     {
         [, , $type] = $this->publishedEvent();
         $customer = $this->user(Role::CUSTOMER);
-        $res = $this->actingAs($customer, 'sanctum')->postJson('/api/orders', ['items' => [['ticket_type_id' => $type->id, 'quantity' => 1]]])
+        $res = $this->actingAs($customer, 'sanctum')->postJson('/api/orders', ['buyer' => ['phone' => '01712345678'], 'items' => [['ticket_type_id' => $type->id, 'quantity' => 1]]])
             ->assertCreated()
             ->assertJsonStructure(['data' => ['public_code', 'status', 'total_minor', 'currency', 'payment' => ['provider', 'reference', 'status', 'redirect_url'], 'created_at']]);
         $this->assertSame(['public_code', 'status', 'total_minor', 'currency', 'payment', 'created_at'], array_keys($res->json('data')));
@@ -320,7 +320,7 @@ class GuestCheckoutTest extends TestCase
         // An account using the same key (and even the same email) never collides with the guest's key.
         $customer = User::factory()->create(['email' => self::EMAIL]);
         \App\Modules\Identity\Models\UserRoleAssignment::create(['user_id' => $customer->id, 'role_id' => Role::idFor(Role::CUSTOMER)]);
-        $f = $this->actingAs($customer, 'sanctum')->postJson('/api/orders', ['items' => [['ticket_type_id' => $type->id, 'quantity' => 1]]], $key)
+        $f = $this->actingAs($customer, 'sanctum')->postJson('/api/orders', ['buyer' => ['phone' => '01712345678'], 'items' => [['ticket_type_id' => $type->id, 'quantity' => 1]]], $key)
             ->assertCreated()->json('data.public_code');
         $this->assertNotContains($f, [$a, $b, $c, $d, $e]);
         $this->assertSame($event->id, Order::query()->where('public_code', $f)->value('event_id'));
@@ -369,7 +369,7 @@ class GuestCheckoutTest extends TestCase
         $this->guestOrder($free, 3, ['email' => 'karim@example.test'])->assertCreated();
         $customer = User::factory()->create(['email' => self::EMAIL]);
         \App\Modules\Identity\Models\UserRoleAssignment::create(['user_id' => $customer->id, 'role_id' => Role::idFor(Role::CUSTOMER)]);
-        $this->actingAs($customer, 'sanctum')->postJson('/api/orders', ['items' => [['ticket_type_id' => $free->id, 'quantity' => 3]]])->assertCreated();
+        $this->actingAs($customer, 'sanctum')->postJson('/api/orders', ['buyer' => ['phone' => '01712345678'], 'items' => [['ticket_type_id' => $free->id, 'quantity' => 3]]])->assertCreated();
         $this->assertSame(9, $free->fresh()->sold_quantity);
         $this->assertNoBuyerDataInLogsOrAudit();
     }

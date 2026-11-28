@@ -18,7 +18,7 @@ class PaymentGatewaySetting extends Model
 
     protected $fillable = [
         'gateway', 'enabled', 'mode', 'sandbox_merchant_id', 'sandbox_password_encrypted', 'live_merchant_id',
-        'live_password_encrypted', 'charge_percent', 'customer_pays_charge', 'timeout_seconds', 'customer_phone_fallback',
+        'live_password_encrypted', 'charge_percent', 'customer_pays_charge', 'timeout_seconds',
         'sandbox_test_passed_at', 'sandbox_tested_merchant_id',
     ];
 

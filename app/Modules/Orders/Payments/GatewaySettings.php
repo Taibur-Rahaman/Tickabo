@@ -29,7 +29,7 @@ final class GatewaySettings
     public const FAKE = 'fake';
 
     /** Fields the panel may set that fall back to .env when NULL in the row. */
-    public const FALLBACK_FIELDS = ['charge_percent', 'customer_pays_charge', 'timeout_seconds', 'customer_phone_fallback'];
+    public const FALLBACK_FIELDS = ['charge_percent', 'customer_pays_charge', 'timeout_seconds'];
 
     /** @return array<string, array<string, mixed>> */
     public function catalog(): array
@@ -245,7 +245,6 @@ final class GatewaySettings
             'currencies' => $entry['currencies'] ?? [],
             'customer_pays_charge' => $driver ? (bool) $this->fallback('customer_pays_charge', $row, $env) : null,
             'timeout_seconds' => $driver ? (int) ($this->fallback('timeout_seconds', $row, $env) ?? 15) : null,
-            'customer_phone_fallback' => $driver ? $this->fallback('customer_phone_fallback', $row, $env) : null,
             'modes' => $modes,
             // Last four characters only: enough to recognise which account passed, not a credential.
             'sandbox_tested_merchant_id_hint' => $row?->sandbox_tested_merchant_id ? '…'.substr($row->sandbox_tested_merchant_id, -4) : null,

@@ -54,7 +54,7 @@ class PaymentGatewayModuleTest extends TestCase
     private function buy(TicketType $type, int $qty = 1): array
     {
         $customer = $this->user(Role::CUSTOMER);
-        $res = $this->actingAs($customer, 'sanctum')->postJson('/api/orders', ['items' => [['ticket_type_id' => $type->id, 'quantity' => $qty]]])->assertCreated();
+        $res = $this->actingAs($customer, 'sanctum')->postJson('/api/orders', ['buyer' => ['phone' => '01712345678'], 'items' => [['ticket_type_id' => $type->id, 'quantity' => $qty]]])->assertCreated();
 
         return [Order::query()->where('public_code', $res->json('data.code') ?? $res->json('data.public_code'))->firstOrFail(), $res];
     }
@@ -131,7 +131,7 @@ class PaymentGatewayModuleTest extends TestCase
 
         $this->withoutExceptionHandling();
         try {
-            $this->actingAs($this->user(Role::CUSTOMER), 'sanctum')->postJson('/api/orders', ['items' => [['ticket_type_id' => $type->id, 'quantity' => 1]]]);
+            $this->actingAs($this->user(Role::CUSTOMER), 'sanctum')->postJson('/api/orders', ['buyer' => ['phone' => '01712345678'], 'items' => [['ticket_type_id' => $type->id, 'quantity' => 1]]]);
             $this->fail('Order creation must not proceed with an unknown driver.');
         } catch (UnknownPaymentDriver) {
         }

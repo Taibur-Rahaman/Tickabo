@@ -44,7 +44,7 @@ class FakePayStationTest extends TestCase
     {
         return array_merge([
             'class' => FakePayStationGateway::class, 'merchant_id' => 'demo-merchant', 'password' => 'demo-password',
-            'base_url' => null, 'customer_phone_fallback' => '01000000000', 'timeout_seconds' => 5, 'enabled_in_production' => false,
+            'base_url' => null, 'timeout_seconds' => 5, 'enabled_in_production' => false,
         ], $over);
     }
 
@@ -76,7 +76,7 @@ class FakePayStationTest extends TestCase
 
     private function buy(TicketType $type, int $qty = 1): array
     {
-        $res = $this->actingAs($this->user(Role::CUSTOMER), 'sanctum')->postJson('/api/orders', ['items' => [['ticket_type_id' => $type->id, 'quantity' => $qty]]]);
+        $res = $this->actingAs($this->user(Role::CUSTOMER), 'sanctum')->postJson('/api/orders', ['buyer' => ['phone' => '01712345678'], 'items' => [['ticket_type_id' => $type->id, 'quantity' => $qty]]]);
         $this->app['auth']->forgetGuards();
 
         return [Order::query()->where('public_code', $res->json('data.public_code'))->first(), $res];
@@ -125,7 +125,7 @@ class FakePayStationTest extends TestCase
         // The same form fields as the real call, to the fake provider.
         Http::assertSent(fn (HttpRequest $r) => $r->url() === self::ORIGIN.'/api/fake-paystation/initiate-payment'
             && $r['merchantId'] === 'demo-merchant' && $r['invoice_number'] === $order->public_code && (int) $r['payment_amount'] === 1000
-            && $r['currency'] === 'BDT' && $r['callback_url'] === self::ORIGIN.'/api/payments/fake/callback' && $r['cust_phone'] === '01000000000');
+            && $r['currency'] === 'BDT' && $r['callback_url'] === self::ORIGIN.'/api/payments/fake/callback' && $r['cust_phone'] === '01712345678');
 
         $page = $this->openCheckout($checkout)->assertOk()->assertHeader('Content-Security-Policy')->getContent();
         $this->assertStringContainsString('DEMO CHECKOUT', $page);
