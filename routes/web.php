@@ -7,6 +7,7 @@ use App\Modules\Orders\Http\Controllers\RefundRequestQueueController;
 use App\Modules\Audit\Http\Controllers\HistoryController;
 use App\Modules\Identity\Http\Controllers\ResetPasswordPageController;
 use App\Modules\Marketplace\Http\Controllers\CalendarFileController;
+use App\Modules\Marketplace\Http\Controllers\EventListPageController;
 use App\Modules\Marketplace\Http\Controllers\EventPageController;
 use App\Modules\Marketplace\Http\Controllers\GuestCheckoutPageController;
 use App\Modules\Tickets\Http\Controllers\AccountTicketPageController;
@@ -20,6 +21,9 @@ use Illuminate\Support\Facades\Route;
 // pointer. Read-only and cookie-free, so no session row or CSRF token per visitor; Phase B signup/checkout pages
 // will need the 'web' middleware. /?preview=demo shows labelled sample events (config tickabo.marketplace).
 Route::get('/', HomePageController::class)->withoutMiddleware('web');
+// P1: the full public event list: text search (?q=), one date filter (?date=YYYY-MM-DD), 12 per page (?page=).
+// Read-only and cookie-free like the home page; it takes free text, so it shares GET /api/events' rate limit.
+Route::get('/events', EventListPageController::class)->withoutMiddleware('web')->middleware('throttle:public-read')->name('events.page');
 // Task 22: "Add to Apple Calendar" (.ics with the ticket purchase link) for a published, upcoming event; 404 otherwise.
 Route::get('/events/{code}/calendar.ics', CalendarFileController::class)->withoutMiddleware('web')->middleware('throttle:public-read');
 // P1: the public event page the home card's "টিকিট কিনুন" links to. Published events only (404 otherwise); a started
