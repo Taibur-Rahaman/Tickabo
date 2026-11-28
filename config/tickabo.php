@@ -314,6 +314,7 @@ return [
         //   admin.users.view, admin.roles.manage, devices.view, devices.register, devices.manage,
         //   admin.activity.view (Task 8: platform-wide activity history)
         //   payouts.manage (Task 13: list payout requests and move them pending -> processing -> sent)
+        //   events.theme (OD-042: admin override of an event's ticket theme)
         'admin' => [],
         // devices.view / devices.register apply only inside the organizer's own scope (OD-013, PM decision 2026-11-23).
         // devices.manage (approve/revoke) is never an organizer default.

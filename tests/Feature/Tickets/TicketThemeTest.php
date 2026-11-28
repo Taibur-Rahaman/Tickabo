@@ -104,16 +104,17 @@ class TicketThemeTest extends TestCase
 
     public function test_a_built_in_theme_renders_on_the_customer_ticket(): void
     {
-        $this->setTheme(['theme' => 'concert'])->assertOk()->assertJsonPath('data.theme.key', 'concert')->assertJsonPath('data.theme.layout', 'band');
+        $this->setTheme(['theme' => 'purple-stub'])->assertOk()->assertJsonPath('data.theme.key', 'purple-stub')->assertJsonPath('data.theme.layout', 'stub');
 
         $html = $this->viewHtml();
-        $this->assertStringContainsString('data-theme="concert"', $html);
-        $this->assertStringContainsString('background:#1E1B4B', $html);
+        $this->assertStringContainsString('data-theme="purple-stub"', $html);
+        // OD-042 (Fix 2): the header is the General-class gradient now, not a solid primary.
+        $this->assertStringContainsString('linear-gradient(135deg, #7C3AED, #A855F7)', $html);
         foreach ([$this->event->title, $this->ticket->public_code, '৳500', $this->holder->name, $this->event->public_code] as $detail) {
             $this->assertStringContainsString(e($detail), $html);
         }
         $this->as($this->holder)->getJson("/api/tickets/{$this->ticket->public_code}")->assertOk()
-            ->assertJsonPath('data.theme.key', 'concert')->assertJsonPath('data.theme.primary', '#1E1B4B')->assertJsonPath('data.theme.on_primary', '#FFFFFF');
+            ->assertJsonPath('data.theme.key', 'purple-stub')->assertJsonPath('data.theme.primary', '#7C3AED')->assertJsonPath('data.theme.on_primary', '#FFFFFF');
     }
 
     public function test_a_custom_theme_with_colours_and_a_banner_renders(): void
@@ -134,7 +135,8 @@ class TicketThemeTest extends TestCase
         $html = $this->viewHtml();
         $this->assertStringContainsString('data-theme="custom"', $html);
         $this->assertStringContainsString('data-layout="stub"', $html);
-        $this->assertStringContainsString('background:#FFD400', $html);
+        // OD-042 (Fix 2): the stub is the General-class gradient now, not a solid primary.
+        $this->assertStringContainsString('linear-gradient(135deg, #FFD400, #0A7C3E)', $html);
         $this->assertStringContainsString('src="data:image/png;base64,'.base64_encode($bytes).'"', $html);
 
         // Replace, then remove: old files do not pile up.
@@ -167,7 +169,7 @@ class TicketThemeTest extends TestCase
             'gif' => $gif,
             'too small' => $this->png(20, 20),
             'too wide' => $this->png(4100, 100),
-            'too big' => $this->png(100, 100, str_repeat('x', 2100 * 1024)),
+            'too big' => $this->png(100, 100, str_repeat('x', 3100 * 1024)),
         ] as $label => $file) {
             $this->as($this->host)->post($url, ['banner' => $file], ['Accept' => 'application/json'])->assertUnprocessable()->assertJsonValidationErrors('banner');
         }
@@ -179,7 +181,7 @@ class TicketThemeTest extends TestCase
     public function test_the_themed_qr_still_decodes_to_the_same_credential(): void
     {
         $raw = app(CredentialService::class)->reveal($this->ticket);
-        foreach (['minimal', 'wedding', 'sports'] as $theme) {
+        foreach (['purple-stub', 'maroon-gold', 'red-black'] as $theme) {
             $this->setTheme(['theme' => $theme])->assertOk();
             $html = $this->viewHtml();
             $this->assertStringNotContainsString($raw, $html, 'the credential is only in the QR image, never as text');
@@ -187,7 +189,7 @@ class TicketThemeTest extends TestCase
             $matrix = $this->matrixFromHtml($html);
             $this->assertSame(array_map(fn ($r) => implode('', array_map(fn ($b) => $b ? '1' : '0', $r)), QrEncoder::encode($raw, QrEncoder::ECC_M)), $matrix);
         }
-        $this->setTheme(['theme' => 'custom', 'primary' => '#000000', 'accent' => '#FFFFFF', 'layout' => 'frame'])->assertOk();
+        $this->setTheme(['theme' => 'custom', 'primary' => '#000000', 'accent' => '#FFFFFF', 'layout' => 'banner'])->assertOk();
         $matrix = $this->matrixFromHtml($this->viewHtml());
 
         // Real decode with the scanner's own decoder (needs Node; the matrix comparison above runs everywhere).
@@ -224,14 +226,16 @@ class TicketThemeTest extends TestCase
     public function test_old_tickets_use_the_default_and_a_theme_change_changes_nothing_else(): void
     {
         $this->assertNull($this->event->ticket_theme);
-        $this->assertStringContainsString('data-theme="minimal"', $this->viewHtml());
+        // Coordinator correction 2026-11-28: theme-less events render the default, purple-full
+        // (the approved 05:57 sample is the Full-Page design), not purple-stub.
+        $this->assertStringContainsString('data-theme="purple-full"', $this->viewHtml());
 
         $credBefore = DB::table('ticket_credentials')->where('ticket_id', $this->ticket->id)->get()->toArray();
         $ticketBefore = DB::table('tickets')->where('id', $this->ticket->id)->first();
         $priceBefore = DB::table('order_items')->where('id', $this->ticket->order_item_id)->value('unit_price_minor');
         $raw = app(CredentialService::class)->reveal($this->ticket);
 
-        $this->setTheme(['theme' => 'festival'])->assertOk();
+        $this->setTheme(['theme' => 'white-red'])->assertOk();
         $this->setTheme(['theme' => 'custom', 'primary' => '#123456', 'accent' => '#ABCDEF'])->assertOk();
 
         $this->assertEquals($credBefore, DB::table('ticket_credentials')->where('ticket_id', $this->ticket->id)->get()->toArray());
@@ -258,9 +262,9 @@ class TicketThemeTest extends TestCase
     {
         $url = "/api/organizer/events/{$this->event->id}/ticket-theme";
         // Existing convention for event edits (OrganizerEventAccess, Task 3): 403 + audit, for customers and other organizers.
-        $this->as($this->holder)->putJson($url, ['theme' => 'concert'])->assertForbidden();
+        $this->as($this->holder)->putJson($url, ['theme' => 'purple-stub'])->assertForbidden();
         $other = $this->user(Role::ORGANIZER, $this->organizer('Rival')->id);
-        $this->as($other)->putJson($url, ['theme' => 'concert'])->assertForbidden();
+        $this->as($other)->putJson($url, ['theme' => 'purple-stub'])->assertForbidden();
         $this->as($other)->post($url.'/banner', ['banner' => $this->png(200, 200)], ['Accept' => 'application/json'])->assertForbidden();
         $this->as($other)->get($url.'/preview')->assertForbidden();
         $this->assertNull($this->event->fresh()->ticket_theme);
@@ -272,16 +276,16 @@ class TicketThemeTest extends TestCase
 
     public function test_preview_catalogue_audit_and_contrast(): void
     {
-        $this->as($this->host)->getJson('/api/organizer/ticket-themes')->assertOk()->assertJsonCount(6, 'data.themes')
-            ->assertJsonPath('data.custom.banner.max_kb', 2048);
-        $this->setTheme(['theme' => 'wedding'])->assertOk();
+        $this->as($this->host)->getJson('/api/organizer/ticket-themes')->assertOk()->assertJsonCount(5, 'data.themes')
+            ->assertJsonPath('data.custom.banner.max_kb', 3072); // raised 2048 → 3072: the sunset preset is ~2.1 MB
+        $this->setTheme(['theme' => 'maroon-gold'])->assertOk();
         $preview = $this->as($this->host)->get("/api/organizer/events/{$this->event->id}/ticket-theme/preview")->assertOk()
             ->assertHeader('Content-Security-Policy')->getContent();
-        $this->assertStringContainsString('data-theme="wedding"', $preview);
+        $this->assertStringContainsString('data-theme="maroon-gold"', $preview);
         $this->assertStringContainsString('not a ticket', $preview);
 
         $rows = collect($this->as($this->host)->getJson("/api/organizer/events/{$this->event->id}/activity")->json('data'));
-        $this->assertSame('wedding', $rows->firstWhere('action', 'event.ticket_theme_updated')['metadata']['theme']);
+        $this->assertSame('maroon-gold', $rows->firstWhere('action', 'event.ticket_theme_updated')['metadata']['theme']);
 
         // Any colour gets readable text on it (WCAG AA, 4.5:1).
         mt_srand(7);

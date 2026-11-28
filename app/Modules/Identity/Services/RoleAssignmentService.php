@@ -24,6 +24,7 @@ final class RoleAssignmentService
         'admin.users.view', 'admin.roles.manage',
         'devices.view', 'devices.register', 'devices.manage',
         'events.view', 'events.create', 'events.update', 'ticket_types.manage', 'tickets.validate',
+        'events.theme', // OD-042 (Fix 2): admin override of an event's ticket theme
         'orders.view', 'orders.refund', 'staff.manage', 'validation.override',
         'admin.activity.view',
         'payouts.manage', // Task 13: payout-request list + status moves

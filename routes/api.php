@@ -132,6 +132,18 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::post('payment-gateways/{gateway}/test-connection', [PaymentGatewayAdminController::class, 'testConnection'])->where('gateway', '[a-z][a-z0-9_-]{0,29}')
             ->middleware('throttle:gateway-test')->name('admin.payment-gateways.test');
         Route::put('events/{event}/payment-gateways', [PaymentGatewayAdminController::class, 'eventGateways'])->name('admin.events.payment-gateways');
+        // OD-042 (Fix 2): admin override of an event's ticket theme (same body as the organizer route).
+        // Super Admin, or Admin with a platform-wide events.theme grant.
+        Route::get('events/{event}/ticket-theme', [\App\Modules\Tickets\Http\Controllers\Admin\AdminTicketThemeController::class, 'show'])->name('admin.ticket-theme.show');
+        Route::put('events/{event}/ticket-theme', [\App\Modules\Tickets\Http\Controllers\Admin\AdminTicketThemeController::class, 'update'])->name('admin.ticket-theme.update');
+        Route::post('events/{event}/ticket-theme/banner', [\App\Modules\Tickets\Http\Controllers\Admin\AdminTicketThemeController::class, 'uploadBanner'])->name('admin.ticket-theme.banner.store');
+        Route::post('events/{event}/ticket-theme/banner/preset', [\App\Modules\Tickets\Http\Controllers\Admin\AdminTicketThemeController::class, 'usePresetBanner'])->name('admin.ticket-theme.banner.preset');
+        Route::delete('events/{event}/ticket-theme/banner', [\App\Modules\Tickets\Http\Controllers\Admin\AdminTicketThemeController::class, 'removeBanner'])->name('admin.ticket-theme.banner.destroy');
+        // FINAL A4 TICKET SPEC (owner 2026-11-28 ~09:10 +06): full-page background upload — Admin +
+        // Moderator only (Super Admin / Admin with the events.theme grant). No organizer route exists.
+        Route::post('events/{event}/ticket-theme/background', [\App\Modules\Tickets\Http\Controllers\Admin\AdminTicketThemeController::class, 'uploadBackground'])->name('admin.ticket-theme.background.store');
+        Route::delete('events/{event}/ticket-theme/background', [\App\Modules\Tickets\Http\Controllers\Admin\AdminTicketThemeController::class, 'removeBackground'])->name('admin.ticket-theme.background.destroy');
+        Route::get('events/{event}/ticket-theme/preview', [\App\Modules\Tickets\Http\Controllers\Admin\AdminTicketThemeController::class, 'preview'])->name('admin.ticket-theme.preview');
         // Phase 3.1 (OD-037): the event-opening fee setting. Super Admin only (403 + audit otherwise).
         Route::get('platform-settings', [PlatformSettingAdminController::class, 'index'])->name('admin.platform-settings.index');
         Route::put('platform-settings', [PlatformSettingAdminController::class, 'update'])->name('admin.platform-settings.update');
@@ -174,6 +186,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::get('events/{event}/ticket-theme', [\App\Modules\Tickets\Http\Controllers\TicketThemeController::class, 'show'])->name('organizer.ticket-theme.show');
         Route::put('events/{event}/ticket-theme', [\App\Modules\Tickets\Http\Controllers\TicketThemeController::class, 'update'])->name('organizer.ticket-theme.update');
         Route::post('events/{event}/ticket-theme/banner', [\App\Modules\Tickets\Http\Controllers\TicketThemeController::class, 'uploadBanner'])->name('organizer.ticket-theme.banner.store');
+        Route::post('events/{event}/ticket-theme/banner/preset', [\App\Modules\Tickets\Http\Controllers\TicketThemeController::class, 'usePresetBanner'])->name('organizer.ticket-theme.banner.preset');
         Route::delete('events/{event}/ticket-theme/banner', [\App\Modules\Tickets\Http\Controllers\TicketThemeController::class, 'removeBanner'])->name('organizer.ticket-theme.banner.destroy');
         Route::get('events/{event}/ticket-theme/preview', [\App\Modules\Tickets\Http\Controllers\TicketThemeController::class, 'preview'])->name('organizer.ticket-theme.preview');
         Route::post('events/{event}/publish', [EventLifecycleController::class, 'publish'])->name('organizer.events.publish');
