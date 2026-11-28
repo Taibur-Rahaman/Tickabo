@@ -28,6 +28,7 @@
             <input id="loginPassword" class="input" type="password" placeholder="Password" aria-label="Password" required>
             <button class="btn primary" type="submit">Sign in</button>
         </form>
+        <p class="muted small"><a href="/reset-password">Forgot your password?</a></p>
     </section>
     <section id="view-ticket" hidden>
         <iframe id="ticketFrame" sandbox="" title="Your ticket" style="width:100%;min-height:680px;border:0;"></iframe>

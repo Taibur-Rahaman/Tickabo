@@ -11,6 +11,7 @@ h2 { font-size: 1.15rem; margin: 22px 0 10px; }
 h3 { font-size: 1rem; margin: 18px 0 8px; color: var(--muted); }
 .muted { color: var(--muted); }
 .small { font-size: .85rem; }
+a { color: inherit; } /* links take the surrounding text colour (browser-default blue is unreadable on this dark background) */
 main { padding: 12px; max-width: 640px; margin: 0 auto; }
 
 .bar { position: sticky; top: 0; z-index: 5; display: flex; justify-content: space-between; align-items: center; gap: 8px;

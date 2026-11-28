@@ -313,6 +313,16 @@ Decision (PM, Task 21): `POST /api/auth/password/forgot` now emails the reset li
 - **Logs.** The link (with token) is written to the Laravel log in `local`/`testing` only, as before. In every other environment the token appears in no log line. `MAIL_MAILER=log` must not be used in production (it would write the whole email, link included, to the log), same rule as Task 10.
 - **KNOWN GAP (open, follow-up task):** the link points at `PASSWORD_RESET_URL`, default `APP_URL/reset-password`. **No such page exists yet** (web routes are only `/` and `/scanner`), so until it is built the link in the email opens a 404. The page must read `?token=&email=`, ask for the new password and POST them to `/api/auth/password/reset`. Alternatively, set `PASSWORD_RESET_URL` to a front-end page that does this.
 
+## P1 — "Forgot your password?" link on the sign-in shells (panels audit finding 3, user-flow break #8)
+
+Added 2026-11-27. No new decision; this records what the P1 patch did.
+
+- Every sign-in shell now carries one plain link, `Forgot your password?` → `/reset-password` (same tab, no JS, no new route): `/scanner` (Setup tab), `/organizer/history`, `/admin/payment-gateways`, `/account/tickets/{code}`. `/refund-requests` already had it from the refund-queue PR; unchanged.
+- Placement: directly under the sign-in form, inside the shell's sign-in block. On `/scanner` it is the last line inside the form, because the scanner hides only the form once staff are signed in and the link has to disappear with it.
+- Styling: none of the shells had a link style, and their CSP (`style-src 'self'`) blocks inline styles, so the three existing stylesheets (`history.css`, `account-ticket.css`, scanner `app.css`) each got one rule, `a { color: inherit; }`. The browser-default link blue was close to unreadable on the dark background. This also restyles the link that was already on `/refund-requests`. No new CSS file, no new class.
+- Still the one deliberate exception to "no links between panels": it points at the shared auth page, not at another panel.
+- **KNOWN GAP (open, follow-up task):** `/reset-password` opened without `?token=&email=` shows "This reset link is incomplete … or ask for a new one", and no page in the repo lets a user ask for one. `POST /api/auth/password/forgot` has no caller in any shell. So the new link takes a user who forgot their password to a page that cannot send them the reset email. Closing this needs a "request a reset email" state on `/reset-password` (email field → `POST /api/auth/password/forgot`), which this task was told not to build.
+
 ## OD-033 (Task 22 marketplace) — v3 design revision: 21st.dev look (Task 22 redo v3)
 
 Status: **Proposed, pending owner approval of the sample.** Revises the merged v2.2 sample; data plumbing, routes,

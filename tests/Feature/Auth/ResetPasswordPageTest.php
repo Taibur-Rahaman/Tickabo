@@ -105,4 +105,18 @@ class ResetPasswordPageTest extends TestCase
         $this->assertStringContainsString('/auth/password/reset', $js);
         $this->assertStringContainsString('no-referrer', $js);
     }
+
+    /** P1: the sign-in shells link here; the destination itself must not link back to itself, in either state. */
+    public function test_the_page_never_links_to_itself(): void
+    {
+        $user = $this->user(Role::CUSTOMER);
+        $withLink = '/reset-password?token='.urlencode($this->requestToken($user)).'&email='.urlencode($user->email);
+        foreach ([$withLink => 'id="resetForm"', '/reset-password' => 'id="view-error"'] as $url => $marker) {
+            $html = $this->get($url)->assertOk()->getContent();
+            $this->assertStringContainsString($marker, $html, 'checking the expected state of the page');
+            // Its own stylesheet/script live under /reset-password-assets/, so match anchors to the page only.
+            $this->assertDoesNotMatchRegularExpression('#<a\b[^>]*href="[^"]*/reset-password(?![\w-])#i', $html, $url);
+            $this->assertStringNotContainsString('Forgot your password?', $html, $url);
+        }
+    }
 }

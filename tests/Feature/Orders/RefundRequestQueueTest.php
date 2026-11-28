@@ -252,4 +252,17 @@ class RefundRequestQueueTest extends TestCase
         $this->assertStringContainsString("'/organizer/refund-requests'", file_get_contents(public_path('refund-assets/refund-queue.js')));
         $this->assertStringContainsString("'/admin/refund-requests'", file_get_contents(public_path('refund-assets/refund-queue.js')));
     }
+
+    /** P1 (panels audit finding 3): the sign-in block links to the reset page; a plain anchor, directly under the form. */
+    public function test_the_sign_in_form_links_to_the_password_reset_page(): void
+    {
+        $html = $this->get('/refund-requests')->assertOk()->getContent();
+        $this->assertSame(1, preg_match('#<section id="view-login">(.*?)</section>#s', $html, $signIn), 'the shell has one sign-in block');
+        $this->assertMatchesRegularExpression(
+            '#<form id="loginForm".*?</form>\s*<p[^>]*>\s*<a href="/reset-password">Forgot your password\?</a>\s*</p>\s*$#s',
+            $signIn[1],
+            'the link sits directly under the sign-in form'
+        );
+        $this->assertSame(1, preg_match_all('#<a\b[^>]*href="/reset-password"#', $html), 'exactly one reset link, nowhere else on the page');
+    }
 }
