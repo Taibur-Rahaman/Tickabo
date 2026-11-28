@@ -132,6 +132,63 @@ final class TicketEmailDeliveryTest extends TestCase
         $this->assertNoCredentialLeak($expected);
     }
 
+    /** Phase 4: the HTML email sits in the shared mail layout; its content is what Task 10 sent. */
+    public function test_html_email_uses_the_shared_tickabo_layout_and_keeps_its_content(): void
+    {
+        config([
+            'mail.default' => 'array', 'mail.from.address' => 'noreply@tickabo.test',
+            'app.url' => 'https://tickabo.test', 'tickabo.tickets.account_url' => null,
+        ]);
+        $owner = User::factory()->create(['email' => 'themed@example.test']);
+        $order = $this->pendingOrder($owner, ['General' => 2]);
+        $this->assertSame('paid', $this->pay($order));
+
+        $messages = app('mail.manager')->mailer('array')->getSymfonyTransport()->messages();
+        $this->assertCount(1, $messages);
+        $email = $messages->first()->getOriginalMessage();
+        $html = (string) $email->getHtmlBody();
+        $codes = Ticket::query()->where('order_id', $order->id)->orderBy('order_item_id')->orderBy('sequence')->pluck('public_code')->all();
+        $this->assertCount(2, $codes);
+
+        // Shared chrome: text wordmark above the content, one footer line below it.
+        $this->assertStringStartsWith('<!DOCTYPE html>', $html);
+        $this->assertSame(1, preg_match('#<td[^>]*>Tickabo</td>#', $html, $header, PREG_OFFSET_CAPTURE), 'plain-text Tickabo wordmark header');
+        $this->assertSame(1, substr_count($html, 'Tickabo — tickabo.replypilotai.shop'), 'footer line, once');
+        $intro = 'Your tickets for <strong>Delivery Test Night</strong> are confirmed. Order '.$order->public_code.'.</p>';
+        $this->assertStringContainsString($intro, $html);
+        $this->assertLessThan(strpos($html, $intro), $header[0][1], 'header comes before the content');
+        $this->assertGreaterThan(strpos($html, 'your tickets are always there.</p>'), strpos($html, 'Tickabo — tickabo.replypilotai.shop'), 'footer comes after the content');
+
+        // Content unchanged: same wording, same per-ticket lines, same QR embed, same link.
+        $this->assertStringContainsString('<title>Your tickets</title>', $html);
+        $this->assertStringContainsString('<meta name="referrer" content="no-referrer">', $html);
+        $this->assertStringContainsString("<p>Show the QR code at the gate. Each QR admits one person, once. Don't share it: whoever scans first gets in.</p>", $html);
+        $this->assertStringContainsString("If this email doesn't arrive or the QR won't show, sign in to your Tickabo account: your tickets are always there.</p>", $html);
+        $this->assertSame(2, substr_count($html, '<p style="margin:0 0 4px 0;font-size:17px;"><strong>Delivery Test Night</strong></p>'));
+        $this->assertSame(2, substr_count($html, '<p style="margin:0;">Bashundhara Hall</p>'));
+        $this->assertSame(2, substr_count($html, '<p style="margin:8px 0 0 0;">General</p>'));
+        $this->assertSame(2, substr_count($html, '<img '));
+        $this->assertSame(2, substr_count($html, 'View this ticket in your account'));
+        $urls = [];
+        foreach ($codes as $code) {
+            $urls[] = 'https://tickabo.test/account/tickets/'.$code;
+            $this->assertStringContainsString('<p style="margin:0;">Ticket '.$code.'</p>', $html);
+            $this->assertMatchesRegularExpression(
+                '#<img src="cid:[^"]+" alt="QR code for ticket '.preg_quote($code, '#').'" width="264" height="264" style="display:inline-block;width:264px;height:264px;">#',
+                $html,
+            );
+            $this->assertStringContainsString('<a href="https://tickabo.test/account/tickets/'.$code.'" rel="noreferrer">View this ticket in your account</a>', $html);
+        }
+
+        $this->assertNoRemoteContent($html, $urls);
+
+        // The text part does not use the layout.
+        $text = (string) $email->getTextBody();
+        $this->assertStringStartsWith('Your tickets for Delivery Test Night are confirmed. Order '.$order->public_code.'.', $text);
+        $this->assertStringNotContainsString('tickabo.replypilotai.shop', $text);
+        $this->assertStringNotContainsString('<', $text);
+    }
+
     public function test_mail_transport_failure_never_fails_the_order_and_marks_tickets_failed(): void
     {
         $this->useBrokenMailer();
@@ -267,6 +324,30 @@ final class TicketEmailDeliveryTest extends TestCase
     }
 
     // ---------------------------------------------------------------- helpers
+
+    /**
+     * Phase 4: nothing in the HTML loads from the network. No stylesheet, <style>, script, CSS url() or
+     * background image; every <img> is an inline cid: part; the only http(s) URLs are $allowedUrls.
+     *
+     * @param  list<string>  $allowedUrls
+     */
+    private function assertNoRemoteContent(string $html, array $allowedUrls): void
+    {
+        foreach (['<link', '<style', '<script', '<iframe', 'url(', '@import', ' background="', 'srcset'] as $needle) {
+            $this->assertFalse(stripos($html, $needle), "email HTML must not contain {$needle}");
+        }
+        preg_match_all('/<img\b[^>]*>/i', $html, $imgs);
+        foreach ($imgs[0] as $img) {
+            $this->assertMatchesRegularExpression('/\ssrc="cid:[^"]+"/', $img, 'every image is an inline cid: part');
+            $this->assertDoesNotMatchRegularExpression('#https?:|src\s*=\s*["\']?\s*//#i', $img, 'no remote image');
+        }
+        preg_match_all('#https?://[^\s"\'<>]+#i', $html, $found);
+        $allowed = array_map(fn (string $u) => e($u), $allowedUrls);
+        $this->assertNotEmpty($found[0]);
+        foreach ($found[0] as $url) {
+            $this->assertContains($url, $allowed, 'only the links the email already had');
+        }
+    }
 
     /** The `qr.value` the account page (GET /api/tickets/{code}) shows the owner. */
     private function accountPageCredential(User $owner, string $code): string

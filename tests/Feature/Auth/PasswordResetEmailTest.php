@@ -190,6 +190,64 @@ final class PasswordResetEmailTest extends TestCase
         $this->assertStringContainsString(e($url), (string) $email->getHtmlBody());
     }
 
+    /** Phase 4: the HTML email sits in the shared mail layout; its content is what Task 21 sent. */
+    public function test_html_email_uses_the_shared_tickabo_layout_and_keeps_its_content(): void
+    {
+        config([
+            'mail.default' => 'array', 'mail.from.address' => 'noreply@tickabo.test', 'mail.from.name' => 'Tickabo',
+            'app.name' => 'Tickabo', 'app.url' => 'https://tickabo.test', 'tickabo.auth.password_reset_url' => null,
+        ]);
+        User::factory()->create(['email' => 'themed@example.test']);
+
+        $this->postJson('/api/auth/password/forgot', ['email' => 'themed@example.test'])->assertOk();
+
+        $messages = app('mail.manager')->mailer('array')->getSymfonyTransport()->messages();
+        $this->assertCount(1, $messages);
+        $email = $messages->first()->getOriginalMessage();
+        $html = (string) $email->getHtmlBody();
+        $devLine = array_values(array_filter($this->logs, fn ($l) => str_starts_with($l, self::DEV_LINE)))[0] ?? '';
+        $url = (string) strtok(substr($devLine, strlen(self::DEV_LINE)), ' ');
+        $this->assertStringStartsWith('https://tickabo.test/reset-password?token=', $url);
+        $link = e($url);
+
+        // Shared chrome: text wordmark above the content, one footer line below it.
+        $this->assertStringStartsWith('<!DOCTYPE html>', $html);
+        $this->assertSame(1, preg_match('#<td[^>]*>Tickabo</td>#', $html, $header, PREG_OFFSET_CAPTURE), 'plain-text Tickabo wordmark header');
+        $this->assertSame(1, substr_count($html, 'Tickabo — tickabo.replypilotai.shop'), 'footer line, once');
+        $heading = '<h1 style="margin:0 0 16px;font-size:20px;">Reset your password</h1>';
+        $this->assertStringContainsString($heading, $html);
+        $this->assertLessThan(strpos($html, $heading), $header[0][1], 'header comes before the content');
+        $this->assertGreaterThan(strpos($html, 'Your password will not change.</p>'), strpos($html, 'Tickabo — tickabo.replypilotai.shop'), 'footer comes after the content');
+
+        // Content unchanged: same wording, same link (button + fallback), same expiry text.
+        $this->assertStringContainsString('<title>Reset your Tickabo password</title>', $html);
+        $this->assertStringContainsString('Someone asked to reset the password for the Tickabo account that uses this email address. To choose a new password, open the link below.</p>', $html);
+        $this->assertStringContainsString('The link works once and expires in 60 minutes. If the button does not work, copy this address into your browser:</p>', $html);
+        $this->assertStringContainsString('If you did not ask for this, you can ignore this email. Your password will not change.</p>', $html);
+        $this->assertStringContainsString('<a href="'.$link.'" style="color:#2563eb;">'.$link.'</a>', $html);
+        $this->assertSame(3, substr_count($html, $link), 'button href, fallback href, fallback text');
+        $this->assertSame(0, substr_count($html, '<img'));
+
+        // The call to action stays a black button with white text, styled inline.
+        $this->assertSame(1, preg_match('#<a href="'.preg_quote($link, '#').'" style="([^"]*)">Reset password</a>#', $html, $cta));
+        $this->assertStringContainsString('background:#18181b;', $cta[1]);
+        $this->assertStringContainsString('color:#ffffff;', $cta[1]);
+
+        // Nothing loads from the network; the only http(s) URL is the reset link.
+        foreach (['<link', '<style', '<script', '<iframe', 'url(', '@import', ' background="', 'srcset'] as $needle) {
+            $this->assertFalse(stripos($html, $needle), "email HTML must not contain {$needle}");
+        }
+        preg_match_all('#https?://[^\s"\'<>]+#i', $html, $found);
+        $this->assertSame([$link, $link, $link], $found[0]);
+
+        // The text part does not use the layout.
+        $text = (string) $email->getTextBody();
+        $this->assertStringStartsWith('Reset your Tickabo password', $text);
+        $this->assertStringContainsString($url, $text);
+        $this->assertStringNotContainsString('tickabo.replypilotai.shop', $text);
+        $this->assertStringNotContainsString('<', $text);
+    }
+
     // ---------------------------------------------------------------- helpers
 
     /** @return array{0: string, 1: string} token, email */
