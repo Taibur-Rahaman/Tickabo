@@ -27,6 +27,7 @@ final class RoleAssignmentService
         'orders.view', 'orders.refund', 'staff.manage', 'validation.override',
         'admin.activity.view',
         'payouts.manage', // Task 13: payout-request list + status moves
+        'organizer.applications.review', // Phase 3.2 (OD-037): organizer-application review queue
     ];
 
     public function __construct(private readonly AccessControl $access, private readonly AuditLogger $audit) {}

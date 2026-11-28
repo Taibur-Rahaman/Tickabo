@@ -303,6 +303,15 @@ Details, the email-delivery gap and the open choices: `docs/OPEN_DECISIONS.md` (
 - Files: `EventPageController`, `Services/EventPage` (Marketplace module), `resources/views/marketplace/event.blade.php`, an "Event page" block at the end of `public/marketplace-assets/site.css`, look in `design-system/pages/event.md`. `marketplace/layout.blade.php` gained optional sections so the bar links reach the home sections from another page. No migration, no new `.env` key, no new dependency.
 - Tests: `tests/Feature/Marketplace/EventPageTest.php`.
 
+## Phase 3.2 — organizer applicant flow (OD-037)
+
+A stranger who wants to sell on Tickabo applies with ID proof; the platform owner checks it by hand and approves. Only then can the organizer work. No new API for the landing page itself — this builds on Task 25 (signup as Customer).
+
+- `GET /organizer-application`: the applicant's own latest application (status, document type, review note) + an upload form (document type `nid` | `trade_licence` | `other`, image/PDF up to 10 MB). One pending application per user; a rejected one may be re-submitted.
+- `GET /admin/organizer-applications`: the review queue (pending first). An admin with the `organizer.applications.review` grant downloads the ID proof, approves (creates the organizer, grants the organizer role) or rejects with a reason. Approving also needs the roles grant — a review-only admin is refused at approve time.
+- The ID file lives on the local disk only and is never reachable by a public URL. No email is sent; the admin contacts the applicant manually. What counts as ID proof is TBD by the owner. The event fee + approval flow is a separate later build.
+- Tests: `tests/Feature/OrganizerApplicationTest.php` + `tests/Feature/OrganizerApplicationPagesTest.php`.
+
 ## Phase 3.3 — organizer dashboard
 
 Two pages, one shell (`resources/views/organizer-dashboard.blade.php`, `public/organizer-assets/`). No new API endpoint, no migration, no new `.env` key, no build step.

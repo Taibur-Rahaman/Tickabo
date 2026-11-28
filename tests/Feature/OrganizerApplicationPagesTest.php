@@ -1,0 +1,102 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Modules\Identity\Models\OrganizerApplication;
+use App\Modules\Identity\Models\Role;
+use App\Modules\Identity\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+use Tests\TestCase;
+
+/**
+ * Phase 3.2 (OD-037): organizer applicant pages — the applicant status + upload page
+ * (GET /organizer-application) and the admin review queue (GET /admin/organizer-applications).
+ * Shell assertions only, as in RefundRequestQueueTest: the pages hold no data, set no cookies,
+ * and run their shipped scripts (token in memory only, no Web Storage, no external URLs).
+ */
+class OrganizerApplicationPagesTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function applicant(): User
+    {
+        return $this->user(Role::CUSTOMER);
+    }
+
+    private function submitFor(User $user): OrganizerApplication
+    {
+        Storage::fake('local');
+        $this->actingAs($user, 'sanctum')->postJson('/api/organizer-applications', [
+            'document_type' => 'nid',
+            'document' => UploadedFile::fake()->image('nid.jpg'),
+        ])->assertCreated();
+
+        return OrganizerApplication::query()->where('user_id', $user->id)->firstOrFail();
+    }
+
+    public function test_applicant_page_renders_a_shell_with_no_data_no_cookie_and_strict_headers(): void
+    {
+        $res = $this->get('/organizer-application')->assertOk()->assertHeader('Content-Type', 'text/html; charset=utf-8');
+        $csp = $res->headers->get('Content-Security-Policy');
+        $this->assertStringContainsString("script-src 'self'", $csp);
+        $this->assertStringContainsString("connect-src 'self'", $csp);
+        $this->assertStringNotContainsString('unsafe-eval', $csp);
+        $res->assertHeader('X-Frame-Options', 'DENY')->assertHeader('Referrer-Policy', 'no-referrer');
+        $this->assertEmpty($res->headers->getCookies(), 'the page sets no cookies (bearer token only)');
+
+        $html = $res->getContent();
+        $this->assertStringContainsString('id="loginForm"', $html);
+        $this->assertStringContainsString('id="uploadForm"', $html);
+        $this->assertStringContainsString('id="docFile"', $html);
+        $this->assertStringContainsString('/applicant-assets/organizer-application.js', $html);
+        $this->assertStringContainsString('/applicant-assets/organizer-application.css', $html);
+        $this->assertStringContainsString('Forgot your password?', $html);
+        $this->assertDoesNotMatchRegularExpression('#<script(?![^>]*\bsrc=)[^>]*>#i', $html, 'no inline scripts (CSP)');
+        $this->assertStringNotContainsString('localStorage', file_get_contents(public_path('applicant-assets/organizer-application.js')));
+        $this->assertStringNotContainsString('sessionStorage', file_get_contents(public_path('applicant-assets/organizer-application.js')));
+        $this->assertStringContainsString("'/organizer-applications/mine'", file_get_contents(public_path('applicant-assets/organizer-application.js')));
+        $this->assertStringContainsString("'/organizer-applications'", file_get_contents(public_path('applicant-assets/organizer-application.js')));
+        $this->assertDoesNotMatchRegularExpression('#https?://#', file_get_contents(public_path('applicant-assets/organizer-application.js')), 'no external URLs in the script');
+    }
+
+    public function test_queue_page_renders_a_shell_with_no_data_no_cookie_and_strict_headers(): void
+    {
+        $res = $this->get('/admin/organizer-applications')->assertOk()->assertHeader('Content-Type', 'text/html; charset=utf-8');
+        $csp = $res->headers->get('Content-Security-Policy');
+        $this->assertStringContainsString("script-src 'self'", $csp);
+        $this->assertStringNotContainsString('unsafe-eval', $csp);
+        $res->assertHeader('X-Frame-Options', 'DENY')->assertHeader('Referrer-Policy', 'no-referrer');
+        $this->assertEmpty($res->headers->getCookies(), 'the page sets no cookies (bearer token only)');
+
+        $html = $res->getContent();
+        $this->assertStringContainsString('id="loginForm"', $html);
+        $this->assertStringContainsString('id="queueTable"', $html);
+        $this->assertStringContainsString('/applicant-assets/organizer-application-queue.js', $html);
+        $this->assertStringContainsString('/applicant-assets/organizer-application-queue.css', $html);
+        $this->assertDoesNotMatchRegularExpression('#<script(?![^>]*\bsrc=)[^>]*>#i', $html, 'no inline scripts (CSP)');
+        $js = file_get_contents(public_path('applicant-assets/organizer-application-queue.js'));
+        $this->assertStringNotContainsString('localStorage', $js);
+        $this->assertStringNotContainsString('sessionStorage', $js);
+        $this->assertStringContainsString('/admin/organizer-applications', $js);
+        $this->assertStringContainsString("'/document'", $js);
+        $this->assertDoesNotMatchRegularExpression('#https?://#', $js, 'no external URLs in the script');
+    }
+
+    public function test_pages_leak_no_applicant_data_and_link_to_no_other_panel(): void
+    {
+        $app = $this->submitFor($this->applicant());
+        foreach (['/organizer-application', '/admin/organizer-applications'] as $url) {
+            $html = $this->get($url)->assertOk()->getContent();
+            $this->assertStringNotContainsString($app->id, $html);
+            $this->assertStringNotContainsString('organizer-applications/', $html);
+            // No links into any other panel (the asset filenames contain "organizer-application"
+            // themselves, so match on href values, not the bare word).
+            $this->assertStringNotContainsString('href="/organizer', $html);
+            $this->assertStringNotContainsString('href="/admin/', $html);
+            $this->assertStringNotContainsString('href="/scanner', $html);
+            $this->assertStringNotContainsString('href="/account', $html);
+        }
+    }
+}

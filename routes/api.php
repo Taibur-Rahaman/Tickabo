@@ -10,8 +10,10 @@ use App\Modules\Events\Http\Controllers\StaffAssignmentController;
 use App\Modules\Events\Http\Controllers\PublicEventController;
 use App\Modules\Identity\Http\Controllers\AccountController;
 use App\Modules\Identity\Http\Controllers\Admin\DeviceAdminController;
+use App\Modules\Identity\Http\Controllers\Admin\OrganizerApplicationQueueController;
 use App\Modules\Identity\Http\Controllers\Admin\UserAdminController;
 use App\Modules\Identity\Http\Controllers\AuthController;
+use App\Modules\Identity\Http\Controllers\OrganizerApplicationController;
 use App\Modules\Identity\Http\Controllers\PasswordResetController;
 use App\Modules\Inventory\Http\Controllers\OrganizerTicketTypeController;
 use App\Modules\Inventory\Http\Controllers\TicketTypeController;
@@ -80,6 +82,10 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('auth/me', [AccountController::class, 'me'])->name('auth.me');
     Route::post('auth/password/change', [AccountController::class, 'changePassword'])->middleware('throttle:password-change')->name('auth.password.change');
 
+    // Phase 3.2 (OD-037): organizer applicant flow — any signed-in user may apply; approval is admin-only.
+    Route::post('organizer-applications', [OrganizerApplicationController::class, 'store'])->name('organizer-applications.store');
+    Route::get('organizer-applications/mine', [OrganizerApplicationController::class, 'mine'])->name('organizer-applications.mine');
+
     // Admin (Super Admin, or Admin with an explicit permission grant; Organizer may register own-organizer devices only)
     Route::prefix('admin')->middleware('throttle:admin')->group(function () {
         Route::get('users', [UserAdminController::class, 'index'])->name('admin.users.index');
@@ -95,6 +101,12 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::get('refund-requests', [RefundRequestQueueController::class, 'adminIndex'])->name('admin.refund-requests.index');
         Route::post('refund-requests/{refundRequest}/approve', [RefundRequestQueueController::class, 'adminApprove'])->name('admin.refund-requests.approve');
         Route::post('refund-requests/{refundRequest}/reject', [RefundRequestQueueController::class, 'adminReject'])->name('admin.refund-requests.reject');
+        // Phase 3.2 (OD-037): organizer-application review queue. Super Admin, or Admin with an
+        // organizer.applications.review grant. Approve creates the Organizer + grants the role.
+        Route::get('organizer-applications', [OrganizerApplicationQueueController::class, 'adminIndex'])->name('admin.organizer-applications.index');
+        Route::get('organizer-applications/{application}/document', [OrganizerApplicationQueueController::class, 'document'])->name('admin.organizer-applications.document');
+        Route::post('organizer-applications/{application}/approve', [OrganizerApplicationQueueController::class, 'approve'])->name('admin.organizer-applications.approve');
+        Route::post('organizer-applications/{application}/reject', [OrganizerApplicationQueueController::class, 'reject'])->name('admin.organizer-applications.reject');
         // Task 13 (OD-029): payout requests. Super Admin, or Admin with a platform-wide payouts.manage grant. The money is
         // sent by hand outside this system; these only record pending -> processing -> sent. Only `show` returns `details`.
         Route::get('payout-requests', [PayoutRequestController::class, 'adminIndex'])->name('admin.payout-requests.index');
