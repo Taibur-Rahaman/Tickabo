@@ -8,6 +8,7 @@ use App\Modules\Events\Services\OrganizerEventAccess;
 use App\Modules\Identity\Models\Role;
 use App\Modules\Identity\Models\User;
 use App\Modules\Identity\Services\AccessControl;
+use App\Modules\Identity\Services\PanelNavigation;
 use App\Modules\Orders\Models\Order;
 use App\Modules\Orders\Models\RefundRequest;
 use App\Modules\Orders\Services\RefundService;
@@ -49,18 +50,26 @@ final class RefundRequestQueueController
         private readonly OrganizerEventAccess $events,
         private readonly RefundService $refunds,
         private readonly AuditLogger $audit,
+        private readonly PanelNavigation $nav,
     ) {}
 
-    public function page(): Response
+    public function page(Request $request): Response
     {
+        // Phase 3.6 (OD-037): this page serves two roles, so the nav follows the signed-in user's own area:
+        // admin links for a Super Admin/Admin, organizer links for an organizer, never both. Admin is checked
+        // first, the same order the page script uses to pick the admin or the organizer list.
+        $navArea = $this->nav->areaFor($request->user('sanctum'), [PanelNavigation::ADMIN, PanelNavigation::ORGANIZER]);
+
         return response()->view('refund-queue', [
             'apiBase' => rtrim(url('/api'), '/'),
+            'navArea' => $navArea,
         ])->withHeaders([
             'Content-Security-Policy' => self::CSP,
             'X-Content-Type-Options' => 'nosniff',
             'X-Frame-Options' => 'DENY',
             'Referrer-Policy' => 'no-referrer',
-            'Cache-Control' => 'no-cache, no-store',
+            'Cache-Control' => $navArea === null ? 'no-cache, no-store' : 'no-store, private',
+            'Vary' => 'Authorization',
         ]);
     }
 

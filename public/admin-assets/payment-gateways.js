@@ -179,6 +179,7 @@
         $('view-list').hidden = true;
         $('view-edit').hidden = true;
         $('logoutBtn').hidden = true;
+        if (window.TickaboPanelNav) window.TickaboPanelNav.hide(); // Phase 3.6: the nav goes with the sign-in
         $('who').textContent = '';
         banner(msg || '', msg ? 'warn' : '');
     }
@@ -197,6 +198,8 @@
             $('who').textContent = me.ok ? (me.data.data.name || '') : '';
             $('view-login').hidden = true;
             $('logoutBtn').hidden = false;
+            // Phase 3.6 (OD-037): the server answers with this account's own area nav (or none).
+            if (window.TickaboPanelNav) window.TickaboPanelNav.show(S.token, logout);
             banner('');
             await loadList();
         } catch (e) { banner('No connection.', 'warn'); }

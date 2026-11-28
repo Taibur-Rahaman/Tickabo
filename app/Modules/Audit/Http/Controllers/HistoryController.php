@@ -9,6 +9,7 @@ use App\Modules\Audit\Services\OrganizerHistory;
 use App\Modules\Identity\Models\Role;
 use App\Modules\Identity\Models\User;
 use App\Modules\Identity\Services\AccessControl;
+use App\Modules\Identity\Services\PanelNavigation;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -40,20 +41,27 @@ final class HistoryController
         private readonly ActivityQuery $activity,
         private readonly AccessControl $access,
         private readonly AuditLogger $audit,
+        private readonly PanelNavigation $nav,
     ) {}
 
-    public function page(): Response
+    public function page(Request $request): Response
     {
+        // Phase 3.6 (OD-037): the shell stays public and data-free. A request that carries a signed-in
+        // organizer's bearer token (the page script sends one after sign-in) also gets the organizer nav.
+        $navArea = $this->nav->areaFor($request->user('sanctum'), [PanelNavigation::ORGANIZER]);
+
         return response()->view('organizer-history', [
             'apiBase' => rtrim(url('/api'), '/'),
             'csvUrl' => url('/organizer/history.csv'),
             'columns' => HistoryPresenter::COLUMNS,
+            'navArea' => $navArea,
         ])->withHeaders([
             'Content-Security-Policy' => self::CSP,
             'X-Content-Type-Options' => 'nosniff',
             'X-Frame-Options' => 'DENY',
             'Referrer-Policy' => 'no-referrer',
-            'Cache-Control' => 'no-cache',
+            'Cache-Control' => $navArea === null ? 'no-cache' : 'no-store, private',
+            'Vary' => 'Authorization',
         ]);
     }
 

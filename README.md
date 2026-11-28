@@ -313,3 +313,25 @@ Two pages, one shell (`resources/views/organizer-dashboard.blade.php`, `public/o
 - Who gets in: after sign-in the page asks for its own URL with the bearer token. An account without the organizer role gets 403 and an `organizer.access_denied` audit row (customers, staff, Admin and Super Admin alike). Another organizer's event gets 403 and an audit row; an unknown code gets 404. Without a token both URLs return the sign-in shell with no data in it.
 - Not in the pages yet: publish / unpublish / cancel / edit event, refunds from the order list, deleting a gate. The API for each exists.
 - Tests: `tests/Feature/Events/OrganizerDashboardTest.php`.
+
+## Phase 3.6 — role-aware in-panel navigation (OD-037)
+
+Owner rule: links between panels exist only inside a role's own area. Organizer pages link to organizer pages, admin
+pages to admin pages, and nothing links across roles. The scanner (staff) has no navigation at all. No shared login.
+
+- **Partials, one per role area:** `resources/views/nav/organizer.blade.php`, `nav/admin.blade.php`,
+  `nav/customer.blade.php` (shared markup in `nav/bar.blade.php`; styling `public/panel-assets/nav.css`).
+- **Links live in config**, `config/tickabo.php` → `navigation`. A link renders only when a GET page route exists for
+  its path, so the entries for pages that aren't merged yet (`/organizer`, `/admin`, `/admin/event-approvals`,
+  `/admin/organizer-applications`, `/account`) stay invisible until their task lands. Nothing to edit when it does.
+  `PanelNavigation` drops any configured path that sits in another role's area.
+- **Where it shows:** `/organizer/history` (organizer nav), `/admin/payment-gateways` (admin nav), `/refund-requests`
+  (admin nav for a Super Admin/Admin, organizer nav for an organizer, never both), `/account/tickets/{code}` (customer
+  nav). An account outside a page's area gets no nav there and keeps the page's old Sign out button.
+- **How it gets there:** the staff shells stay public and data-free. After sign-in the page asks the server for itself
+  with the bearer token, and the server answers with that user's own area nav (`public/panel-assets/nav.js`). A
+  visitor's copy of the page has no panel links in it. The customer nav is in the ticket page, hidden until sign-in.
+- **Sign out** in the nav is the page's own sign-out: revoke the token (`POST /api/auth/logout`), forget it, back to
+  that panel's sign-in form.
+- The token still lives in page memory only, so following a nav link opens the next panel at its sign-in form.
+- No migration, no new route, no new `.env` key, no new dependency.

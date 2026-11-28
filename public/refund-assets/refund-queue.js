@@ -186,6 +186,7 @@
         $('view-login').hidden = false;
         $('view-queue').hidden = true;
         $('logoutBtn').hidden = true;
+        if (window.TickaboPanelNav) window.TickaboPanelNav.hide(); // Phase 3.6: the nav goes with the sign-in
         $('who').textContent = '';
         banner(msg || '', msg ? 'warn' : '');
     }
@@ -208,6 +209,8 @@
             $('view-login').hidden = true;
             $('view-queue').hidden = false;
             $('logoutBtn').hidden = false;
+            // Phase 3.6 (OD-037): the server answers with this account's own area nav (or none).
+            if (window.TickaboPanelNav) window.TickaboPanelNav.show(S.token, logout);
             banner('');
             S.page = 1;
             await loadQueue();

@@ -54,6 +54,44 @@ return [
         'google_calendar_url' => 'https://calendar.google.com/calendar/render',
     ],
 
+    /*
+    | Phase 3.6 (OD-037): in-panel navigation. One list per role area. Links exist ONLY inside a role's own area:
+    | organizer pages link to organizer pages, admin pages to admin pages, never across roles. The scanner (staff)
+    | has no navigation at all, so it has no entry here.
+    |
+    | A link is rendered only when a GET page route for its path is registered, so an entry for a page that is not
+    | merged yet stays invisible until its task lands (no dead links, no edit needed here when it does).
+    | /refund-requests is one shared page for both roles; it shows each signed-in user only their own area's links.
+    | Paths are site-relative. PanelNavigation drops any path that belongs to another role's area.
+    */
+    'navigation' => [
+        'organizer' => [
+            'label' => 'Organizer',
+            'links' => [
+                ['label' => 'Dashboard', 'path' => '/organizer'],
+                ['label' => 'History', 'path' => '/organizer/history'],
+                ['label' => 'Refund requests', 'path' => '/refund-requests'],
+            ],
+        ],
+        'admin' => [
+            'label' => 'Admin',
+            'links' => [
+                ['label' => 'Dashboard', 'path' => '/admin'],
+                ['label' => 'Payment gateways', 'path' => '/admin/payment-gateways'],
+                ['label' => 'Event approvals', 'path' => '/admin/event-approvals'],
+                ['label' => 'Organizer applications', 'path' => '/admin/organizer-applications'],
+                ['label' => 'Refund requests', 'path' => '/refund-requests'],
+            ],
+        ],
+        'customer' => [
+            'label' => 'Account',
+            'links' => [
+                ['label' => 'My account', 'path' => '/account'],
+                ['label' => 'Home', 'path' => '/'],
+            ],
+        ],
+    ],
+
     'payments' => [
         // Which driver NEW payments use (OD-026). v1: 'simulated' only (owner decision A1, no real money).
         // Unknown names fail loudly; there is no silent fallback. How to add a gateway: docs/PAYMENT_GATEWAYS.md.

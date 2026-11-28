@@ -10,6 +10,8 @@
     <meta name="tickabo-api" content="{{ $apiBase }}">
     <link rel="stylesheet" href="/history-assets/history.css">
     <link rel="stylesheet" href="/admin-assets/payment-gateways.css">
+    <link rel="stylesheet" href="/panel-assets/nav.css">
+    <script src="/panel-assets/nav.js" defer></script>
     <script src="/admin-assets/payment-gateways.js" defer></script>
 </head>
 <body>
@@ -18,6 +20,12 @@
     <div id="who" class="muted small"></div>
     <button id="logoutBtn" class="btn" type="button" hidden>Sign out</button>
 </header>
+
+{{-- Phase 3.6 (OD-037): admin nav. Empty for visitors; the server fills it only for a signed-in Super Admin or
+     Admin (nav.js asks for it with the bearer token after sign-in). Admin links only, never another role's. --}}
+<div id="panelNav" class="panel-nav-slot" data-nav-source="server" {{ $navArea === 'admin' ? '' : 'hidden' }}>
+    @includeWhen($navArea === 'admin', 'nav.admin')
+</div>
 
 <div id="banner" class="banner" hidden></div>
 

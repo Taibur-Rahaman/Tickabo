@@ -23,6 +23,7 @@
         $('view-ticket').hidden = true;
         $('view-login').hidden = false;
         $('logoutBtn').hidden = true;
+        if (window.TickaboPanelNav) window.TickaboPanelNav.hide(); // Phase 3.6: the nav goes with the sign-in
         if (msg) banner(msg, 'warn');
     }
 
@@ -44,6 +45,8 @@
         $('view-login').hidden = true;
         $('view-ticket').hidden = false;
         $('logoutBtn').hidden = false;
+        // Phase 3.6 (OD-037): reveal the customer nav that is already in this page.
+        if (window.TickaboPanelNav) window.TickaboPanelNav.show(S.token, logout);
         banner('');
     }
 
@@ -69,5 +72,20 @@
         await loadTicket();
     });
 
-    $('logoutBtn').addEventListener('click', () => showLogin(''));
+    // Phase 3.6: same sign-out as the scanner and the other panels: revoke the token on the server (best
+    // effort), forget it here, and go back to this page's sign-in form.
+    async function logout() {
+        const token = S.token;
+        try {
+            if (token) {
+                await fetch(API + '/auth/logout', {
+                    method: 'POST', headers: { Accept: 'application/json', Authorization: 'Bearer ' + token },
+                    credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
+                });
+            }
+        } catch (err) { /* offline */ }
+        showLogin('');
+    }
+
+    $('logoutBtn').addEventListener('click', logout);
 })();

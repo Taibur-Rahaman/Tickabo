@@ -10,6 +10,8 @@
     <meta name="tickabo-api" content="{{ $apiBase }}">
     <link rel="stylesheet" href="/history-assets/history.css">
     <link rel="stylesheet" href="/refund-assets/refund-queue.css">
+    <link rel="stylesheet" href="/panel-assets/nav.css">
+    <script src="/panel-assets/nav.js" defer></script>
     <script src="/refund-assets/refund-queue.js" defer></script>
 </head>
 <body>
@@ -18,6 +20,14 @@
     <div id="who" class="muted small"></div>
     <button id="logoutBtn" class="btn" type="button" hidden>Sign out</button>
 </header>
+
+{{-- Phase 3.6 (OD-037): this page serves two roles, so its nav is role-aware. Empty for visitors; the server
+     fills it with the signed-in user's OWN area only: admin links for an admin, organizer links for an
+     organizer, never both ($navArea is one value). nav.js asks for it with the bearer token after sign-in. --}}
+<div id="panelNav" class="panel-nav-slot" data-nav-source="server" {{ in_array($navArea, ['admin', 'organizer'], true) ? '' : 'hidden' }}>
+    @includeWhen($navArea === 'admin', 'nav.admin')
+    @includeWhen($navArea === 'organizer', 'nav.organizer')
+</div>
 
 <div id="banner" class="banner" hidden></div>
 

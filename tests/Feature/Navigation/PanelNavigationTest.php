@@ -1,0 +1,485 @@
+<?php
+
+namespace Tests\Feature\Navigation;
+
+use App\Modules\Events\Models\Event;
+use App\Modules\Identity\Models\Role;
+use App\Modules\Identity\Models\User;
+use App\Modules\Identity\Models\UserRoleAssignment;
+use App\Modules\Identity\Services\AccessControl;
+use App\Modules\Tickets\Models\Ticket;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Route;
+use Illuminate\Testing\TestResponse;
+use Tests\TestCase;
+
+/**
+ * Phase 3.6 (OD-037): role-aware in-panel navigation.
+ *
+ * Owner rule: links between panels exist ONLY inside a role's own area. Organizer pages link to organizer pages,
+ * admin pages to admin pages, the scanner links nowhere, and nothing links across roles.
+ *
+ * The staff shells are public and data-free, and the bearer token lives in the page's memory. So "signed in on the
+ * page" means what the browser does after sign-in: it asks for the same page with the bearer token, and the server
+ * answers with the nav of that user's own area. These tests make that request with a real token.
+ */
+class PanelNavigationTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const HISTORY = '/organizer/history';
+
+    private const GATEWAYS = '/admin/payment-gateways';
+
+    private const QUEUE = '/refund-requests';
+
+    /** The staff shells whose nav depends on who is signed in. */
+    private const GATED_SHELLS = [self::HISTORY, self::GATEWAYS, self::QUEUE];
+
+    private User $organizer;
+
+    private User $superAdmin;
+
+    private User $admin;
+
+    private User $staff;
+
+    private User $customer;
+
+    private Event $event;
+
+    private Ticket $ticket;
+
+    private User $holder;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $org = $this->organizer('Dhaka Live');
+        [$this->event, , $type] = $this->publishedEvent($org);
+        $this->organizer = $this->user(Role::ORGANIZER, $org->id);
+        $this->superAdmin = $this->user(Role::SUPER_ADMIN);
+        $this->admin = $this->user(Role::ADMIN, null, ['orders.refund']);
+        $this->staff = $this->user(Role::STAFF);
+        $this->customer = $this->user(Role::CUSTOMER);
+        [$this->ticket] = $this->paidTicket($type);
+        $this->holder = User::findOrFail($this->ticket->holder_user_id);
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    /** GET a page as a browser would: anonymous, or with a real bearer token (never a session). */
+    private function page(string $path, ?User $as = null, ?string $token = null): TestResponse
+    {
+        $this->app['auth']->forgetGuards();
+        $this->flushHeaders();
+        if ($as !== null || $token !== null) {
+            $this->withToken($token ?? $as->createToken('nav-test')->plainTextToken);
+        }
+
+        return $this->get($path);
+    }
+
+    private function ticketPath(): string
+    {
+        return '/account/tickets/'.$this->ticket->public_code;
+    }
+
+    /** @return list<string> every <a href> in the document */
+    private function anchors(string $html): array
+    {
+        preg_match_all('#<a\b[^>]*\bhref="([^"]*)"#i', $html, $m);
+
+        return $m[1];
+    }
+
+    /** @return list<string> every URL-carrying attribute (anchors, stylesheets, scripts, forms, images) */
+    private function allUrls(string $html): array
+    {
+        preg_match_all('#\b(?:href|src|action|formaction|data-href)="([^"]*)"#i', $html, $m);
+
+        return $m[1];
+    }
+
+    /** The path of a same-site URL ("/admin", "http://localhost/admin?x" → "/admin"); null for "#frag", mailto: etc. */
+    private function pathOf(string $url): ?string
+    {
+        $url = html_entity_decode($url);
+        if (preg_match('#^https?://[^/]+(/[^?\#]*)?#i', $url, $m)) {
+            return $m[1] ?? '/';
+        }
+        if (! str_starts_with($url, '/') || str_starts_with($url, '//')) {
+            return null;
+        }
+
+        return preg_replace('/[?#].*$/', '', $url);
+    }
+
+    private function under(?string $path, string $prefix): bool
+    {
+        return $path !== null && ($path === $prefix || str_starts_with($path, $prefix.'/'));
+    }
+
+    /** @return array<string, string> label => href of the rendered panel nav ([] when there is none) */
+    private function navLinks(string $html): array
+    {
+        if (preg_match('#<nav class="panel-nav"[^>]*>(.*?)</nav>#s', $html, $nav) !== 1) {
+            return [];
+        }
+        preg_match_all('#<a class="panel-nav__link" href="([^"]*)"[^>]*>([^<]*)</a>#', $nav[1], $m, PREG_SET_ORDER);
+
+        return array_column(array_map(fn ($a) => [trim(html_entity_decode($a[2])), $a[1]], $m), 1, 0);
+    }
+
+    private function navArea(string $html): ?string
+    {
+        return preg_match_all('#<nav class="panel-nav" data-panel-nav="([a-z]+)"#', $html, $m) === 1 ? $m[1][0] : null;
+    }
+
+    private function assertNoNav(string $html, string $why): void
+    {
+        $this->assertStringNotContainsString('data-panel-nav', $html, $why);
+        $this->assertStringNotContainsString('panel-nav__link', $html, $why);
+        $this->assertMatchesRegularExpression('#<div id="panelNav"[^>]*\shidden>\s*</div>#', $html, "{$why}: the nav slot is empty and hidden");
+    }
+
+    private function assertNoLinksInto(array $prefixes, string $html, string $why): void
+    {
+        foreach ($this->allUrls($html) as $url) {
+            foreach ($prefixes as $prefix) {
+                $this->assertFalse($this->under($this->pathOf($url), $prefix), "{$why}: found a link into {$prefix} ({$url})");
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ one role, one area
+
+    public function test_an_organizer_signed_in_on_the_history_page_sees_organizer_links_only(): void
+    {
+        $res = $this->page(self::HISTORY, $this->organizer)->assertOk();
+        $html = $res->getContent();
+
+        $this->assertSame('organizer', $this->navArea($html));
+        // Rebase note: the original said the organizer dashboard (/organizer) "is not in this base" — it
+        // merged just before panel-navigation in the serial (Phase 3.3 dashboard), so its link now renders.
+        $this->assertSame(['Dashboard' => '/organizer', 'History' => '/organizer/history', 'Refund requests' => '/refund-requests'], $this->navLinks($html));
+        $this->assertStringContainsString('<a class="panel-nav__link" href="/organizer/history" aria-current="page"', $html, 'the current page is marked');
+        $this->assertSame(1, substr_count($html, 'aria-current="page"'));
+        $this->assertSame(1, substr_count($html, 'data-nav-signout'), 'one sign-out control in the nav');
+
+        $this->assertNoLinksInto(['/admin', '/account', '/scanner'], $html, 'organizer on the history page');
+        $this->assertNotContains('/', $this->anchors($html), 'no customer (home) link in the organizer nav');
+
+        // The signed-in variant is private to that user.
+        $this->assertStringContainsString('no-store', (string) $res->headers->get('Cache-Control'));
+        $this->assertStringContainsString('Authorization', (string) $res->headers->get('Vary'));
+        $this->assertEmpty($res->headers->getCookies(), 'still no cookie and no session');
+    }
+
+    public function test_an_admin_signed_in_on_the_gateways_page_sees_admin_links_only(): void
+    {
+        foreach (['Super Admin' => $this->superAdmin, 'Admin' => $this->admin] as $label => $user) {
+            $html = $this->page(self::GATEWAYS, $user)->assertOk()->getContent();
+
+            $this->assertSame('admin', $this->navArea($html), $label);
+            // /admin, /admin/event-approvals and /admin/organizer-applications are not in this base, so not linked.
+            $this->assertSame(['Payment gateways' => '/admin/payment-gateways', 'Refund requests' => '/refund-requests'], $this->navLinks($html), $label);
+            $this->assertStringContainsString('<a class="panel-nav__link" href="/admin/payment-gateways" aria-current="page"', $html);
+            $this->assertNoLinksInto(['/organizer', '/account', '/scanner'], $html, "{$label} on the gateways page");
+            $this->assertNotContains('/', $this->anchors($html), 'no customer (home) link in the admin nav');
+        }
+    }
+
+    public function test_the_refund_requests_page_shows_an_admin_the_admin_nav_and_an_organizer_the_organizer_nav(): void
+    {
+        $adminLinks = ['Payment gateways' => '/admin/payment-gateways', 'Refund requests' => '/refund-requests'];
+        // Rebase note: + 'Dashboard' => '/organizer' — the dashboard merged just before panel-navigation
+        // in the serial, so the organizer nav now links it (same as the history-page test above).
+        $organizerLinks = ['Dashboard' => '/organizer', 'History' => '/organizer/history', 'Refund requests' => '/refund-requests'];
+
+        foreach ([$this->superAdmin, $this->admin] as $user) {
+            $html = $this->page(self::QUEUE, $user)->assertOk()->getContent();
+            $this->assertSame('admin', $this->navArea($html));
+            $this->assertSame($adminLinks, $this->navLinks($html));
+            $this->assertNoLinksInto(['/organizer', '/account', '/scanner'], $html, 'admin on the refund queue');
+        }
+
+        $html = $this->page(self::QUEUE, $this->organizer)->assertOk()->getContent();
+        $this->assertSame('organizer', $this->navArea($html));
+        $this->assertSame($organizerLinks, $this->navLinks($html));
+        $this->assertNoLinksInto(['/admin', '/account', '/scanner'], $html, 'organizer on the refund queue');
+        $this->assertStringContainsString('<a class="panel-nav__link" href="/refund-requests" aria-current="page"', $html);
+
+        // Someone who holds both roles gets ONE nav, never both: admin, like the page script's choice of list.
+        $both = $this->user(Role::ORGANIZER, $this->organizer('Second Org')->id);
+        UserRoleAssignment::create(['user_id' => $both->id, 'role_id' => Role::idFor(Role::SUPER_ADMIN), 'scope_type' => null, 'scope_id' => null]);
+        $html = $this->page(self::QUEUE, $both)->assertOk()->getContent();
+        $this->assertSame('admin', $this->navArea($html), 'exactly one nav');
+        $this->assertSame($adminLinks, $this->navLinks($html));
+        $this->assertNoLinksInto(['/organizer'], $html, 'both roles on the refund queue');
+    }
+
+    public function test_a_customer_on_the_account_ticket_page_sees_customer_links_only(): void
+    {
+        // The page a customer's browser loads (sign-in happens in the page) carries the customer nav, hidden.
+        $html = $this->page($this->ticketPath())->assertOk()->getContent();
+        $this->assertSame('customer', $this->navArea($html));
+        // Rebase note: the original said the customer account page (/account) "is not in this base" — it
+        // merged as PR #28 (customer account), so its link now renders.
+        $this->assertSame(['My account' => '/account', 'Home' => '/'], $this->navLinks($html));
+        $this->assertMatchesRegularExpression('#<div id="panelNav"[^>]*data-nav-source="page"[^>]*\shidden>#', $html, 'hidden until sign-in');
+        $this->assertSame(1, substr_count($html, 'data-nav-signout'));
+        $this->assertNoLinksInto(['/admin', '/organizer', '/refund-requests', '/scanner'], $html, 'account ticket page');
+        // Rebase note: PR #31 (forgot-password) added a 'Forgot your password?' link to every sign-in shell,
+        // so the account page now also carries /reset-password. It is shell content, not panel navigation.
+        $this->assertSame(['/account', '/', '/reset-password'], $this->anchors($html), 'the account + home + reset links are the links on the page');
+
+        // Unchanged from Task 24: with the holder's token this URL is the ticket itself. No panel links in it.
+        $ticket = $this->page($this->ticketPath(), $this->holder)->assertOk()->getContent();
+        $this->assertStringContainsString($this->ticket->public_code, $ticket);
+        $this->assertStringNotContainsString('panel-nav', $ticket);
+        $this->assertNoLinksInto(['/admin', '/organizer', '/refund-requests', '/scanner'], $ticket, 'the rendered ticket');
+    }
+
+    // ------------------------------------------------------------------ nobody else gets a nav
+
+    public function test_visitors_and_accounts_outside_a_pages_area_get_no_nav(): void
+    {
+        foreach (self::GATED_SHELLS as $shell) {
+            $res = $this->page($shell)->assertOk();
+            $this->assertNoNav($res->getContent(), "anonymous on {$shell}");
+            $this->assertStringContainsString('id="loginForm"', $res->getContent());
+            $this->assertStringContainsString('Authorization', (string) $res->headers->get('Vary'));
+
+            foreach (['customer' => $this->customer, 'staff' => $this->staff] as $label => $user) {
+                $this->assertNoNav($this->page($shell, $user)->assertOk()->getContent(), "{$label} on {$shell}");
+            }
+            $this->assertNoNav($this->page($shell, null, 'not-a-real-token')->assertOk()->getContent(), "bad token on {$shell}");
+        }
+
+        // An organizer on an admin page and an admin on an organizer page: no nav either way.
+        $this->assertNoNav($this->page(self::GATEWAYS, $this->organizer)->assertOk()->getContent(), 'organizer on the admin gateways page');
+        $this->assertNoNav($this->page(self::HISTORY, $this->superAdmin)->assertOk()->getContent(), 'super admin on the organizer history page');
+        $this->assertNoNav($this->page(self::HISTORY, $this->admin)->assertOk()->getContent(), 'admin on the organizer history page');
+
+        // A suspended account keeps a token until it expires; it gets no nav.
+        $token = $this->organizer->createToken('nav-test')->plainTextToken;
+        $this->organizer->forceFill(['status' => User::STATUS_SUSPENDED])->save();
+        foreach ([self::HISTORY, self::QUEUE] as $shell) {
+            $this->assertNoNav($this->page($shell, null, $token)->assertOk()->getContent(), "suspended organizer on {$shell}");
+        }
+
+        // A revoked role is gone at once (assignments are re-read on every request).
+        $token = $this->admin->createToken('nav-test')->plainTextToken;
+        UserRoleAssignment::query()->where('user_id', $this->admin->id)->update(['revoked_at' => now()]);
+        app(AccessControl::class)->forget($this->admin); // its memo is per request; one test shares one app instance
+        $this->assertNoNav($this->page(self::GATEWAYS, null, $token)->assertOk()->getContent(), 'admin whose role was revoked');
+    }
+
+    // ------------------------------------------------------------------ grep-style sweeps
+
+    public function test_no_cross_role_href_exists_in_any_rendered_shell(): void
+    {
+        $shells = [...self::GATED_SHELLS, $this->ticketPath(), '/scanner', '/reset-password', '/refund-request'];
+        $actors = [
+            'anonymous' => null, 'customer' => $this->customer, 'ticket holder' => $this->holder, 'staff' => $this->staff,
+            'organizer' => $this->organizer, 'admin' => $this->admin, 'super admin' => $this->superAdmin,
+        ];
+        $checked = 0;
+        foreach ($shells as $shell) {
+            foreach ($actors as $who => $user) {
+                $res = $this->page($shell, $user);
+                if ($res->status() === 404) {
+                    continue; // another user's ticket: no page at all
+                }
+                $html = $res->assertOk()->getContent();
+                $paths = array_map(fn ($u) => $this->pathOf($u), $this->allUrls($html));
+                $admin = array_filter($paths, fn ($p) => $this->under($p, '/admin'));
+                $organizer = array_filter($paths, fn ($p) => $this->under($p, '/organizer'));
+                $account = array_filter($paths, fn ($p) => $this->under($p, '/account'));
+                $home = array_filter(array_map(fn ($u) => $this->pathOf($u), $this->anchors($html)), fn ($p) => $p === '/');
+                $where = "{$who} on {$shell}";
+
+                $this->assertTrue($admin === [] || $organizer === [], "{$where}: admin and organizer links in one page");
+                $this->assertTrue(($admin === [] && $organizer === []) || ($account === [] && $home === []), "{$where}: staff-area and customer links in one page");
+                if (! in_array($who, ['admin', 'super admin'], true)) {
+                    $this->assertSame([], $admin, "{$where}: link into /admin");
+                }
+                if ($who !== 'organizer') {
+                    $this->assertSame([], $organizer, "{$where}: link into /organizer");
+                }
+                if (in_array($shell, self::GATED_SHELLS, true)) {
+                    $this->assertSame([], array_merge($account, $home), "{$where}: customer link on a staff page");
+                }
+                $this->assertLessThanOrEqual(1, substr_count($html, 'data-panel-nav='), "{$where}: more than one nav");
+                $checked++;
+            }
+        }
+        // 7 shells x 7 actors, minus the ticket page for the 5 signed-in accounts that do not hold the ticket (404).
+        $this->assertSame(44, $checked, 'every shell was rendered for every actor');
+    }
+
+    public function test_no_public_page_links_into_any_panel(): void
+    {
+        $pages = ['/' => 'home', '/?preview=demo' => 'home (demo preview)', '/reset-password' => 'reset password', '/refund-request' => 'refund request'];
+        foreach ($pages as $url => $name) {
+            $html = $this->page($url)->assertOk()->getContent();
+            $this->assertNoLinksInto(['/admin', '/organizer', '/refund-requests', '/scanner'], $html, $name);
+            $this->assertStringNotContainsString('panel-nav', $html, "{$name}: the panel nav is not part of public pages");
+            $this->assertStringNotContainsString('/panel-assets/', $html, $name);
+        }
+        $this->assertStringContainsString('Dhaka Live', $this->page('/')->getContent(), 'the home page really listed an event');
+
+        // There is no HTML event page in this base; the public event data behind the home page has no panel URL either.
+        foreach (['/api/events', '/api/events/'.$this->event->public_code, '/api/events/'.$this->event->public_code.'/ticket-types'] as $url) {
+            $json = str_replace('\\/', '/', $this->page($url)->assertOk()->getContent());
+            $this->assertDoesNotMatchRegularExpression('#/(admin|organizer|refund-requests|scanner)(?![\w-])#', $json, $url);
+        }
+    }
+
+    public function test_the_scanner_has_no_navigation_at_all(): void
+    {
+        foreach ([null, $this->staff, $this->organizer, $this->superAdmin] as $user) {
+            $html = $this->page('/scanner', $user)->assertOk()->getContent();
+            // Rebase note: PR #31 (forgot-password) added a 'Forgot your password?' link to the scanner's sign-in
+            // shell. It is shell content, not navigation: still no panel nav, no panel assets, sign-out only.
+            $this->assertSame(['/reset-password'], $this->anchors($html), 'the scanner links nowhere except the sign-in shell reset link');
+            // Its one <nav> is the in-page Scan / Queue / Recent / Setup tab strip (buttons that switch views), as before.
+            $this->assertSame(1, preg_match_all('#<nav\b[^>]*>#i', $html, $navs));
+            $this->assertSame('<nav class="tabs">', $navs[0][0]);
+            $this->assertStringNotContainsString('panel-nav', $html);
+            $this->assertStringNotContainsString('/panel-assets/', $html);
+            $this->assertSame(1, substr_count($html, 'id="logoutBtn"'), 'sign-out only, as before');
+        }
+        foreach (['resources/views/scanner.blade.php', 'public/scanner-assets/app.js', 'public/scanner-assets/core.js'] as $file) {
+            $this->assertStringNotContainsString('PanelNav', file_get_contents(base_path($file)), "{$file} is untouched by the nav");
+        }
+    }
+
+    // ------------------------------------------------------------------ sign-out
+
+    public function test_sign_out_revokes_the_token_and_returns_to_the_panel_sign_in(): void
+    {
+        $token = $this->postJson('/api/auth/login', ['email' => $this->organizer->email, 'password' => 'password', 'token_name' => 'history'])
+            ->assertOk()->json('token');
+
+        $this->assertSame('organizer', $this->navArea($this->page(self::HISTORY, null, $token)->assertOk()->getContent()));
+
+        // What the nav's "Sign out" does: revoke the token on the server, then forget it in the page.
+        $this->app['auth']->forgetGuards();
+        $this->withToken($token)->postJson('/api/auth/logout')->assertOk();
+        $this->assertSame(0, $this->organizer->tokens()->count(), 'the token is gone');
+
+        $html = $this->page(self::HISTORY, null, $token)->assertOk()->getContent();
+        $this->assertNoNav($html, 'after sign-out');
+        $this->assertMatchesRegularExpression('#<section id="view-login">#', $html, 'back at the panel sign-in form');
+        $this->assertStringContainsString('id="loginForm"', $html);
+        $this->app['auth']->forgetGuards();
+        $this->withToken($token)->getJson('/api/auth/me')->assertUnauthorized();
+    }
+
+    public function test_each_shell_script_shows_the_nav_after_sign_in_and_clears_token_and_nav_on_sign_out(): void
+    {
+        $scripts = [
+            'history-assets/history.js' => 'signedOut',
+            'admin-assets/payment-gateways.js' => 'signedOut',
+            'refund-assets/refund-queue.js' => 'signedOut',
+            'account-assets/account-ticket.js' => 'showLogin',
+        ];
+        foreach ($scripts as $file => $backToSignIn) {
+            $js = file_get_contents(public_path($file));
+            $this->assertSame(1, substr_count($js, 'window.TickaboPanelNav.show(S.token, logout)'), "{$file}: the nav's sign-out is the page's own logout()");
+            // Returning to the sign-in form forgets the token and removes the nav in the same function.
+            $this->assertMatchesRegularExpression(
+                '/function '.$backToSignIn.'\(\w*\) \{\s*S\.token = null;[^}]*view-login\'\)\.hidden = false;[^}]*TickaboPanelNav\.hide\(\);/s', $js, $file
+            );
+            // logout() revokes the token on the server (best effort) and then goes back to the sign-in form.
+            $this->assertMatchesRegularExpression('/async function logout\(\) \{.*?\/auth\/logout.*?'.$backToSignIn.'\(/s', $js, $file);
+            $this->assertDoesNotMatchRegularExpression('/(localStorage|sessionStorage)\s*\./', $js, "{$file}: the token never goes to Web Storage");
+        }
+
+        $nav = file_get_contents(public_path('panel-assets/nav.js'));
+        $this->assertDoesNotMatchRegularExpression('/localStorage|sessionStorage|document\.cookie|indexedDB/', preg_replace('#/\*.*?\*/#s', '', $nav), 'nav.js keeps nothing');
+        $this->assertStringContainsString("Authorization: 'Bearer ' + token", $nav);
+        $this->assertStringContainsString('window.location.pathname', $nav, 'the token goes in a header to this same page, never in a URL');
+        $this->assertStringContainsString("credentials: 'omit'", $nav);
+        $this->assertFileExists(public_path('panel-assets/nav.css'));
+    }
+
+    // ------------------------------------------------------------------ links follow the pages that exist
+
+    public function test_a_link_appears_only_when_its_page_exists(): void
+    {
+        // Every link rendered in this base goes to a registered GET page: no dead links.
+        $rendered = array_unique(array_merge(
+            array_values($this->navLinks($this->page(self::HISTORY, $this->organizer)->getContent())),
+            array_values($this->navLinks($this->page(self::GATEWAYS, $this->superAdmin)->getContent())),
+            array_values($this->navLinks($this->page($this->ticketPath())->getContent())),
+        ));
+        // Rebase note: the original list predates two merges — the dashboard (/organizer, Phase 3.3,
+        // just before this item in the serial) and the customer account page (/account, PR #28) — so
+        // both links render now. The "no dead links" rule below still holds for every rendered href.
+        $this->assertSame(['/organizer', '/organizer/history', '/refund-requests', '/admin/payment-gateways', '/account', '/'], array_values($rendered));
+        foreach ($rendered as $href) {
+            $this->page($href)->assertOk();
+        }
+
+        // When a later task registers a page that config already lists, its link shows up with no other change.
+        Route::get('/organizer', fn () => 'dashboard')->withoutMiddleware('web');
+        Route::get('/admin/event-approvals', fn () => 'approvals')->withoutMiddleware('web');
+        Route::get('/account', fn () => 'account')->withoutMiddleware('web');
+
+        $this->assertSame(
+            ['Dashboard' => '/organizer', 'History' => '/organizer/history', 'Refund requests' => '/refund-requests'],
+            $this->navLinks($this->page(self::HISTORY, $this->organizer)->getContent())
+        );
+        $this->assertSame(
+            ['Payment gateways' => '/admin/payment-gateways', 'Event approvals' => '/admin/event-approvals', 'Refund requests' => '/refund-requests'],
+            $this->navLinks($this->page(self::GATEWAYS, $this->superAdmin)->getContent())
+        );
+        $this->assertSame(['My account' => '/account', 'Home' => '/'], $this->navLinks($this->page($this->ticketPath())->getContent()));
+    }
+
+    public function test_a_misconfigured_link_into_another_area_is_never_rendered(): void
+    {
+        $bad = [
+            ['label' => 'Gateways', 'path' => '/admin/payment-gateways'],   // another role's area
+            ['label' => 'Scanner', 'path' => '/scanner'],                   // staff area
+            ['label' => 'Elsewhere', 'path' => '//elsewhere.example/organizer/history'],
+            ['label' => 'Script', 'path' => 'javascript:alert(1)'],
+            ['label' => 'Query', 'path' => '/organizer/history?next=/admin'],
+            ['label' => 'History', 'path' => '/organizer/history'],
+        ];
+        config(['tickabo.navigation.organizer.links' => $bad]);
+        $this->assertSame(['History' => '/organizer/history'], $this->navLinks($this->page(self::HISTORY, $this->organizer)->getContent()));
+
+        config(['tickabo.navigation.admin.links' => [['label' => 'History', 'path' => '/organizer/history'], ['label' => 'Payment gateways', 'path' => '/admin/payment-gateways']]]);
+        $this->assertSame(['Payment gateways' => '/admin/payment-gateways'], $this->navLinks($this->page(self::GATEWAYS, $this->superAdmin)->getContent()));
+
+        config(['tickabo.navigation.customer.links' => [['label' => 'Refund queue', 'path' => '/refund-requests'], ['label' => 'Gateways', 'path' => '/admin/payment-gateways'], ['label' => 'Home', 'path' => '/']]]);
+        $this->assertSame(['Home' => '/'], $this->navLinks($this->page($this->ticketPath())->getContent()));
+    }
+
+    public function test_the_nav_keeps_every_shell_inside_its_strict_content_security_policy(): void
+    {
+        $views = [
+            self::HISTORY => [$this->organizer, '/history-assets/history.js'],
+            self::GATEWAYS => [$this->superAdmin, '/admin-assets/payment-gateways.js'],
+            self::QUEUE => [$this->admin, '/refund-assets/refund-queue.js'],
+            $this->ticketPath() => [null, '/account-assets/account-ticket.js'],
+        ];
+        foreach ($views as $shell => [$user, $pageScript]) {
+            $res = $this->page($shell, $user)->assertOk();
+            $html = $res->getContent();
+            $this->assertNotNull($this->navArea($html), $shell);
+            $this->assertStringContainsString("script-src 'self'", (string) $res->headers->get('Content-Security-Policy'));
+            $this->assertDoesNotMatchRegularExpression('#<script(?![^>]*\bsrc=)[^>]*>#i', $html, "{$shell}: no inline script");
+            preg_match('#<nav class="panel-nav".*?</nav>#s', $html, $nav);
+            $this->assertDoesNotMatchRegularExpression('#\sstyle=|\son[a-z]+=#i', $nav[0], "{$shell}: no inline style or handler in the nav");
+            // nav.js is loaded before the page script that calls it (both deferred, so they run in this order).
+            $this->assertSame(1, substr_count($html, '<script src="/panel-assets/nav.js" defer></script>'), $shell);
+            $this->assertLessThan(strpos($html, $pageScript), strpos($html, '/panel-assets/nav.js'), $shell);
+            $this->assertStringContainsString('<link rel="stylesheet" href="/panel-assets/nav.css">', $html);
+        }
+    }
+}
