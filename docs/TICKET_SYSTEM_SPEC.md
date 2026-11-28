@@ -163,7 +163,7 @@ The body is the PDF itself, not the `{"data": ...}` envelope; errors are JSON as
 
 **Code.** `EntryPassBuilder` gathers the data (shared with the email, so email, PDF and account page cannot drift), `EntryPass`/`EntryPassTicket` hold it, `EntryPassPdfRenderer` draws it. All visual choices sit in the renderer's `STYLE` constant so ticket themes (Task 15) can change the look without touching the data side. The PDF is written by `App\Support\Pdf\PdfDocument`, a small in-house writer (PDF 1.4, standard Helvetica fonts, PNG images); it needs only ext-zlib, like `QrPng`, and no composer package.
 
-**Known limit: Bengali text.** The standard PDF fonts cover Windows-1252 only. Characters outside it (Bengali script in an event title, venue or name) print as `?`; the QR, codes and dates are unaffected. Proper Bengali needs an embedded Unicode font with Indic shaping, an open decision for later (see OD-004 notes).
+**Bengali text (Phase 4).** Bengali in an event title, venue, ticket type, name or terms is drawn with an embedded Hind Siliguri font and shaped properly (conjuncts, vowel signs, reph); a pass without Bengali is byte-for-byte unchanged. Font, licence, shaping approach and known limits: `docs/OPEN_DECISIONS.md`, "Task 19 / Phase 4". Other scripts outside Windows-1252 still print as `?`.
 
 **Not stored, not queued.** The PDF holds raw credentials inside its QR images, so it is never written to disk, cache, logs or a jobs table. Do not run production with `MAIL_MAILER=log` (it would write the attachment into the log, as it already does the inline QR images).
 

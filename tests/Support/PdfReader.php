@@ -11,6 +11,9 @@ use RuntimeException;
  *
  * Handles what an uncompressed-or-Flate PDF with Type1 text and image XObjects contains; it is not a general
  * PDF parser.
+ *
+ * Phase 4: every page also lists its text operators in drawing order ('ops': font, position, text and, for
+ * text drawn by glyph id with an embedded font, the glyph ids) and the fonts it can use ('fonts').
  */
 final class PdfReader
 {
@@ -29,7 +32,7 @@ final class PdfReader
     /**
      * Pages in page-tree order.
      *
-     * @return list<array{text: string, images: list<array{width: int, height: int, colors: int, filter: string, predictor: ?int, data: string}>}>
+     * @return list<array{text: string, images: list<array{width: int, height: int, colors: int, filter: string, predictor: ?int, data: string}>, ops: list<array{font: string, size: float, x: float, y: float, text: string, glyphs: list<int>, body: string}>, fonts: array<string, array{name: string, type: string, program: ?string, toUnicode: ?string}>}>
      */
     public function pages(): array
     {
@@ -52,7 +55,7 @@ final class PdfReader
                     $images[] = $this->image((int) $ref);
                 }
             }
-            $pages[] = ['text' => $this->text($content), 'images' => $images];
+            $pages[] = ['text' => $this->text($content), 'images' => $images, 'ops' => $this->ops($content), 'fonts' => $this->fonts($dict)];
         }
 
         return $pages;
@@ -159,6 +162,64 @@ final class PdfReader
             'predictor' => $int('Predictor'),
             'data' => (string) $obj['stream'],
         ];
+    }
+
+    /**
+     * Phase 4: every text operator of a page, in order. Helvetica text is "(string) Tj" (glyphs = []). Text in an
+     * embedded font is a TJ array of glyph ids inside a /Span that carries the original characters as /ActualText;
+     * 'body' is everything between Td and ET, for assertions on the exact operators.
+     *
+     * @return list<array{font: string, size: float, x: float, y: float, text: string, glyphs: list<int>, body: string}>
+     */
+    private function ops(string $content): array
+    {
+        preg_match_all('/(?:\/Span\s*<<\s*\/ActualText\s*<([0-9A-F]*)>\s*>>\s*BDC\s+)?BT\s+\S+\s+g\s+\/(\w+)\s+(\S+)\s+Tf\s+(\S+)\s+(\S+)\s+Td\s+(?:(\((?:[^\\\\()]|\\\\.)*\))\s*Tj|([^()]*?))\s*ET/s',
+            $content, $matches, PREG_SET_ORDER);
+        $ops = [];
+        foreach ($matches as $m) {
+            $glyphs = [];
+            if (($m[6] ?? '') === '') {
+                preg_match_all('/<([0-9A-F]+)>/', $m[7], $hex);
+                foreach ($hex[1] as $h) {
+                    $glyphs = array_merge($glyphs, array_map(hexdec(...), str_split($h, 4)));
+                }
+                $text = mb_convert_encoding((string) hex2bin(substr($m[1], 4)), 'UTF-8', 'UTF-16BE');
+            } else {
+                $text = $this->text($m[6].' Tj');
+            }
+            $ops[] = ['font' => $m[2], 'size' => (float) $m[3], 'x' => (float) $m[4], 'y' => (float) $m[5], 'text' => $text, 'glyphs' => $glyphs, 'body' => trim($m[7] ?? '')];
+        }
+
+        return $ops;
+    }
+
+    /**
+     * Phase 4: the fonts in a page's resources. For an embedded (Type0 / CIDFontType2) font, 'program' is the
+     * decompressed font file and 'toUnicode' its glyph-to-text map.
+     *
+     * @return array<string, array{name: string, type: string, program: ?string, toUnicode: ?string}>
+     */
+    private function fonts(string $pageDict): array
+    {
+        preg_match('/\/Font\s*<<(.*?)>>/s', $pageDict, $m) || throw new RuntimeException('Page has no fonts.');
+        preg_match_all('/\/(\w+)\s+(\d+)\s+0\s+R/', $m[1], $refs, PREG_SET_ORDER);
+        $name = fn (string $dict, string $key) => preg_match('/\/'.$key.'\s*\/([^\s\/<>\[\]]+)/', $dict, $n) ? $n[1] : '';
+        $fonts = [];
+        foreach ($refs as [, $resource, $id]) {
+            $dict = $this->objects[(int) $id]['dict'] ?? throw new RuntimeException("Missing font object {$id}.");
+            $font = ['name' => $name($dict, 'BaseFont'), 'type' => $name($dict, 'Subtype'), 'program' => null, 'toUnicode' => null];
+            if ($font['type'] === 'Type0') {
+                preg_match('/\/DescendantFonts\s*\[\s*(\d+)\s+0\s+R\s*\]/', $dict, $d) || throw new RuntimeException('Type0 font without descendant.');
+                $descendant = $this->objects[(int) $d[1]]['dict'];
+                $font['type'] .= '/'.$name($descendant, 'Subtype');
+                $descriptor = $this->objects[$this->ref($descendant, 'FontDescriptor')]['dict'];
+                $font['program'] = $this->streamData($this->ref($descriptor, 'FontFile2'));
+                $font['toUnicode'] = $this->streamData($this->ref($dict, 'ToUnicode'));
+            }
+            $fonts[$resource] = $font;
+        }
+
+        return $fonts;
     }
 
     /** Text shown with Tj, one line per operator, decoded from WinAnsi to UTF-8. */

@@ -64,7 +64,8 @@ class EntryPassPdfRenderer
         $y = 104;
         $title = $pdf->wrap($pass->eventTitle, $width, $s['title_size'], true);
         if (count($title) > 2) {
-            $title = [$title[0], rtrim(mb_substr($title[1], 0, max(1, mb_strlen($title[1]) - 4))).' ...'];
+            // head(): the same four-character cut as before, but never through the middle of a Bengali syllable.
+            $title = [$title[0], rtrim(PdfDocument::head($title[1], max(1, mb_strlen($title[1]) - 4))).' ...'];
         }
         foreach ($title as $line) {
             $pdf->text($left, $y, $line, $s['title_size'], true);
