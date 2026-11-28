@@ -143,11 +143,12 @@ return [
                 // Fixed here on purpose (not .env): the only hosts that get our credentials or our customers.
                 'allowed_hosts' => ['sandbox.paystation.com.bd', 'api.paystation.com.bd'],
                 'production_host' => 'api.paystation.com.bd', // needs APP_URL on https
-                // pay_with_charge: false = the platform pays PayStation's charge (OD-029: deducted from proceeds).
-                'customer_pays_charge' => (bool) env('PAYSTATION_CUSTOMER_PAYS_CHARGE', false),
+                                // OD-045: pay_with_charge: true = the CUSTOMER pays PayStation's charge (PayStation adds it on top).
+                                'customer_pays_charge' => (bool) env('PAYSTATION_CUSTOMER_PAYS_CHARGE', true),
                 'timeout_seconds' => (int) env('PAYSTATION_TIMEOUT_SECONDS', 15),
-                // OD-029, for reporting/settlement only; nothing charges or deducts from these yet.
-                'charge_percent' => env('PAYSTATION_CHARGE_PERCENT'), // owner to confirm from the merchant agreement
+                                // OD-029, for reporting only; nothing charges or deducts from these yet. OD-045: the verified
+                // customer-bears bKash rate (1.84%) is the display/reference value; never settlement math.
+                                'charge_percent' => env('PAYSTATION_CHARGE_PERCENT'), // verified 2026-11-28, merchant dashboard
             ] : null,
             // Task 27 (OD-034): SSLCommerz slot. NOT registered: there is no driver class yet. Credential schema as
             // verified from developer.sslcommerz.com/doc/v4 (2026-11-26): store_id + store_passwd, a separate store

@@ -65,9 +65,10 @@ final class PayStationGateway implements PaymentDriver
             throw new InvalidPaymentDriver('PayStation production needs APP_URL on https.');
         }
 
+        // OD-045: a config block without the key defaults to customer-pays, like the env default.
         return new static(
             trim($config['merchant_id']), $config['password'], $base, $callback,
-            (bool) ($config['customer_pays_charge'] ?? false), max(1, (int) ($config['timeout_seconds'] ?? 15)), $hosts,
+            (bool) ($config['customer_pays_charge'] ?? true), max(1, (int) ($config['timeout_seconds'] ?? 15)), $hosts,
         );
     }
 
