@@ -1,0 +1,119 @@
+<?php
+
+namespace Tests\Feature\Tickets;
+
+use App\Modules\Events\Models\Event;
+use App\Modules\Identity\Models\Role;
+use App\Modules\Identity\Models\User;
+use App\Modules\Orders\Models\Order;
+use App\Modules\Tickets\Models\Ticket;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+/** P1 (minimal): the /account page — the customer's own orders + tickets list. */
+class CustomerAccountPageTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $holder;
+
+    private User $other;
+
+    private Order $orderOld;
+
+    private Order $orderNew;
+
+    private Ticket $ticketOld;
+
+    private Ticket $ticketNew;
+
+    private Ticket $ticketOther;
+
+    private string $rawCredential;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $org = $this->organizer('Dhaka Live');
+        [$event1, $gate, $type1] = $this->publishedEvent($org);
+        [$event2, $gate2, $type2] = $this->publishedEvent($org);
+        $event2->update(['title' => 'Chittagong Night']);
+
+        $this->holder = $this->user(Role::CUSTOMER);
+        $this->other = $this->user(Role::CUSTOMER);
+        [$this->ticketOld, $this->rawCredential] = $this->paidTicket($type1, $this->holder);
+        [$this->ticketNew] = $this->paidTicket($type2, $this->holder);
+        [$this->ticketOther] = $this->paidTicket($type1, $this->other);
+        $this->orderOld = Order::findOrFail($this->ticketOld->order_id);
+        $this->orderNew = Order::findOrFail($this->ticketNew->order_id);
+    }
+
+    private function as(User $u): static
+    {
+        $this->app['auth']->forgetGuards();
+
+        return $this->actingAs($u, 'sanctum');
+    }
+
+    private function pageHtml(?User $u = null): string
+    {
+        $req = $u === null ? $this->get('/account') : $this->as($u)->get('/account');
+
+        return $req->assertOk()->assertHeader('Content-Type', 'text/html; charset=UTF-8')->getContent();
+    }
+
+    public function test_anonymous_visitor_gets_the_sign_in_shell_and_sees_no_order_or_ticket_data(): void
+    {
+        $html = $this->pageHtml();
+
+        $this->assertStringContainsString('Sign in to see your orders', $html);
+        $this->assertStringNotContainsString($this->orderOld->public_code, $html);
+        $this->assertStringNotContainsString($this->orderNew->public_code, $html);
+        $this->assertStringNotContainsString($this->ticketOld->public_code, $html);
+        $this->assertStringNotContainsString($this->ticketNew->public_code, $html);
+    }
+
+    public function test_signed_in_customer_sees_their_own_orders_newest_first_with_event_ticket_count_total_and_status(): void
+    {
+        $html = $this->pageHtml($this->holder);
+
+        // Newest first: the second order's code comes before the first order's code.
+        $this->assertTrue(strpos($html, $this->orderNew->public_code) < strpos($html, $this->orderOld->public_code));
+        $this->assertStringContainsString('Chittagong Night', $html);
+        $this->assertStringContainsString('Dhaka Live', $html);
+        $this->assertStringContainsString('1 ticket(s)', $html);
+        $this->assertStringContainsString(number_format($this->orderNew->total_minor / 100, 2).' '.$this->orderNew->currency, $html);
+        $this->assertStringContainsString($this->orderNew->status, $html);
+        $this->assertStringContainsString($this->orderOld->status, $html);
+        $this->assertStringContainsString('General', $html);
+        $this->assertStringContainsString($this->ticketNew->status, $html);
+    }
+
+    public function test_another_customers_orders_and_tickets_never_appear(): void
+    {
+        $html = $this->pageHtml($this->holder);
+
+        $otherOrder = Order::findOrFail($this->ticketOther->order_id);
+        $this->assertStringNotContainsString($otherOrder->public_code, $html);
+        $this->assertStringNotContainsString($this->ticketOther->public_code, $html);
+    }
+
+    public function test_every_ticket_links_to_its_page_and_every_order_carries_a_pdf_link(): void
+    {
+        $html = $this->pageHtml($this->holder);
+
+        $this->assertStringContainsString('href="/account/tickets/'.$this->ticketOld->public_code.'"', $html);
+        $this->assertStringContainsString('href="/account/tickets/'.$this->ticketNew->public_code.'"', $html);
+        $this->assertStringContainsString('/api/orders/'.$this->orderOld->public_code.'/tickets.pdf', $html);
+        $this->assertStringContainsString('/api/orders/'.$this->orderNew->public_code.'/tickets.pdf', $html);
+    }
+
+    public function test_no_qr_credential_and_no_commission_or_fee_text_anywhere_on_the_page(): void
+    {
+        $html = $this->pageHtml($this->holder);
+
+        $this->assertStringNotContainsString($this->rawCredential, $html);
+        $this->assertStringNotContainsString('commission', $html);
+        $this->assertStringNotContainsString('fee', $html);
+    }
+}

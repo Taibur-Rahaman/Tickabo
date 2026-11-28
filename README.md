@@ -116,6 +116,8 @@ Set `TICKET_QR_SECRET` (e.g. `openssl rand -hex 32`) in every environment before
 Customer (own data only; another customer's ticket or order answers 404):
 `GET /api/tickets` (`?event=EV-…`, `?status=`), `GET /api/tickets/{code}` (includes `qr.value`, the string to encode in the QR image, only while the ticket is unused), `POST /api/tickets/{code}/rotate` (rate limited), `POST /api/orders/{code}/cancel` (pending_payment only).
 
+Customer account page (P1, minimal): `GET /account` lists the signed-in customer's own orders (newest first, with event name, ticket count, total and status) and their tickets (each linking to the existing `GET /account/tickets/{code}` page), with a PDF download link per order. Anonymous visitors see the sign-in shell only. Same Task 24 shell pattern (no session/cookie/CSRF, bearer token in memory only); no new API endpoint.
+
 Organizer (own events; 403 + audit otherwise): `GET /api/organizer/orders` (`?event=`, `?status=`), `GET /api/organizer/events/{event}/tickets`, `POST /api/organizer/events/{event}/orders/{order}/refund` (`reason` required).
 Admin (Super Admin or platform-wide `orders.refund` grant): `POST /api/admin/orders/{order}/refund`.
 

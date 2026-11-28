@@ -75,6 +75,10 @@ A buyer does not need an account. From the public home page:
 
 The buyer stays a guest: no account is created at any step, and a guest order never appears in any account. Guest tickets are ordinary tickets at the gate (same QR, same first-scan-wins rule). Whether the email reaches the address the buyer typed cannot be guaranteed; the lookup is the fallback (see OD-035, Known gap).
 
+### 6.1.2 My account — see my orders and tickets (P1, minimal)
+
+A signed-in customer opens `GET /account` and sees their own orders (newest first, with event name, ticket count, total and status) and their tickets (event, tier name, ticket code, state), each ticket linking to the existing `/account/tickets/{code}` page and each order carrying a PDF download link. An anonymous visitor sees the sign-in shell only. Only the signed-in customer's own orders and tickets ever appear; no new API endpoint was added — the page reads the existing `GET /api/orders` and `GET /api/tickets`.
+
 ### 6.2 Organizer event management
 
 1. Organizer signs in.

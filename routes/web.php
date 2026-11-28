@@ -9,6 +9,7 @@ use App\Modules\Identity\Http\Controllers\ResetPasswordPageController;
 use App\Modules\Marketplace\Http\Controllers\CalendarFileController;
 use App\Modules\Marketplace\Http\Controllers\GuestCheckoutPageController;
 use App\Modules\Tickets\Http\Controllers\AccountTicketPageController;
+use App\Modules\Tickets\Http\Controllers\CustomerAccountPageController;
 use App\Modules\Marketplace\Http\Controllers\HomePageController;
 use App\Modules\Marketplace\Http\Controllers\OrganizerLandingController;
 use App\Modules\Validation\Http\Controllers\ScannerPageController;
@@ -36,6 +37,10 @@ Route::get('/organizers', OrganizerLandingController::class)->withoutMiddleware(
 // Task 23: the page the password-reset email links to (GET /reset-password?token=…&email=…).
 // Public shell; the reset itself is POST /api/auth/password/reset. No session/cookie/CSRF middleware.
 Route::get('/reset-password', [ResetPasswordPageController::class, 'page'])->withoutMiddleware('web')->name('password.reset.page');
+
+// P1 (minimal): the customer's own orders + tickets list. Same shell pattern as Task 24:
+// no session/cookie/CSRF middleware, inline sign-in, data from /api/orders + /api/tickets.
+Route::get('/account', [CustomerAccountPageController::class, 'page'])->withoutMiddleware('web')->name('account.index');
 
 // Task 24: the account page ticket emails link to. A bearer-authenticated holder gets the themed
 // ticket rendered server-side; anyone else gets the sign-in shell (the code alone grants nothing).
