@@ -54,6 +54,13 @@ return [
         'google_calendar_url' => 'https://calendar.google.com/calendar/render',
     ],
 
+    // Phase 3.5 (OD-041): the shared admin sign-in shell. Where a successful admin sign-in goes when
+    // ?next= names nothing usable. Fixed here on purpose (not .env), like marketplace.google_calendar_url:
+    // it is a path on this site, not a secret and not per-environment.
+    'admin' => [
+        'login_default_destination' => '/admin/payment-gateways',
+    ],
+
     /*
     | Phase 3.6 (OD-037): in-panel navigation. One list per role area. Links exist ONLY inside a role's own area:
     | organizer pages link to organizer pages, admin pages to admin pages, never across roles. The scanner (staff)

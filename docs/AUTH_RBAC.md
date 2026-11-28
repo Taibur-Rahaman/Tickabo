@@ -133,3 +133,7 @@ Device keys: `PATCH /api/admin/devices/{device}` (Super Admin, or an Admin with 
 Nobody can self-assign without a code: the Task 5 assignment endpoint still needs `staff.manage`.
 
 Validation checks are unchanged. Every online scan and snapshot request needs an active assignment within its window, and offline sync re-checks the assignment when the batch arrives. So removal or code revocation stops validation at once, including scans made from a still-valid snapshot.
+
+## Admin sign-in shell (OD-041)
+
+`GET /admin/login` is the one shared admin sign-in page (OD-037: the admin sign-in lives on the admin sign-in page only, never on a public page). It signs in through `POST /api/auth/login` (`throttle:login`; failures audited as `auth.login`), checks the role with `GET /api/auth/me`, and goes to the `?next=` destination (allow-listed to `/admin/*` paths only). The shell grants nothing: every admin API enforces Super Admin or an Admin with the explicit grant, so a customer, organizer or staff account signing in here still gets 403 from the admin APIs and is signed straight back out. The bearer token lives in memory only. No public page links to `/admin/login`; the admin dashboard and approval-queue pages link to it from the start.

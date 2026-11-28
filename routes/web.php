@@ -4,6 +4,7 @@ use App\Modules\Orders\Http\Controllers\PayoutRequestController;
 use App\Modules\Orders\Http\Controllers\RefundRequestController;
 use App\Modules\Orders\Http\Controllers\RefundRequestQueueController;
 use App\Modules\Audit\Http\Controllers\HistoryController;
+use App\Modules\Identity\Http\Controllers\AdminLoginController;
 use App\Modules\Identity\Http\Controllers\ResetPasswordPageController;
 use App\Modules\Marketplace\Http\Controllers\CalendarFileController;
 use App\Modules\Marketplace\Http\Controllers\EventListPageController;
@@ -102,3 +103,9 @@ Route::withoutMiddleware('web')->group(function () {
 // Admin can use. No session/cookie/CSRF middleware.
 Route::get('/admin/payment-gateways', [\App\Modules\Orders\Http\Controllers\Admin\PaymentGatewayAdminController::class, 'page'])
     ->withoutMiddleware('web')->name('admin.payment-gateways.page');
+
+// Phase 3.5 (OD-041): the one shared admin sign-in shell. Public shell with no data in it, like /organizer/history:
+// it signs in through /api/auth/login, checks the role with /api/auth/me and goes to the ?next= destination
+// (allow-listed to /admin/* paths only, default /admin/payment-gateways). No session/cookie/CSRF middleware.
+// The shell grants nothing — the admin APIs enforce Super Admin / Admin-with-grant on every call.
+Route::get('/admin/login', [AdminLoginController::class, 'page'])->withoutMiddleware('web')->name('admin.login.page');
