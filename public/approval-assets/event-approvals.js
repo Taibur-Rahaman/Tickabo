@@ -1,0 +1,211 @@
+/* Tickabo event-approval queue (Phase 3.1, OD-037). Vanilla JS, no build step.
+ * The bearer token lives in memory only (never Web Storage, never a URL): reloading the page asks to sign in again.
+ * All data comes from the authenticated API; the page itself holds nothing.
+ * Super Admin (or an Admin with an events.approval grant) lists and decides requests.
+ */
+(function () {
+    'use strict';
+    const $ = (id) => document.getElementById(id);
+    const meta = (n) => (document.querySelector('meta[name="' + n + '"]') || {}).content || '';
+    const API = meta('tickabo-api');
+    const S = { token: null, page: 1, lastPage: 1 };
+
+    function banner(text, kind) {
+        const b = $('banner');
+        b.textContent = text || '';
+        b.className = 'banner ' + (kind || '');
+        b.hidden = !text;
+    }
+
+    async function api(path, opts) {
+        opts = opts || {};
+        const headers = { Accept: 'application/json' };
+        if (S.token) headers.Authorization = 'Bearer ' + S.token;
+        if (opts.body) headers['Content-Type'] = 'application/json';
+        const res = await fetch(API + path, {
+            method: opts.method || 'GET', headers, body: opts.body ? JSON.stringify(opts.body) : undefined,
+            credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
+        });
+        let data = null;
+        try { data = await res.json(); } catch (e) { /* empty */ }
+        return { status: res.status, ok: res.ok, data: data || {} };
+    }
+
+    function handleError(r) {
+        if (r.status === 401) { signedOut('Your sign-in expired. Please sign in again.'); return true; }
+        if (r.status === 403) { banner('This account cannot see event-approval requests.', 'bad'); return true; }
+        if (r.status === 422) { banner((r.data && r.data.message) || 'Check the request.', 'warn'); return true; }
+        if (r.status === 429) { banner('Too many requests. Wait a minute.', 'warn'); return true; }
+        if (!r.ok) { banner('Something went wrong (' + r.status + ').', 'bad'); return true; }
+        return false;
+    }
+
+    function cell(tr, text, cls) {
+        const td = document.createElement('td');
+        td.textContent = text === null || text === undefined ? '' : String(text);
+        if (cls) td.className = cls;
+        tr.appendChild(td);
+        return td;
+    }
+
+    function localTime(iso) {
+        const d = new Date(iso);
+        return isNaN(d) ? iso : d.toLocaleString();
+    }
+
+    function params() {
+        const p = new URLSearchParams();
+        if ($('fStatus').value) p.set('status', $('fStatus').value);
+        p.set('page', String(S.page));
+        p.set('per_page', '25');
+        return p.toString();
+    }
+
+    async function loadQueue() {
+        const r = await api('/admin/event-approval-requests?' + params());
+        if (handleError(r)) return;
+        banner('');
+        const body = $('queueBody');
+        body.textContent = '';
+        const rows = r.data.data || [];
+        S.lastPage = (r.data.meta && r.data.meta.last_page) || 1;
+        const total = (r.data.meta && r.data.meta.total) || 0;
+        $('pageInfo').textContent = total ? ('Page ' + S.page + ' of ' + S.lastPage + ' · ' + total + ' requests, newest first') : 'No event-approval requests match these filters.';
+        $('prevBtn').disabled = S.page <= 1;
+        $('nextBtn').disabled = S.page >= S.lastPage;
+        rows.forEach((req) => {
+            const tr = body.insertRow();
+            cell(tr, localTime(req.created_at));
+            cell(tr, req.event ? (req.event.title || '') : '');
+            cell(tr, req.organizer ? req.organizer.name : '');
+            cell(tr, req.fee_amount_bdt, 'num');
+            cell(tr, req.fee_paid_at ? localTime(req.fee_paid_at) : '—');
+            cell(tr, req.fee_payment_note || '');
+            const statusTd = cell(tr, req.status);
+            statusTd.className = 'status-' + req.status;
+            cell(tr, req.review_reason || '');
+            const actions = document.createElement('td');
+            if (req.status === 'pending') {
+                const pay = document.createElement('button');
+                pay.className = 'btn small';
+                pay.type = 'button';
+                pay.textContent = 'Record payment';
+                pay.addEventListener('click', () => openDecision(tr, req, 'pay'));
+                const ap = document.createElement('button');
+                ap.className = 'btn small approve';
+                ap.type = 'button';
+                ap.textContent = 'Approve';
+                ap.addEventListener('click', () => openDecision(tr, req, 'approve'));
+                const rj = document.createElement('button');
+                rj.className = 'btn small reject';
+                rj.type = 'button';
+                rj.textContent = 'Reject';
+                rj.addEventListener('click', () => openDecision(tr, req, 'reject'));
+                actions.append(pay, ' ', ap, ' ', rj);
+            }
+            tr.appendChild(actions);
+        });
+    }
+
+    function openDecision(tr, req, kind) {
+        closeDecision();
+        const row = document.createElement('tr');
+        row.id = 'decisionRow';
+        const td = document.createElement('td');
+        td.colSpan = 9;
+        td.className = 'decision';
+        const label = document.createElement('div');
+        label.className = 'muted small';
+        label.textContent = kind === 'pay'
+            ? 'Record the manual fee payment for this event (bKash TrxID or "cash/manual"). The request stays pending until approved.'
+            : kind === 'approve'
+                ? 'Approve — the organizer can then publish the event. A fee above zero needs the payment recorded first. Reason is optional.'
+                : 'Reject — the organizer may request again. A reason is required.';
+        const input = document.createElement('input');
+        input.className = 'input';
+        input.type = 'text';
+        input.maxLength = 500;
+        input.placeholder = kind === 'pay' ? 'bKash TrxID or cash/manual' : kind === 'approve' ? 'Reason (optional)' : 'Why is this request rejected?';
+        input.setAttribute('aria-label', 'Decision note');
+        const confirm = document.createElement('button');
+        confirm.className = 'btn primary small';
+        confirm.type = 'button';
+        confirm.textContent = 'Confirm ' + (kind === 'pay' ? 'record payment' : kind);
+        const cancel = document.createElement('button');
+        cancel.className = 'btn small';
+        cancel.type = 'button';
+        cancel.textContent = 'Cancel';
+        cancel.addEventListener('click', closeDecision);
+        confirm.addEventListener('click', () => decide(req, kind, input.value.trim()));
+        td.append(label, input, ' ', confirm, ' ', cancel);
+        row.appendChild(td);
+        tr.after(row);
+        input.focus();
+    }
+
+    function closeDecision() {
+        const old = document.getElementById('decisionRow');
+        if (old) old.remove();
+    }
+
+    async function decide(req, kind, note) {
+        if (kind !== 'approve' && note.length < 3) { banner(kind === 'pay' ? 'A payment note is required.' : 'A reason is required to reject a request.', 'warn'); return; }
+        const path = '/admin/event-approval-requests/' + req.id + '/' + (kind === 'pay' ? 'record-payment' : kind);
+        const body = {};
+        if (kind === 'pay') body.fee_payment_note = note;
+        else if (note) body.reason = note;
+        const r = await api(path, { method: 'POST', body });
+        if (handleError(r)) return;
+        if (r.status === 422) {
+            const msg = (r.data && r.data.message) || 'This request can no longer be decided.';
+            banner(msg, 'warn');
+            return;
+        }
+        closeDecision();
+        banner(kind === 'pay' ? 'Payment recorded.' : kind === 'approve' ? 'Request approved.' : 'Request rejected.', 'ok');
+        await loadQueue();
+    }
+
+    function signedOut(msg) {
+        S.token = null;
+        $('view-login').hidden = false;
+        $('view-queue').hidden = true;
+        $('logoutBtn').hidden = true;
+        $('who').textContent = '';
+        banner(msg || '', msg ? 'warn' : '');
+    }
+
+    async function login(ev) {
+        ev.preventDefault();
+        const email = $('loginEmail').value.trim();
+        const password = $('loginPassword').value;
+        $('loginPassword').value = '';
+        try {
+            S.token = null;
+            const r = await api('/auth/login', { method: 'POST', body: { email, password, token_name: 'event-approvals' } });
+            if (r.status !== 200) return banner(r.status === 429 ? 'Too many attempts. Wait a minute.' : 'Sign-in failed.', 'bad');
+            S.token = r.data.token;
+            const me = await api('/auth/me');
+            $('who').textContent = me.ok ? (me.data.data.name || '') : '';
+            $('view-login').hidden = true;
+            $('view-queue').hidden = false;
+            $('logoutBtn').hidden = false;
+            banner('');
+            S.page = 1;
+            await loadQueue();
+        } catch (e) { banner('No connection.', 'warn'); }
+    }
+
+    async function logout() {
+        try { if (S.token) await api('/auth/logout', { method: 'POST' }); } catch (e) { /* offline */ }
+        signedOut();
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+        $('loginForm').addEventListener('submit', login);
+        $('logoutBtn').addEventListener('click', logout);
+        $('filters').addEventListener('submit', (ev) => { ev.preventDefault(); closeDecision(); S.page = 1; loadQueue(); });
+        $('prevBtn').addEventListener('click', () => { if (S.page > 1) { S.page--; loadQueue(); } });
+        $('nextBtn').addEventListener('click', () => { if (S.page < S.lastPage) { S.page++; loadQueue(); } });
+    });
+})();

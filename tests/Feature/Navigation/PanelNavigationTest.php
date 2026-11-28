@@ -182,9 +182,10 @@ class PanelNavigationTest extends TestCase
             $html = $this->page(self::GATEWAYS, $user)->assertOk()->getContent();
 
             $this->assertSame('admin', $this->navArea($html), $label);
-            // /admin and /admin/event-approvals are not in this base, so not linked. /admin/organizer-applications
+            // /admin is not in this base, so not linked. /admin/event-approvals IS linked now: Phase 3.1
+            // (OD-037) registered the admin queue page, and config already listed it. /admin/organizer-applications
             // IS linked now: Phase 3.2 (OD-037) registered the review-queue page, and config already listed it.
-            $this->assertSame(['Payment gateways' => '/admin/payment-gateways', 'Organizer applications' => '/admin/organizer-applications', 'Refund requests' => '/refund-requests'], $this->navLinks($html), $label);
+            $this->assertSame(['Payment gateways' => '/admin/payment-gateways', 'Event approvals' => '/admin/event-approvals', 'Organizer applications' => '/admin/organizer-applications', 'Refund requests' => '/refund-requests'], $this->navLinks($html), $label);
             $this->assertStringContainsString('<a class="panel-nav__link" href="/admin/payment-gateways" aria-current="page"', $html);
             $this->assertNoLinksInto(['/organizer', '/account', '/scanner'], $html, "{$label} on the gateways page");
             $this->assertNotContains('/', $this->anchors($html), 'no customer (home) link in the admin nav');
@@ -193,7 +194,7 @@ class PanelNavigationTest extends TestCase
 
     public function test_the_refund_requests_page_shows_an_admin_the_admin_nav_and_an_organizer_the_organizer_nav(): void
     {
-        $adminLinks = ['Payment gateways' => '/admin/payment-gateways', 'Organizer applications' => '/admin/organizer-applications', 'Refund requests' => '/refund-requests'];
+        $adminLinks = ['Payment gateways' => '/admin/payment-gateways', 'Event approvals' => '/admin/event-approvals', 'Organizer applications' => '/admin/organizer-applications', 'Refund requests' => '/refund-requests'];
         // Rebase note: + 'Dashboard' => '/organizer' — the dashboard merged just before panel-navigation
         // in the serial, so the organizer nav now links it (same as the history-page test above).
         $organizerLinks = ['Dashboard' => '/organizer', 'History' => '/organizer/history', 'Refund requests' => '/refund-requests'];
@@ -420,7 +421,7 @@ class PanelNavigationTest extends TestCase
         // Rebase note: the original list predates two merges — the dashboard (/organizer, Phase 3.3,
         // just before this item in the serial) and the customer account page (/account, PR #28) — so
         // both links render now. The "no dead links" rule below still holds for every rendered href.
-        $this->assertSame(['/organizer', '/organizer/history', '/refund-requests', '/admin/payment-gateways', '/admin/organizer-applications', '/account', '/'], array_values($rendered));
+        $this->assertSame(['/organizer', '/organizer/history', '/refund-requests', '/admin/payment-gateways', '/admin/event-approvals', '/admin/organizer-applications', '/account', '/'], array_values($rendered));
         foreach ($rendered as $href) {
             $this->page($href)->assertOk();
         }

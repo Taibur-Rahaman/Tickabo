@@ -27,6 +27,7 @@ final class ActivityQuery
         'device.approved', 'device.revoked', 'device.key_updated',
         'staff.assigned', 'staff.revoked',
         'event.published', 'event.unpublished', 'event.cancelled',
+        'event.approval.requested', 'event.approval.fee_paid', 'event.approval.approved', 'event.approval.rejected', // Phase 3.1 (OD-037): event fee + approval decisions
         'order.refunded',
         'refund.request.approved', 'refund.request.rejected', // refund-request queue decisions (money)
         'validation.override_admit',

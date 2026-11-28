@@ -4,6 +4,8 @@ use App\Modules\Orders\Http\Controllers\PayoutRequestController;
 use App\Modules\Orders\Http\Controllers\RefundRequestController;
 use App\Modules\Orders\Http\Controllers\RefundRequestQueueController;
 use App\Modules\Audit\Http\Controllers\HistoryController;
+use App\Modules\Events\Http\Controllers\Admin\EventApprovalQueueController;
+use App\Modules\Events\Http\Controllers\EventApprovalRequestController;
 use App\Modules\Identity\Http\Controllers\Admin\OrganizerApplicationQueueController;
 use App\Modules\Identity\Http\Controllers\OrganizerApplicationController;
 use App\Modules\Identity\Http\Controllers\AdminLoginController;
@@ -71,6 +73,12 @@ Route::get('/refund-requests', [RefundRequestQueueController::class, 'page'])->w
 // the page; it signs in through /api/auth/login and uses /api/admin/payout-requests with the bearer token.
 // No session/cookie/CSRF middleware.
 Route::get('/payout-requests', [PayoutRequestController::class, 'page'])->withoutMiddleware('web')->name('payout.requests.page');
+
+// Phase 3.1 (OD-037): event-approval pages. Same shell pattern as /refund-requests: no data in
+// the page; sign in through /api/auth/login, then the API with the bearer token in memory only.
+// No session/cookie/CSRF middleware.
+Route::get('/admin/event-approvals', [EventApprovalQueueController::class, 'page'])->withoutMiddleware('web')->name('admin.event-approvals.page');
+Route::get('/organizer/events/{event}/approval', [EventApprovalRequestController::class, 'page'])->withoutMiddleware('web')->name('organizer.events.approval.page');
 
 // Phase 3.2 (OD-037): organizer-application review queue + applicant status page. Same shell pattern as
 // /refund-requests: no data in the page; sign in through /api/auth/login, then the API with the bearer token in memory only.
