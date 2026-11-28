@@ -1,13 +1,73 @@
 {{--
-  OD-031 (Task 15): one ticket in its event's theme. Self-contained (inline styles, tables, embedded images)
-  so the account view and the ticket email (Task 10) render the same thing.
-  Rules: the QR sits on its own white box with a 4-module quiet zone and is never covered or recoloured;
-  every ticket detail is on white with fixed dark text; theme colours only fill bands, stubs, borders and rules.
+  OD-031 (Task 15) + OD-042 (Fix 2, revised 2026-11-28): one ticket in its event's theme.
+  The 5 built-in themes are 5 DISTINCT full layouts (owner clarification: "ei type e just info gula
+  bosbee" — the exact design, only the info is placed in it), 1:1 with the 5 design images:
+    purple-stub  stub header (perforated stub + QR + barcode + ADMIT ONE strip), dark page, light grid
+    purple-full  banner header (no stub), light page, dark grid
+    maroon-gold  stub header, dark page, dark grid, gold accents
+    red-black    stub header, dark page, dark grid, gold ADMIT ONE strip
+    white-red    stub header, light page, light grid
+  Self-contained (inline styles, tables, embedded images) so the account view and the ticket email
+  (Task 10) render the same thing. FULL-WIDTH RULE (FINAL A4 TICKET SPEC + layered-sample v7
+  warning): the ticket is laid out at FULL WIDTH (~190 mm usable, 10 mm margins) and NEVER
+  height-shrunk to fit the sheet (no transform/zoom/scale anywhere); height is fitted by
+  compacting header/terms/padding instead. Compact steps (v7 audit 2026-11-28 ~09:22 +06,
+  verified in the sample): compact-1 tightens the header + Terms padding and title; compact-2
+  tightens the info cells, Terms, QR and footer — the stub wraps to two columns — and width
+  NEVER narrows (the ticket stays pinned at width:100%). The stepped compaction in the PDF is
+  the Phase 4 renderer's job; this view pins the width and compacts the padding (step 1).
+  The real-PDF single-page check belongs to the real build (Phase 4 renderer + acceptance
+  tests), not to this preview. Rules: the QR sits on its own white box with a 4-module quiet zone
+  and is never covered or recoloured. The T&Cs are the fixed 10 bullets from the designs, identical in
+  every theme. Slots the HTML view cannot fill yet (no such data on the ticket): Gate and gate-open time
+  — the PDF entry pass (Fix 1, Phase 4) places those from the gate/order data it has; see OD-042.
 --}}
 @php
     $t = $theme;
-    $layout = $t['layout'];
-    $border = $layout === 'frame' ? '6px solid '.$t['primary'] : '1px solid #E5E7EB';
+    $layout = $t['layout']; // stub | banner
+    $g = $t['class_gradient'] ?? null;
+    $grad = $g ? $g['css'] : $t['primary'];
+    $onGrad = $g ? $g['on_gradient'] : $t['on_primary'];
+    $pageBg = $t['page_bg']; $pageFg = $t['text_color_resolved'] ?? $t['page_fg'];
+    $darkPage = $t['page'] === 'dark';
+    $gridDark = $t['grid'] === 'dark';
+    $termsDark = $t['terms'] === 'dark';
+    // Detail-grid cards: light = white card + dark text; dark = theme-coloured card + light text.
+    $gridBg = $gridDark ? $t['primary'] : '#FFFFFF';
+    $gridFg = $gridDark ? $t['on_primary'] : '#111827';
+    $gridMuted = $gridDark ? $t['on_primary'] : '#4B5563';
+    $gridBorder = $gridDark ? $t['accent'] : '#E5E7EB';
+    // Terms panel: dark = theme-coloured panel; light = white panel.
+    $termsBg = $termsDark ? $t['primary'] : '#FFFFFF';
+    $termsFg = $termsDark ? $t['on_primary'] : '#111827';
+    $termsMuted = $termsDark ? $t['on_primary'] : '#4B5563';
+    $termsBorder = $termsDark ? $t['accent'] : '#E5E7EB';
+    $titleStyle = $t['title'] === 'sans-bold'
+        ? "font-family:Arial,Helvetica,sans-serif;font-weight:900;"
+        : "font-family:Georgia,'Times New Roman',serif;font-style:italic;font-weight:bold;";
+    $pillStyle = $t['pill'] === 'solid'
+        ? "background:{$t['primary']};color:{$t['on_primary']};"
+        : "background:transparent;color:" . ($darkPage ? $t['accent'] : $t['primary']) . ";border:2px solid " . ($darkPage ? $t['accent'] : $t['primary']) . ";";
+    $classLabel = strtoupper($t['class'] ?? $ticket['ticket_type']);
+    $holderLine = $ticket['holder'] . (!empty($ticket['phone']) ? ' · ' . $ticket['phone'] : '');
+    // FINAL A4 TICKET SPEC (owner 2026-11-28 ~09:10 +06, authoritative): layer 1 is the full-page
+    // background image — it covers the ENTIRE page, never a narrow container in the middle, never
+    // covered by a solid panel. The ticket table spans the usable width (~190 mm on A4: 210 mm
+    // minus 10 mm margins each side ≈ 720 px). Layer 2 is the glass veil: a translucent white
+    // fill at the chosen opacity (never backdrop-filter — the PDF renderer cannot do it). When a
+    // background is set the header cell and the stub cell go transparent — the header artwork
+    // (layer 3) sits on the background, it does not hide it behind a purple panel. Without a
+    // background the solid theme look is unchanged (fallback).
+    $hasBg = !empty($background);
+    $glassOpacity = max(0, min(100, (int) ($t['glass_opacity'] ?? 12)));
+    $glass = number_format($glassOpacity / 100, 2);
+    $bgFit = $t['background_fit'] ?? 'cover';
+    $bgPos = $t['background_position'] ?? 'center';
+    $headerPos = $t['header_position'] ?? 'center';
+    $bodyBg = $hasBg ? 'url("' . $background . '") ' . $bgPos . ' / ' . ($bgFit === 'contain' ? 'contain' : 'cover') . ' no-repeat' : $pageBg;
+    $headerBg = $hasBg ? 'transparent' : $grad;
+    $stubBg = $hasBg ? 'transparent' : $t['page_bg'];
+    $glassStyle = $hasBg ? "background:rgba(255,255,255,{$glass});" : '';
 @endphp
 <!DOCTYPE html>
 <html lang="en">
@@ -16,56 +76,120 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>{{ $ticket['event_title'] }} · {{ $ticket['code'] }}</title>
+{{-- True paper size (OD-042, owner rule 2026-11-28): the ticket page canvas IS an A4 / Legal /
+     A3 page with correct proportions, not an arbitrary size — the picker selector sizes it. --}}
+<style>
+@page { size: {{ $t['page_size'] ?? 'A4' }}; margin: 0 10mm; }
+{{-- Whole-page rule (owner bug 2026-11-28): the print preview must show the WHOLE page —
+     nothing cut off at the bottom, at any page size. No fixed heights, no clipping anywhere;
+     rows never split across a page break, so a break — if one is needed — falls between
+     sections, never through one. Side margins (owner follow-up 2026-11-28): the page is
+     widened towards the sides — 10mm of side space on the sheet, top/bottom kept at 0 so
+     the whole page still fits. The ticket table itself spans the usable width (max-width 720px ~ 190 mm). --}}
+@media print {
+  body { padding: 0 !important; }
+  tr { page-break-inside: avoid; }
+}
+</style>
 </head>
-<body style="margin:0;padding:16px;background:#F3F4F6;font-family:Arial,Helvetica,sans-serif;color:#111827;">
-<table role="presentation" data-theme="{{ $t['key'] }}" data-layout="{{ $layout }}" cellpadding="0" cellspacing="0" width="100%" style="max-width:600px;margin:0 auto;background:#FFFFFF;border:{{ $border }};border-radius:12px;border-collapse:separate;overflow:hidden;">
-    @if ($banner)
-    <tr><td colspan="2" style="padding:0;"><img src="{{ $banner }}" alt="" width="600" style="display:block;width:100%;max-height:180px;object-fit:cover;border:0;"></td></tr>
-    @endif
-    @if ($layout === 'minimal')
-    <tr><td colspan="2" style="height:6px;background:{{ $t['accent'] }};font-size:0;line-height:0;">&nbsp;</td></tr>
-    @elseif ($layout === 'band')
-    <tr><td colspan="2" style="background:{{ $t['primary'] }};color:{{ $t['on_primary'] }};padding:18px 20px;">
-        <div style="font-size:12px;letter-spacing:1px;text-transform:uppercase;">Ticket</div>
-        <div style="font-size:22px;font-weight:bold;line-height:1.25;">{{ $ticket['event_title'] }}</div>
-    </td></tr>
-    <tr><td colspan="2" style="height:4px;background:{{ $t['accent'] }};font-size:0;line-height:0;">&nbsp;</td></tr>
-    @endif
+<body style="margin:0;padding:0;background:{{ $bodyBg }};background-color:{{ $pageBg }};font-family:Arial,Helvetica,sans-serif;color:{{ $pageFg }};">
+<table role="presentation" data-theme="{{ $t['key'] }}" data-layout="{{ $layout }}" data-class="{{ $t['class'] ?? $ticket['ticket_type'] }}" cellpadding="0" cellspacing="0" width="100%" style="max-width:720px;margin:0 auto;border-collapse:separate;{{ $glassStyle }}">
+    {{-- Header: stub (art + title left, perforated QR + ADMIT ONE strip right) or banner (full-width). --}}
+    @if ($layout === 'stub')
     <tr>
-        @if ($layout === 'stub')
-        <td width="88" valign="middle" style="width:88px;background:{{ $t['primary'] }};color:{{ $t['on_primary'] }};padding:16px 8px;text-align:center;border-right:3px dashed {{ $t['accent'] }};">
-            <div style="font-size:12px;text-transform:uppercase;letter-spacing:1px;">Admit</div>
-            <div style="font-size:28px;font-weight:bold;line-height:1.1;">1</div>
-            <div style="font-size:11px;word-break:break-word;">{{ $ticket['ticket_type'] }}</div>
+        <td style="padding:0;border:1px solid {{ $t['accent'] }};border-radius:12px 0 0 12px;background:{{ $headerBg }};color:{{ $onGrad }};">
+            @if ($banner)
+            <img src="{{ $banner }}" alt="" width="480" style="display:block;width:100%;max-height:180px;object-fit:cover;object-position:{{ $headerPos }};border:0;border-radius:12px 0 0 0;">
+            @endif
+            <div style="padding:14px 20px;">
+                <div style="{{ $titleStyle }}font-size:30px;line-height:1.15;">{{ $ticket['event_title'] }}</div>
+                <div style="font-size:13px;letter-spacing:2px;text-transform:uppercase;margin-top:8px;opacity:0.9;">{{ $ticket['starts_at'] }}</div>
+            </div>
         </td>
-        @endif
-        <td valign="top" style="padding:20px;background:#FFFFFF;color:#111827;">
-            @if ($layout !== 'band')
-            <div style="font-size:22px;font-weight:bold;line-height:1.25;margin-bottom:8px;color:#111827;">{{ $ticket['event_title'] }}</div>
-            @endif
-            @if ($ticket['notice'])
-            <div style="margin:8px 0 12px;padding:10px 12px;background:#FEF3C7;color:#78350F;border-radius:6px;font-weight:bold;">{{ $ticket['notice'] }}</div>
-            @endif
-            <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="font-size:14px;color:#111827;">
-                <tr><td style="padding:4px 0;color:#4B5563;width:110px;">When</td><td style="padding:4px 0;font-weight:bold;">{{ $ticket['starts_at'] }}</td></tr>
-                @if ($ticket['venue'])<tr><td style="padding:4px 0;color:#4B5563;">Where</td><td style="padding:4px 0;font-weight:bold;">{{ $ticket['venue'] }}</td></tr>@endif
-                <tr><td style="padding:4px 0;color:#4B5563;">Ticket</td><td style="padding:4px 0;font-weight:bold;">{{ $ticket['ticket_type'] }}</td></tr>
-                <tr><td style="padding:4px 0;color:#4B5563;">Price</td><td style="padding:4px 0;font-weight:bold;">{{ $ticket['price'] }}</td></tr>
-                <tr><td style="padding:4px 0;color:#4B5563;">Holder</td><td style="padding:4px 0;font-weight:bold;">{{ $ticket['holder'] }}</td></tr>
-                <tr><td style="padding:4px 0;color:#4B5563;">Ticket code</td><td style="padding:4px 0;font-weight:bold;font-family:'Courier New',monospace;">{{ $ticket['code'] }}</td></tr>
-                <tr><td style="padding:4px 0;color:#4B5563;">Order</td><td style="padding:4px 0;font-family:'Courier New',monospace;">{{ $ticket['order_code'] }}</td></tr>
-                <tr><td style="padding:4px 0;color:#4B5563;">Event</td><td style="padding:4px 0;font-family:'Courier New',monospace;">{{ $ticket['event_code'] }}</td></tr>
+        <td width="118" valign="top" style="width:118px;padding:0;border:1px solid {{ $t['accent'] }};border-left:3px dashed {{ $t['accent'] }};border-radius:0 12px 12px 0;background:{{ $stubBg }};color:{{ $pageFg }};">
+            <table role="presentation" cellpadding="0" cellspacing="0" width="100%">
+                <tr><td style="padding:10px 8px 0;text-align:center;">
+                    @if ($qr)
+                    <span style="display:inline-block;background:#FFFFFF;padding:4px;border:1px solid #E5E7EB;">{!! str_replace('width="240" height="240"', 'width="72" height="72"', $qr['markup']) !!}</span>
+                    @endif
+                    <div style="font-size:10px;letter-spacing:1px;margin-top:6px;">TICKET NO.</div>
+                    <div style="font-size:11px;font-weight:bold;font-family:'Courier New',monospace;">{{ $ticket['code'] }}</div>
+                </td></tr>
+                <tr><td style="padding:8px 0 10px;background:{{ $t['strip_css'] }};color:{{ $t['strip_fg'] }};text-align:center;">
+                    <div style="writing-mode:vertical-rl;font-size:16px;font-weight:bold;letter-spacing:4px;margin:0 auto;">ADMIT ONE</div>
+                </td></tr>
             </table>
-            @if ($qr)
-            <table role="presentation" cellpadding="0" cellspacing="0" style="margin:18px auto 4px;">
-                <tr><td style="background:#FFFFFF;padding:0;border:1px solid #E5E7EB;">{!! $qr['markup'] !!}</td></tr>
-            </table>
-            <div style="text-align:center;font-size:12px;color:#4B5563;">Show this QR at the gate. Do not share it.</div>
-            @endif
         </td>
     </tr>
-    <tr><td colspan="2" style="padding:10px 20px;background:#F9FAFB;color:#4B5563;font-size:11px;border-top:1px solid #E5E7EB;">
-        {{ $t['name'] }} theme · Valid once. Screenshots work, but whoever shows it first gets in.
+    @else
+    <tr><td style="padding:0;border:1px solid {{ $t['accent'] }};border-radius:12px;background:{{ $headerBg }};color:{{ $onGrad }};">
+        @if ($banner)
+        <img src="{{ $banner }}" alt="" width="640" style="display:block;width:100%;max-height:180px;object-fit:cover;object-position:{{ $headerPos }};border:0;border-radius:12px 12px 0 0;">
+        @endif
+        <div style="padding:16px 20px;text-align:center;">
+            <div style="{{ $titleStyle }}font-size:32px;line-height:1.15;">{{ $ticket['event_title'] }}</div>
+            <div style="font-size:13px;letter-spacing:2px;text-transform:uppercase;margin-top:8px;opacity:0.9;">{{ $ticket['starts_at'] }}</div>
+        </div>
+    </td></tr>
+    @endif
+    {{-- Class pill: "{CLASS} - ENTRY PASS". --}}
+    <tr><td colspan="2" style="padding:10px 0 2px;text-align:center;">
+        <span style="display:inline-block;padding:8px 22px;border-radius:999px;font-size:14px;font-weight:bold;letter-spacing:1px;{{ $pillStyle }}">{{ $classLabel }} - ENTRY PASS</span>
+    </td></tr>
+    {{-- Detail grid: Ticket ID / Date & Venue / Order ID / Venue / Name + phone / Price. --}}
+    <tr><td colspan="2" style="padding:10px 0 0;">
+        <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border:1px solid {{ $gridBorder }};border-radius:10px;border-collapse:separate;overflow:hidden;background:{{ $gridBg }};color:{{ $gridFg }};">
+            <tr>
+                <td width="50%" style="padding:10px 14px;border-bottom:1px solid {{ $gridBorder }};border-right:1px solid {{ $gridBorder }};"><div style="font-size:11px;letter-spacing:1px;color:{{ $gridMuted }};">TICKET ID</div><div style="font-size:16px;font-weight:bold;font-family:'Courier New',monospace;">{{ $ticket['code'] }}</div></td>
+                <td width="50%" style="padding:10px 14px;border-bottom:1px solid {{ $gridBorder }};"><div style="font-size:11px;letter-spacing:1px;color:{{ $gridMuted }};">DATE &amp; VENUE</div><div style="font-size:16px;font-weight:bold;">{{ $ticket['starts_at'] }}</div></td>
+            </tr>
+            <tr>
+                <td style="padding:10px 14px;border-bottom:1px solid {{ $gridBorder }};border-right:1px solid {{ $gridBorder }};"><div style="font-size:11px;letter-spacing:1px;color:{{ $gridMuted }};">ORDER ID</div><div style="font-size:16px;font-weight:bold;font-family:'Courier New',monospace;">{{ $ticket['order_code'] }}</div></td>
+                <td style="padding:10px 14px;border-bottom:1px solid {{ $gridBorder }};"><div style="font-size:11px;letter-spacing:1px;color:{{ $gridMuted }};">VENUE</div><div style="font-size:16px;font-weight:bold;">{{ $ticket['venue'] ?: '—' }}</div></td>
+            </tr>
+            <tr>
+                <td style="padding:10px 14px;border-right:1px solid {{ $gridBorder }};"><div style="font-size:11px;letter-spacing:1px;color:{{ $gridMuted }};">NAME</div><div style="font-size:16px;font-weight:bold;">{{ $holderLine }}</div></td>
+                <td style="padding:10px 14px;"><div style="font-size:11px;letter-spacing:1px;color:{{ $gridMuted }};">PRICE</div><div style="font-size:16px;font-weight:bold;">{{ $ticket['price'] }}</div></td>
+            </tr>
+        </table>
+    </td></tr>
+    @if ($ticket['notice'])
+    <tr><td colspan="2" style="padding:10px 0 0;"><div style="padding:10px 12px;background:#FEF3C7;color:#78350F;border-radius:6px;font-weight:bold;">{{ $ticket['notice'] }}</div></td></tr>
+    @endif
+    <tr><td colspan="2" style="padding:10px 0 0;font-size:12px;color:{{ $pageFg }};">The entry pass is not transferable and not for sale. The organizers are not liable in any way for any unauthorized and unethical purchase/sale or transfer of the pass by a third party.</td></tr>
+    {{-- Terms & Conditions + QR panel (the fixed 10 bullets from the designs). --}}
+    <tr><td colspan="2" style="padding:10px 0 0;">
+        <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border:1px solid {{ $termsBorder }};border-radius:10px;border-collapse:separate;overflow:hidden;background:{{ $termsBg }};color:{{ $termsFg }};">
+            <tr>
+                <td valign="top" style="padding:12px;">
+                    <div style="font-size:16px;font-weight:bold;color:{{ $t['accent'] }};margin-bottom:8px;">Terms &amp; Conditions</div>
+                    <ul style="margin:0;padding-left:18px;font-size:13px;line-height:1.55;color:{{ $termsFg }};">
+                        <li>One ticket admits one person only.</li>
+                        <li>Age limit: 16+. Valid ticket and photo ID required.</li>
+                        <li>Tickets are non-transferable, non-refundable &amp; non-resalable.</li>
+                        <li>Weapons, alcohol, drugs, tobacco/vapes, outside food &amp; drinks are prohibited.</li>
+                        <li>Bags, power banks, chargers &amp; Bluetooth speakers are not allowed.</li>
+                        <li>Security checks may be conducted at entry.</li>
+                        <li>No refund unless the event is cancelled.</li>
+                        <li>Management reserves the right to refuse entry or remove anyone causing disturbance or posing a security risk.</li>
+                        <li>CCTV, photography and videography will be in operation at the venue.</li>
+                        <li>Tickabo is responsible only for ticketing services. All event-related matters, including event management and decisions, are the responsibility of the Event Management Company.</li>
+                    </ul>
+                </td>
+                @if ($qr)
+                <td width="180" valign="top" style="width:180px;padding:16px;text-align:center;border-left:1px solid {{ $termsBorder }};">
+                    <span style="display:inline-block;background:#FFFFFF;padding:6px;border:1px solid #E5E7EB;">{!! str_replace('width="240" height="240"', 'width="140" height="140"', $qr['markup']) !!}</span>
+                    <div style="font-size:12px;color:{{ $termsMuted }};margin-top:8px;">Show this QR at the gate. Do not share it.</div>
+                </td>
+                @endif
+            </tr>
+        </table>
+    </td></tr>
+    {{-- Footer strip + Ticketing Partner line. --}}
+    <tr><td colspan="2" style="padding:10px 0 0;">
+        <div style="padding:10px 14px;border-radius:8px;background:{{ $grad }};color:{{ $onGrad }};text-align:center;font-size:15px;font-weight:bold;">{{ $ticket['event_title'] }} &nbsp;|&nbsp; {{ $ticket['starts_at'] }}</div>
+        <div style="text-align:center;font-size:14px;margin-top:12px;color:{{ $pageFg }};">Ticketing Partner: <b>Tickabo</b></div>
+        <div style="text-align:center;font-size:11px;margin-top:8px;color:{{ $pageFg }};opacity:0.75;">{{ $t['name'] }} theme · {{ $ticket['event_code'] }} · Valid once. Screenshots work, but whoever shows it first gets in.</div>
     </td></tr>
 </table>
 </body>

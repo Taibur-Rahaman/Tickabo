@@ -24,20 +24,30 @@ final class TicketRenderer
     {
         $event = Event::query()->findOrFail($ticket->event_id);
         $raw = $ticket->status === Ticket::STATUS_ISSUED ? $this->credentials->reveal($ticket) : null;
+        $details = $this->details($ticket, $event);
 
-        return $this->html($this->details($ticket, $event), TicketThemes::forEvent($event), BannerStore::dataUri($event->ticket_banner_path), $raw, $qrFormat);
+        // OD-042 (Fix 2): the ticket's own class gradient (General / VIP / …) rides in the theme.
+        // FINAL A4 TICKET SPEC: the full-page background (layer 1) rides with it, embedded.
+        $theme = TicketThemes::forEvent($event, $details['ticket_type']);
+
+        return $this->html($details, $theme, BannerStore::dataUri($event->ticket_banner_path), BannerStore::backgroundDataUri($theme['background_path'] ?? null), $raw, $qrFormat);
     }
 
     /** Organizer preview with sample data and a QR that is not a credential. */
-    public function preview(Event $event): string
+    public function preview(Event $event, ?string $class = null): string
     {
+        // Per-category preview (OD-042): the picker shows the saved design for the category
+        // being saved; General when no class is given (or an unknown one).
+        $class = in_array($class, TicketThemes::CLASSES, true) ? $class : 'General';
         $sample = [
             'event_title' => $event->title, 'venue' => $event->venue, 'starts_at' => $this->when($event->starts_at, $event->timezone),
-            'ticket_type' => 'General', 'price' => '৳1,500', 'holder' => 'Sample Holder', 'code' => 'TK-PREVIEW00',
+            'ticket_type' => $class, 'price' => '৳1,500', 'holder' => 'Sample Holder', 'phone' => '01XXXXXXXXX', 'code' => 'TK-PREVIEW00',
             'order_code' => 'OR-PREVIEW00', 'event_code' => $event->public_code ?? 'EV-DRAFT', 'notice' => 'Preview: this QR is not a ticket.',
         ];
 
-        return $this->html($sample, TicketThemes::forEvent($event), BannerStore::dataUri($event->ticket_banner_path), 'TICKABO-PREVIEW-NOT-A-TICKET', 'svg');
+        $theme = TicketThemes::forEvent($event, $class);
+
+        return $this->html($sample, $theme, BannerStore::dataUri($event->ticket_banner_path), BannerStore::backgroundDataUri($theme['background_path'] ?? null), 'TICKABO-PREVIEW-NOT-A-TICKET', 'svg');
     }
 
     public function details(Ticket $ticket, Event $event): array
@@ -48,7 +58,7 @@ final class TicketRenderer
             ->join('orders as o', 'o.id', '=', 't.order_id')
             ->join('users as u', 'u.id', '=', 't.holder_user_id')
             ->where('t.id', $ticket->id)
-            ->first(['oi.unit_price_minor', 'o.currency', 'tt.name as type', 'tt.is_complimentary', 'o.public_code as order_code', 'u.name as holder']);
+            ->first(['oi.unit_price_minor', 'o.currency', 'tt.name as type', 'tt.is_complimentary', 'o.public_code as order_code', 'u.name as holder', 'o.buyer_phone as phone']);
 
         $notice = match ($ticket->status) {
             Ticket::STATUS_CONSUMED => 'Used'.($ticket->consumed_at ? ' at '.$this->when($ticket->consumed_at, $event->timezone) : '').'.',
@@ -65,6 +75,7 @@ final class TicketRenderer
             'ticket_type' => $r->type,
             'price' => self::price((int) $r->unit_price_minor, (string) $r->currency, (bool) $r->is_complimentary),
             'holder' => $r->holder,
+            'phone' => $r->phone,
             'code' => $ticket->public_code,
             'order_code' => $r->order_code,
             'event_code' => $event->public_code,
@@ -88,7 +99,7 @@ final class TicketRenderer
         return Carbon::parse($at)->setTimezone($tz ?: 'Asia/Dhaka')->format('D j M Y, g:i A').' ('.($tz ?: 'Asia/Dhaka').')';
     }
 
-    private function html(array $ticket, array $theme, ?string $banner, ?string $qrValue, string $qrFormat): string
+    private function html(array $ticket, array $theme, ?string $banner, ?string $background, ?string $qrValue, string $qrFormat): string
     {
         $qr = null;
         if ($qrValue !== null) {
@@ -100,6 +111,6 @@ final class TicketRenderer
             $qr = ['markup' => $markup];
         }
 
-        return view('tickets.themed', ['ticket' => $ticket, 'theme' => $theme, 'banner' => $banner, 'qr' => $qr])->render();
+        return view('tickets.themed', ['ticket' => $ticket, 'theme' => $theme, 'banner' => $banner, 'background' => $background, 'qr' => $qr])->render();
     }
 }

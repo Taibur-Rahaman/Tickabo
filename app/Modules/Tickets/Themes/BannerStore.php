@@ -20,9 +20,84 @@ final class BannerStore
     /** @param  bool|null  $gdAvailable  null = detect (tests pass false to simulate a host without GD) */
     public function __construct(private readonly ?bool $gdAvailable = null) {}
 
+    /**
+     * FINAL A4 TICKET SPEC (owner 2026-11-28 ~09:10 +06, authoritative): the FULL-PAGE background
+     * image (layer 1). Same validation + GD re-encode as the header banner, but the print-width
+     * config (`ticket_themes.background`, store_max_width 2480 = A4 @ 300 DPI) and the
+     * `ticket-backgrounds/` prefix. The path is stored in `events.ticket_theme_colors`
+     * ['background_path'] (same JSON column as the other theme options, no migration) so a
+     * per-category design can override it; other stored keys survive. Admin + Moderator only —
+     * the organizer route does not exist (see AdminTicketThemeController::uploadBackground).
+     */
+    public function storeBackground(Event $event, UploadedFile $file): string
+    {
+        $old = TicketThemes::backgroundPath(is_array($event->ticket_theme_colors) ? $event->ticket_theme_colors : null);
+        $name = $this->storeImage($event, $file, 'background', 'ticket-backgrounds');
+        $colors = is_array($event->ticket_theme_colors) ? $event->ticket_theme_colors : [];
+        $colors['background_path'] = $name;
+        $event->forceFill(['ticket_theme_colors' => $colors])->save();
+        if ($old && $old !== $name) {
+            Storage::disk(config('ticket_themes.background.disk'))->delete($old);
+        }
+
+        return $name;
+    }
+
+    public function removeBackground(Event $event): bool
+    {
+        $colors = is_array($event->ticket_theme_colors) ? $event->ticket_theme_colors : [];
+        $path = $colors['background_path'] ?? null;
+        if (! is_string($path) || ! TicketThemes::isBackgroundPath($path)) {
+            return false;
+        }
+        Storage::disk(config('ticket_themes.background.disk'))->delete($path);
+        unset($colors['background_path']);
+        $event->forceFill(['ticket_theme_colors' => $colors === [] ? null : $colors])->save();
+
+        return true;
+    }
+
+    /** data: URI of a stored background image (for embedding), or null. */
+    public static function backgroundDataUri(?string $path): ?string
+    {
+        return self::dataUriFor($path, 'ticket-backgrounds');
+    }
+
+    /** data: URI of the stored image (for embedding), or null. */
+    public static function dataUri(?string $path): ?string
+    {
+        return self::dataUriFor($path, 'ticket-banners');
+    }
+
+    private static function dataUriFor(?string $path, string $prefix): ?string
+    {
+        if (! $path || ! preg_match('#^'.preg_quote($prefix, '#').'/[0-9a-f-]{36}/[A-Za-z0-9]{32}\.(png|jpg)$#', $path)) {
+            return null;
+        }
+        $disk = Storage::disk(config('ticket_themes.banner.disk'));
+        if (! $disk->exists($path)) {
+            return null;
+        }
+
+        return 'data:image/'.(str_ends_with($path, '.png') ? 'png' : 'jpeg').';base64,'.base64_encode((string) $disk->get($path));
+    }
+
     public function store(Event $event, UploadedFile $file): string
     {
-        $cfg = (array) config('ticket_themes.banner');
+        $name = $this->storeImage($event, $file, 'banner', 'ticket-banners');
+        $old = $event->ticket_banner_path;
+        $event->forceFill(['ticket_banner_path' => $name])->save();
+        if ($old && $old !== $name) {
+            Storage::disk(config('ticket_themes.banner.disk'))->delete($old);
+        }
+
+        return $name;
+    }
+
+    /** Shared GD validate + re-encode + store; returns the stored path (does not touch the model). */
+    private function storeImage(Event $event, UploadedFile $file, string $cfgKey, string $prefix): string
+    {
+        $cfg = (array) config('ticket_themes.'.$cfgKey);
         $fail = fn (string $m) => throw ValidationException::withMessages(['banner' => $m]);
         // Re-encoding needs GD. Without it, refuse cleanly (422) instead of failing with a PHP error (500).
         $gd = $this->gdAvailable ?? (function_exists('imagecreatetruecolor') && function_exists('imagecopyresampled')
@@ -72,13 +147,8 @@ final class BannerStore
         imagedestroy($src);
         imagedestroy($out);
 
-        $name = 'ticket-banners/'.$event->id.'/'.Str::random(32).($png ? '.png' : '.jpg');
+        $name = $prefix.'/'.$event->id.'/'.Str::random(32).($png ? '.png' : '.jpg');
         Storage::disk($cfg['disk'])->put($name, $bytes);
-        $old = $event->ticket_banner_path;
-        $event->forceFill(['ticket_banner_path' => $name])->save();
-        if ($old && $old !== $name) {
-            Storage::disk($cfg['disk'])->delete($old);
-        }
 
         return $name;
     }
@@ -92,19 +162,5 @@ final class BannerStore
         $event->forceFill(['ticket_banner_path' => null])->save();
 
         return true;
-    }
-
-    /** data: URI of the stored image (for embedding), or null. */
-    public static function dataUri(?string $path): ?string
-    {
-        if (! $path || ! preg_match('#^ticket-banners/[0-9a-f-]{36}/[A-Za-z0-9]{32}\.(png|jpg)$#', $path)) {
-            return null;
-        }
-        $disk = Storage::disk(config('ticket_themes.banner.disk'));
-        if (! $disk->exists($path)) {
-            return null;
-        }
-
-        return 'data:image/'.(str_ends_with($path, '.png') ? 'png' : 'jpeg').';base64,'.base64_encode((string) $disk->get($path));
     }
 }

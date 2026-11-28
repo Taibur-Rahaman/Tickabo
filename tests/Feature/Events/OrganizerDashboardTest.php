@@ -452,16 +452,17 @@ class OrganizerDashboardTest extends TestCase
     {
         $base = "/api/organizer/events/{$this->eventA->id}/ticket-theme";
         $catalogue = $this->as($this->hostA)->getJson('/api/organizer/ticket-themes')->assertOk()->json('data');
-        $this->assertContains('concert', array_column($catalogue['themes'], 'key'));
+        $this->assertContains('purple-stub', array_column($catalogue['themes'], 'key'));
+        $this->assertSame(['purple-stub', 'purple-full', 'maroon-gold', 'red-black', 'white-red'], array_column($catalogue['themes'], 'key'), 'the catalogue is the 5 design layouts');
         $this->assertNotEmpty($catalogue['custom']['layouts']);
         $this->assertArrayHasKey('max_kb', $catalogue['custom']['banner']);
 
         $this->as($this->hostA)->getJson($base)->assertOk()->assertJsonPath('data.explicit', false);
-        $this->as($this->hostA)->putJson($base, ['theme' => 'concert'])->assertOk()->assertJsonPath('data.theme.key', 'concert')->assertJsonPath('data.explicit', true);
-        $this->assertSame('concert', $this->eventA->fresh()->ticket_theme);
+        $this->as($this->hostA)->putJson($base, ['theme' => 'purple-stub'])->assertOk()->assertJsonPath('data.theme.key', 'purple-stub')->assertJsonPath('data.explicit', true);
+        $this->assertSame('purple-stub', $this->eventA->fresh()->ticket_theme);
 
         // Custom colours exactly as <input type="color"> gives them (lowercase hex).
-        $this->as($this->hostA)->putJson($base, ['theme' => 'custom', 'primary' => '#0a0a0a', 'accent' => '#ff5500', 'layout' => 'band'])
+        $this->as($this->hostA)->putJson($base, ['theme' => 'custom', 'primary' => '#0a0a0a', 'accent' => '#ff5500', 'layout' => 'stub'])
             ->assertOk()->assertJsonPath('data.theme.key', 'custom')->assertJsonPath('data.theme.primary', '#0A0A0A')->assertJsonPath('data.theme.has_banner', false);
 
         // The preview the page puts in its sandboxed iframe.
@@ -469,7 +470,7 @@ class OrganizerDashboardTest extends TestCase
         $this->assertStringContainsString('text/html', $preview->headers->get('Content-Type'));
         $this->assertStringContainsString('data-theme="custom"', $preview->getContent());
 
-        $this->as($this->hostB)->putJson($base, ['theme' => 'sports'])->assertForbidden();
+        $this->as($this->hostB)->putJson($base, ['theme' => 'red-black'])->assertForbidden();
         $this->assertSame('custom', $this->eventA->fresh()->ticket_theme);
     }
 

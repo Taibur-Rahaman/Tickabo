@@ -128,6 +128,12 @@ Route::withoutMiddleware('web')->group(function () {
         ->name('organizer.dashboard.event.page');
 });
 
+// OD-042 (Fix 2): the theme-select picker — one theme per event, picked by the organizer, changeable
+// by an admin. Public shell with no data in it, like /organizer/events/{event}/approval: it signs in
+// through /api/auth/login, checks the role with /api/auth/me and reads the ticket-theme API with the
+// bearer token. No session/cookie/CSRF middleware.
+Route::get('/organizer/events/{event}/theme', [\App\Modules\Tickets\Http\Controllers\TicketThemePageController::class, 'page'])->withoutMiddleware('web')->name('organizer.event-theme.page');
+
 // Task 27 (OD-034): Super Admin payment-gateway panel. Public shell with no data in it, like /organizer/history: it
 // signs in through /api/auth/login and reads /api/admin/payment-gateways with the bearer token, which only a Super
 // Admin can use. No session/cookie/CSRF middleware.
