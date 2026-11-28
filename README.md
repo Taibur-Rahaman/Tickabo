@@ -302,3 +302,14 @@ Details, the email-delivery gap and the open choices: `docs/OPEN_DECISIONS.md` (
 - Unknown code, draft, unpublished or cancelled event: 404. Once `starts_at` has passed the page still renders, marked as ended, with no buy button. A sold-out ticket type carries a sold-out badge; when no type can be bought right now there's no buy button. Availability rules are the home card's (`HomeEventCards`).
 - Files: `EventPageController`, `Services/EventPage` (Marketplace module), `resources/views/marketplace/event.blade.php`, an "Event page" block at the end of `public/marketplace-assets/site.css`, look in `design-system/pages/event.md`. `marketplace/layout.blade.php` gained optional sections so the bar links reach the home sections from another page. No migration, no new `.env` key, no new dependency.
 - Tests: `tests/Feature/Marketplace/EventPageTest.php`.
+
+## Phase 3.3 — organizer dashboard
+
+Two pages, one shell (`resources/views/organizer-dashboard.blade.php`, `public/organizer-assets/`). No new API endpoint, no migration, no new `.env` key, no build step.
+
+- `GET /organizer`: the organizer's own events (title, EV code, dates, venue, status) and a form that creates a draft through `POST /api/organizer/events`. "Request a new event" and "Payouts" are disabled "Coming soon" items.
+- `GET /organizer/events/{code}`: one own event, with a tab per section: ticket types and inventory, gates, Gate Codes, staff, orders and tickets, scans and validation stats, ticket theme (pick, custom colours, banner, preview), payment gateways. Every tab reads and writes the existing `/api/organizer/events/{event}/...` endpoints. The device list in the staff form comes from `GET /api/admin/devices`, which an organizer may already read for own devices.
+- Sign-in works like `/organizer/history`: the page signs in through `/api/auth/login` and keeps the token in memory, so a reload asks again. Moving between the two pages doesn't reload, so it doesn't.
+- Who gets in: after sign-in the page asks for its own URL with the bearer token. An account without the organizer role gets 403 and an `organizer.access_denied` audit row (customers, staff, Admin and Super Admin alike). Another organizer's event gets 403 and an audit row; an unknown code gets 404. Without a token both URLs return the sign-in shell with no data in it.
+- Not in the pages yet: publish / unpublish / cancel / edit event, refunds from the order list, deleting a gate. The API for each exists.
+- Tests: `tests/Feature/Events/OrganizerDashboardTest.php`.

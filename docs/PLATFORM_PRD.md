@@ -99,6 +99,24 @@ A signed-in customer opens `GET /account` and sees their own orders (newest firs
 
 Publication approval workflow remains an open decision.
 
+### 6.2.1 Organizer dashboard journey (Phase 3.3)
+
+This subsection describes the built organizer panel. It adds no requirement to 6.2.
+
+1. **Dashboard (`/organizer`).** The organizer signs in on the page and sees only their own events, each with its EV code, dates, venue and status. From here they create a draft event. "Request a new event" (admin approval, OD-037) and "Payouts" (Phase 4) are shown as "Coming soon" and do nothing yet.
+2. **Event (`/organizer/events/{EV code}`).** Opening an event shows one page for that event:
+   - Ticket types: add, change quantity, price and sale dates within the existing rules, deactivate, and see sold / held / left.
+   - Orders and tickets: who bought what, and each ticket's status.
+   - Ticket theme: pick a built-in theme or custom colours, upload a banner, see a preview.
+   - Payment gateways: choose which enabled gateways the event offers.
+3. **Staff and gates.** On the same event page the organizer:
+   - adds a gate for each entrance, renames it, or closes it;
+   - issues one Gate Code per gate (shown once) and hands it to the people scanning there, who sign in on `/scanner` and type it; revoking a code removes everyone who joined with it;
+   - sees who is assigned where, adds someone by hand to a gate and an approved device, or removes them with a reason;
+   - follows entry on the Scans tab: tickets sold, tickets let in, repeats and refusals, per gate.
+
+Staff never enter this panel (OD-037). A staff account that opens either page is refused with 403 and the attempt is audited; so is a customer, and so is an organizer asking for another organizer's event.
+
 ### 6.3 Gate validation
 
 1. Staff signs in on an approved device.

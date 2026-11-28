@@ -1,6 +1,5 @@
 <?php
 
-use App\Http\Controllers\OrganizerDashboardController;
 use App\Modules\Orders\Http\Controllers\PayoutRequestController;
 use App\Modules\Orders\Http\Controllers\RefundRequestController;
 use App\Modules\Orders\Http\Controllers\RefundRequestQueueController;
@@ -87,10 +86,16 @@ Route::withoutMiddleware('web')->group(function () {
         ->middleware(['auth:sanctum', 'active', 'throttle:30,1'])->name('organizer.history.csv');
 });
 
-// OD-040 (SAMPLE, pending owner approval): the organizer dashboard home — shell + own events list only. Public shell
-// with no data in it, like /organizer/history: it signs in through /api/auth/login, checks the role with /api/auth/me
-// and reads /api/organizer/events with the bearer token. No session/cookie/CSRF middleware.
-Route::get('/organizer', [OrganizerDashboardController::class, 'page'])->withoutMiddleware('web')->name('organizer.dashboard.page');
+// Phase 3.3: the organizer dashboard. Same shell pattern as /organizer/history: no data in the page, it signs in
+// through /api/auth/login and reads the existing /api/organizer/* endpoints with the bearer token. A request that
+// carries a bearer token is checked here too: organizer role only (403 + audit), own events only (403 + audit),
+// unknown event 404. No session/cookie/CSRF middleware. (Supersedes the OD-040 sample route for GET /organizer.)
+Route::withoutMiddleware('web')->group(function () {
+    Route::get('/organizer', [\App\Modules\Events\Http\Controllers\OrganizerDashboardController::class, 'dashboard'])
+        ->name('organizer.dashboard.page');
+    Route::get('/organizer/events/{code}', [\App\Modules\Events\Http\Controllers\OrganizerDashboardController::class, 'event'])
+        ->name('organizer.dashboard.event.page');
+});
 
 // Task 27 (OD-034): Super Admin payment-gateway panel. Public shell with no data in it, like /organizer/history: it
 // signs in through /api/auth/login and reads /api/admin/payment-gateways with the bearer token, which only a Super
