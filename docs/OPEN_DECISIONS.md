@@ -521,7 +521,7 @@ A payout-request record with a manual-disbursement workflow. The money is sent b
   - **No balance engine yet** (PM decision): nothing computes a balance or checks the amount against sales; the admin judges each request against the organizer's orders and history. Balance computation is a separate follow-up after a live gateway runs.
   - Also open from OD-029, unchanged: payout timing/SLA, the refund-when-balance-insufficient rule, fee treatment on refunds.
   - Several pending requests per organizer are allowed (the refund queue's one-per-order rule has no equivalent here). Say so if one open request at a time is wanted.
-  - No email on a status change, and no organizer-facing page until Phase 3.
+  - No email on a status change. Organizer-facing page: Phase 3.3 follow-up — the `GET /organizer` Payouts card is real (a form posting to `POST /api/organizer/payout-requests` plus the list from `GET /api/organizer/payout-requests`); "Request a new event" stays Coming soon until the approval flow lands.
 
 ## OD-041 — shared admin sign-in shell (Phase 3.5)
 

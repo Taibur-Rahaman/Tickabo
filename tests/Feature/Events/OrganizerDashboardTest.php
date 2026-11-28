@@ -492,32 +492,66 @@ class OrganizerDashboardTest extends TestCase
 
     // ------------------------------------------------------------------ coming-soon items
 
-    public function test_request_a_new_event_card_and_payouts_are_disabled_coming_soon_items(): void
+    public function test_request_a_new_event_card_is_a_disabled_coming_soon_item(): void
     {
         // Phase 3.1 (OD-037) built the real approval flow, so approval routes exist now — they are
-        // the second exception here, like the payout-requests routes below: the cards themselves
-        // still link nowhere (the xpath checks below + the script check at the end of this test
-        // carry the "links nowhere" rule). (Rebase note: the original asserted no `payout` route
-        // either, but Task 13 payout-requests routes landed in main (PR #26) after this patch was
-        // built — `api/*/payout-requests` + `GET /payout-requests` pre-exist and are simply not
-        // linked from these cards.)
+        // an exception here, like the payout-requests routes: the card itself still links nowhere
+        // (the xpath checks below + the script check at the end of this test carry the
+        // "links nowhere" rule). The payouts card is a real card now (see the test below) — only
+        // this one stays disabled.
         $uris = collect(Route::getRoutes())->map(fn ($r) => $r->uri());
         $this->assertFalse($uris->contains(fn ($u) => (bool) preg_match('#event-request|event_request#i', $u)));
 
         $x = $this->xpath($this->as($this->hostA)->get('/organizer')->assertOk()->getContent());
-        foreach (['requestEventCard' => 'Request a new event', 'payoutCard' => 'Payouts'] as $id => $heading) {
-            $card = $x->query('//*[@id="'.$id.'"]');
-            $this->assertSame(1, $card->length, $id);
-            $this->assertSame('true', $card->item(0)->getAttribute('aria-disabled'));
-            $this->assertSame($heading, trim($x->query('.//h2', $card->item(0))->item(0)->textContent));
-            $this->assertStringContainsString('Coming soon', $card->item(0)->textContent);
-            $this->assertSame(0, $x->query('.//a | .//form | .//input', $card->item(0))->length, "{$id} links nowhere and submits nothing");
-            $buttons = $x->query('.//button', $card->item(0));
-            $this->assertSame(1, $buttons->length);
-            $this->assertTrue($buttons->item(0)->hasAttribute('disabled'), "{$id} button is disabled");
+        $card = $x->query('//*[@id="requestEventCard"]');
+        $this->assertSame(1, $card->length);
+        $this->assertSame('true', $card->item(0)->getAttribute('aria-disabled'));
+        $this->assertSame('Request a new event', trim($x->query('.//h2', $card->item(0))->item(0)->textContent));
+        $this->assertStringContainsString('Coming soon', $card->item(0)->textContent);
+        $this->assertSame(0, $x->query('.//a | .//form | .//input', $card->item(0))->length, 'requestEventCard links nowhere and submits nothing');
+        $buttons = $x->query('.//button', $card->item(0));
+        $this->assertSame(1, $buttons->length);
+        $this->assertTrue($buttons->item(0)->hasAttribute('disabled'), 'requestEventCard button is disabled');
+        // The script has no approval call either.
+        $this->assertDoesNotMatchRegularExpression('#approval#i', $this->asset('organizer-assets/dashboard.js'));
+    }
+
+    public function test_payouts_card_is_a_real_card_wired_to_the_payout_requests_api(): void
+    {
+        $x = $this->xpath($this->as($this->hostA)->get('/organizer')->assertOk()->getContent());
+        $card = $x->query('//*[@id="payoutCard"]');
+        $this->assertSame(1, $card->length);
+        $this->assertFalse($card->item(0)->hasAttribute('aria-disabled'));
+        $this->assertStringNotContainsString('Coming soon', $card->item(0)->textContent);
+        $this->assertSame('Payouts', trim($x->query('.//h2', $card->item(0))->item(0)->textContent));
+
+        // A form that asks for a payout: amount, method, optional account details and event.
+        $form = $x->query('.//form[@id="payoutForm"]', $card->item(0));
+        $this->assertSame(1, $form->length);
+        foreach (['payoutAmount' => 'input', 'payoutMethod' => 'input', 'payoutDetails' => 'input', 'payoutEvent' => 'select'] as $id => $tag) {
+            $this->assertSame(1, $x->query('.//' . $tag . '[@id="' . $id . '"]', $card->item(0))->length, $id);
         }
-        // The script has no payout or approval call either.
-        $this->assertDoesNotMatchRegularExpression('#payout|approval#i', $this->asset('organizer-assets/dashboard.js'));
+        $buttons = $x->query('.//button[@type="submit"]', $card->item(0));
+        $this->assertSame(1, $buttons->length);
+        $this->assertFalse($buttons->item(0)->hasAttribute('disabled'), 'payout submit is enabled');
+        $this->assertSame(1, $x->query('.//ul[@id="payoutList"]', $card->item(0))->length);
+        $this->assertSame(1, $x->query('.//*[@id="payoutsEmpty"]', $card->item(0))->length);
+
+        // The script reads the list and posts a request through the existing organizer endpoints.
+        $script = $this->asset('organizer-assets/dashboard.js');
+        $this->assertStringContainsString('/organizer/payout-requests', $script);
+        $this->assertStringContainsString("method: 'POST'", $script);
+
+        // The endpoints behind the card, driven the way the card drives them.
+        $created = $this->as($this->hostA)->postJson('/api/organizer/payout-requests', [
+            'amount_minor' => 500000, 'method' => 'bKash 01711000111', 'event_id' => $this->eventA->id,
+        ])->assertCreated()->assertJsonPath('data.status', 'pending')->json('data.id');
+        $list = $this->as($this->hostA)->getJson('/api/organizer/payout-requests')->assertOk()->json('data');
+        $this->assertSame([$created], array_column($list, 'id'));
+        $this->assertSame($this->eventA->id, $list[0]['event']['id']);
+        $this->assertSame($this->eventA->public_code, $list[0]['event']['code']);
+        // Another organizer's requests stay invisible.
+        $this->as($this->hostB)->getJson('/api/organizer/payout-requests')->assertOk()->assertJsonPath('meta.total', 0);
     }
 
     // ------------------------------------------------------------------ pricing terms stay private
