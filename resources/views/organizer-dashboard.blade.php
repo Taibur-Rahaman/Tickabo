@@ -81,13 +81,19 @@
                     <button class="btn" type="button" disabled>Request a new event</button>
                 </div>
 
-                <div class="card soon" id="payoutCard" aria-disabled="true">
-                    <div class="row">
-                        <h2>Payouts</h2>
-                        <span class="pill">Coming soon</span>
-                    </div>
+                <div class="card" id="payoutCard">
+                    <h2>Payouts</h2>
                     <p class="muted small">Ask for your ticket sales to be paid out, and see past payouts.</p>
-                    <button class="btn" type="button" disabled>Request a payout</button>
+                    <form id="payoutForm" class="stack" autocomplete="off">
+                        <label>Amount (৳) <input id="payoutAmount" class="input" type="number" min="1" step="0.01" required></label>
+                        <label>Method <input id="payoutMethod" class="input" type="text" maxlength="255" placeholder="bKash, Nagad or bank" required></label>
+                        <label>Account details <input id="payoutDetails" class="input" type="text" maxlength="500" placeholder="Wallet or account number (optional)"></label>
+                        <label>Event <select id="payoutEvent" class="input"></select></label>
+                        <button class="btn primary" type="submit">Request a payout</button>
+                    </form>
+                    <p class="muted small">Requests are paid by hand — this records the request only.</p>
+                    <ul id="payoutList" class="payout-list" aria-label="Past payout requests"></ul>
+                    <p id="payoutsEmpty" class="empty" hidden>No payout requests yet.</p>
                 </div>
             </aside>
         </div>

@@ -297,6 +297,7 @@
             Array.from($('createForm').elements).forEach((f) => { f.disabled = orgs.length === 0; });
         }
         const loaded = await loadEvents();
+        if (loaded) await loadPayouts();
         if (loaded && !(S.me.organizer_memberships || []).some((o) => o.status === 'active')) {
             banner('Your organizer profile is not active, so new events cannot be created here.', 'warn');
         }
@@ -334,6 +335,7 @@
             ]));
         });
         $('eventsEmpty').hidden = S.events.length > 0;
+        options('payoutEvent', S.events.map((e) => ({ value: e.id, label: e.title })), 'Any event');
         const n = S.events.length;
         $('eventsInfo').textContent = n === 0 ? 'Nothing here yet.' : (n >= 100 ? 'Your 100 newest events.' : n + (n === 1 ? ' event' : ' events') + ', newest first.');
         return true;
@@ -354,6 +356,52 @@
             if (fail(r)) return;
             $('createForm').reset();
             if (await loadEvents()) banner('Draft created: ' + r.data.data.public_code + '. Open it to add ticket types and gates.', 'ok');
+        });
+    }
+
+    // ------------------------------------------------------------------ payouts
+
+    /** The organizer's own payout requests, newest first (GET /api/organizer/payout-requests). */
+    async function loadPayouts() {
+        const r = await api('/organizer/payout-requests');
+        if (fail(r)) return;
+        const items = r.data.data || [];
+        const list = $('payoutList');
+        list.textContent = '';
+        items.forEach((p) => {
+            list.appendChild(el('li', { class: 'payout' }, [
+                el('div', { class: 'payout-main' }, [
+                    el('span', { class: 'payout-amount', text: money(p.amount_minor) }),
+                    el('span', { class: 'muted small', text: (p.method || '') + (p.event && p.event.title ? ' · ' + p.event.title : '') }),
+                    el('span', { class: 'muted small', text: when(p.requested_at) }),
+                ]),
+                pill(label(p.status), p.status === 'sent' ? 'good' : (p.status === 'processing' ? 'warn' : 'quiet')),
+            ]));
+        });
+        $('payoutsEmpty').hidden = items.length > 0;
+    }
+
+    /** Asks for a payout (POST /api/organizer/payout-requests). The amount is typed in taka and sent as minor units. */
+    async function requestPayout(ev) {
+        ev.preventDefault();
+        const raw = $('payoutAmount').value.trim();
+        const taka = Number(raw);
+        if (!raw || isNaN(taka) || taka <= 0) { banner('Enter an amount above ৳0.', 'warn'); return; }
+        const minor = Math.round(taka * 100);
+        if (minor < 1) { banner('Enter an amount above ৳0.', 'warn'); return; }
+        const method = $('payoutMethod').value.trim();
+        if (!method) { banner('Enter how the payout should be sent.', 'warn'); return; }
+        const body = { amount_minor: minor, method };
+        const details = $('payoutDetails').value.trim();
+        if (details) body.details = details;
+        const eventId = $('payoutEvent').value;
+        if (eventId) body.event_id = eventId;
+        await busy($('payoutForm'), async () => {
+            const r = await api('/organizer/payout-requests', { method: 'POST', body });
+            if (fail(r)) return;
+            $('payoutForm').reset();
+            await loadPayouts();
+            banner('Payout requested.', 'ok');
         });
     }
 
@@ -965,6 +1013,7 @@
         window.addEventListener('popstate', () => { banner(''); render(); });
 
         $('createForm').addEventListener('submit', createEvent);
+        $('payoutForm').addEventListener('submit', requestPayout);
         document.querySelectorAll('#tabs .tab').forEach((t) => t.addEventListener('click', () => { banner(''); selectTab(t.dataset.tab); }));
 
         $('typeForm').addEventListener('submit', addType);
