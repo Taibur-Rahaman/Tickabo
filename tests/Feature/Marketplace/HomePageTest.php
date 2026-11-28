@@ -228,7 +228,7 @@ class HomePageTest extends TestCase
     public function test_cards_offer_google_and_apple_calendar_with_the_purchase_link(): void
     {
         $event = $this->makePublishedEvent('Calendar Event', '+4 days');
-        $purchase = url('/events/'.$event->public_code);
+        $purchase = url('/events/'.$event->public_code.'/checkout'); // calendar repoint: guest checkout, not the bare event page
 
         $response = $this->get('/');
 
@@ -251,7 +251,7 @@ class HomePageTest extends TestCase
         $body = str_replace("\r\n ", '', $response->getContent()); // unfold RFC 5545 lines
         $this->assertStringContainsString('BEGIN:VEVENT', $body);
         $this->assertStringContainsString('SUMMARY:ICS Event', $body);
-        $this->assertStringContainsString('URL:'.url('/events/'.$event->public_code), $body);
+        $this->assertStringContainsString('URL:'.url('/events/'.$event->public_code.'/checkout'), $body);
         $this->assertStringContainsString('DTSTART:'.$event->starts_at->copy()->utc()->format('Ymd\THis\Z'), $body);
 
         $this->get('/events/'.$draft->public_code.'/calendar.ics')->assertNotFound();

@@ -70,7 +70,8 @@ final class HomePage
         };
 
         // The link a buyer comes back to from their calendar. Samples point back at the preview itself.
-        $purchaseUrl = $sample ? url('/?preview=demo') : $card['url'];
+        // Real events point at guest checkout (Task 28 route): the old /events/{code} page does not exist yet.
+        $purchaseUrl = $sample ? url('/?preview=demo') : ($card['checkout_url'] ?? $card['url']);
         $calendarTitle = ($sample ? 'নমুনা (Sample): ' : '').$card['title'];
 
         return [
