@@ -13,7 +13,8 @@
     {{-- Self-hosted fonts (OFL, see fonts/OFL.txt). No third-party requests anywhere on the page. --}}
     <link rel="preload" href="/marketplace-assets/fonts/hind-siliguri-bengali-700-normal.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="/marketplace-assets/site.css?v={{ $assetVersion }}">
-    <script src="/marketplace-assets/site.js?v={{ $assetVersion }}" defer></script>
+    @if (empty($noScript))<script src="/marketplace-assets/site.js?v={{ $assetVersion }}" defer></script>@endif
+{{-- ^ pages with nothing to script (the /events list) set $noScript. This comment line also keeps the line break PHP drops after @endif. --}}
     {{-- Task 25: a page may add its own stylesheet/script (same folder, same no-third-party rule). Empty on the home page. --}}
     @yield('head')
     {{-- Task 28: pages that @push('head') (guest checkout / lookup) need the stack rendered too. --}}

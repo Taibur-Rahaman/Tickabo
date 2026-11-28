@@ -68,7 +68,7 @@
         @endif
 
         @if ($has_more)
-            <p class="more">আরও ইভেন্ট আছে। পুরো তালিকার পাতা আসছে শীঘ্রই।</p>
+            <p class="more">আরও ইভেন্ট আছে। <a href="{{ route('events.page') }}">পুরো তালিকা দেখুন</a></p>
         @endif
     </div>
 </main>

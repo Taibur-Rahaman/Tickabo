@@ -203,6 +203,30 @@ a { color: inherit; }
 .empty a { color: var(--text-strong); font-weight: 600; }
 .more { margin-top: var(--s-6); color: var(--text-muted); }
 
+/* ---- Full event list (/events): headline, search bar, pager. Flat: hairlines and pills, no effects. ---- */
+.list { padding-top: var(--s-7); }
+.list-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3) var(--s-4); margin-bottom: var(--s-5); }
+.list-head h1 { font-size: clamp(2.5rem, 6vw, 4rem); font-weight: 700; line-height: 1.1; }
+.list-count, .pager a, .pager span { display: inline-flex; align-items: center; padding: 0 16px; border: 1px solid var(--rule);
+    border-radius: var(--r-pill); background: var(--surface); font-size: var(--t-sm); font-weight: 600; }
+.list-count { min-height: 32px; }
+.find { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s-3) var(--s-4); margin-bottom: var(--s-6); padding: var(--s-4);
+    background: var(--surface); border: 1px solid var(--rule); border-radius: var(--r-card); }
+.find label { display: grid; gap: 4px; flex: 1 1 180px; font-size: var(--t-sm); font-weight: 600; }
+.find .find-q { flex: 3 1 260px; }
+.find input { width: 100%; min-height: 48px; padding: 0 14px; border: 1px solid var(--rule); border-radius: var(--r-btn);
+    font: 400 var(--t-md) var(--f-text); color: var(--text); background: var(--surface); }
+.find input:hover { border-color: var(--text-muted); }
+.btn--ink { background: var(--text); color: var(--surface); }
+.btn--ink:hover { background: #000; }
+.find-reset { display: inline-flex; align-items: center; min-height: 48px; font-size: var(--t-sm); font-weight: 600; color: var(--text); }
+.pager { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); margin-top: var(--s-6);
+    padding-top: var(--s-5); border-top: 1px solid var(--rule); font-size: var(--t-sm); color: var(--text-muted); }
+.pager a, .pager span { min-height: 44px; color: var(--text); text-decoration: none; }
+.pager a:hover { border-color: var(--text); }
+.pager span { color: var(--text-muted); background: none; }
+.list-none { padding: var(--s-5) 0; color: var(--text-muted); }
+
 /* ---- Calendar ---- */
 .cal-body { display: grid; gap: var(--s-4); }
 .cal-month, .cal-panel { border: 1px solid var(--line); border-radius: var(--r-panel); padding: var(--s-5); background: var(--surface); }
