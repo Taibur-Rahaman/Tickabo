@@ -206,11 +206,13 @@ class GuestCheckoutPageTest extends TestCase
             ->assertSee('value=""', false)->assertDontSee('alert(1)', false)->assertDontSee('someone@example.test');
     }
 
-    public function test_home_page_buy_button_opens_guest_checkout(): void
+    public function test_home_page_buy_button_opens_the_event_page(): void
     {
         $event = $this->event();
         $this->get('/')->assertOk()
-            ->assertSee('<a class="btn btn--buy" href="'.url('/events/'.$event->public_code.'/checkout').'">টিকিট কিনুন</a>', false);
+            // P1: the home card's buy action opens the event page (it exists now); the page's own
+            // buy button opens guest checkout (asserted in EventPageTest).
+            ->assertSee('<a class="btn btn--buy" href="'.url('/events/'.$event->public_code).'">টিকিট কিনুন</a>', false);
         // The home page itself is unchanged for its own anchors.
         $this->get('/')->assertSee('href="#events"', false)->assertSee('href="#organizer"', false);
     }

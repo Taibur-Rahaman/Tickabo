@@ -70,7 +70,7 @@ final class HomePage
         };
 
         // The link a buyer comes back to from their calendar. Samples point back at the preview itself.
-        // Real events point at guest checkout (Task 28 route): the old /events/{code} page does not exist yet.
+        // Real events point at guest checkout (Task 28 route): a calendar return goes straight to purchase.
         $purchaseUrl = $sample ? url('/?preview=demo') : ($card['checkout_url'] ?? $card['url']);
         $calendarTitle = ($sample ? 'নমুনা (Sample): ' : '').$card['title'];
 
@@ -79,7 +79,7 @@ final class HomePage
             'id' => 'ev-'.($card['code'] ?? 'sample-'.$index),
             'sample' => $sample,
             'url' => $sample ? null : $card['url'],
-            'buy_url' => $sample ? null : ($card['checkout_url'] ?? $card['url']), // Task 28: "টিকিট কিনুন" opens guest checkout
+            'buy_url' => $sample ? null : $card['url'], // P1: "টিকিট কিনুন" opens the event page; the page's own buy button opens guest checkout
             'title' => $card['title'],
             'venue' => $card['venue'],
             'poster' => 'p'.(abs(crc32((string) $card['title'])) % 6),

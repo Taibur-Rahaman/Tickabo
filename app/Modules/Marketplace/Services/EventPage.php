@@ -1,0 +1,143 @@
+<?php
+
+namespace App\Modules\Marketplace\Services;
+
+use App\Modules\Events\Models\Event;
+use App\Modules\Inventory\Models\TicketType;
+use App\Modules\Marketplace\Support\Bangla;
+use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
+use Illuminate\Support\Collection;
+
+/**
+ * P1: shapes one published event for the public event page (GET /events/{public_code}). No queries.
+ *
+ * The page shows title, date/time in the event's own timezone (OD-023: stored UTC, displayed in event tz), venue,
+ * ticket types with prices, and one buy button. Nothing else.
+ *
+ * State rules are the home card's (HomeEventCards), not new ones: a type has stock when available() > 0 and can be
+ * bought when it also isOnSale(); the event is buyable only in STATE_ON_SALE. One state is added on top, because the
+ * home page never lists a started event and this page still renders it: STATE_ENDED once starts_at has passed.
+ */
+final class EventPage
+{
+    public const STATE_ENDED = 'ended';
+
+    /** @param  Collection<int, TicketType>  $types  on_sale types of the event, cheapest first (the public API's rows) */
+    public static function build(Event $event, Collection $types, ?CarbonInterface $now = null): array
+    {
+        $now = CarbonImmutable::instance($now ?? now());
+        $tz = $event->timezone ?: 'Asia/Dhaka';
+        $starts = CarbonImmutable::instance($event->starts_at)->setTimezone($tz);
+        $ends = $event->ends_at ? CarbonImmutable::instance($event->ends_at)->setTimezone($tz) : null;
+        $ended = $starts->lt($now);
+
+        $rows = $types->map(fn (TicketType $t) => self::type($t, $tz, $ended))->values();
+        $state = $ended ? self::STATE_ENDED : self::state($rows);
+        $opensAt = $state === HomeEventCards::STATE_OPENS_LATER
+            ? $rows->where('state', HomeEventCards::STATE_OPENS_LATER)->min('opens_at')
+            : null;
+
+        // A started event with a known end still ahead is running, not over; say so instead of "ended".
+        $running = $ended && $ends !== null && $ends->gt($now);
+
+        [$stateLabel, $stateClass, $note] = match ($state) {
+            self::STATE_ENDED => [$running ? 'ইভেন্ট শুরু হয়ে গেছে' : 'ইভেন্ট শেষ হয়েছে', 'ended', 'এই ইভেন্টের টিকিট বিক্রি বন্ধ।'],
+            HomeEventCards::STATE_ON_SALE => ['টিকিট পাওয়া যাচ্ছে', 'on-sale', null],
+            HomeEventCards::STATE_SOLD_OUT => ['সব টিকিট শেষ', 'sold-out', 'এই ইভেন্টের সব টিকিট বিক্রি হয়ে গেছে।'],
+            HomeEventCards::STATE_OPENS_LATER => ['বিক্রি শুরু '.Bangla::dayMonth($opensAt), 'later',
+                'টিকিট বিক্রি শুরু হবে '.Bangla::dayMonth($opensAt).', '.Bangla::time($opensAt).'।'],
+            HomeEventCards::STATE_CLOSED => ['বিক্রি বন্ধ', 'closed', 'এই মুহূর্তে টিকিট বিক্রি বন্ধ।'],
+            default => ['টিকিট শীঘ্রই', 'closed', 'এই ইভেন্টের টিকিট এখনো বিক্রির জন্য খোলা হয়নি।'],
+        };
+
+        return [
+            'code' => $event->public_code,
+            'title' => $event->title,
+            'venue' => $event->venue,
+            'datetime' => $starts->toIso8601String(),
+            'date_text' => self::date($starts),
+            'time_text' => Bangla::time($starts),
+            'ends_text' => $ends === null || $ends->lte($starts) ? null : ($ends->isSameDay($starts)
+                ? Bangla::time($ends).' পর্যন্ত'
+                : self::date($ends).', '.Bangla::time($ends).' পর্যন্ত'),
+            'tz_label' => self::timezoneLabel($starts),
+            'state' => $state,
+            'state_label' => $stateLabel,
+            'state_class' => $stateClass,
+            'note' => $note,
+            'types' => $rows->map(fn (array $r) => array_diff_key($r, ['opens_at' => null]))->all(),
+            'buyable' => $state === HomeEventCards::STATE_ON_SALE,
+            // The checkout page is Task 28's (GET /events/{public_code}/checkout). This page only links to it.
+            'checkout_url' => url('/events/'.$event->public_code.'/checkout'),
+        ];
+    }
+
+    /** One ticket-type row. A badge appears only when the type cannot be bought right now; none once the event has started. */
+    private static function type(TicketType $t, string $tz, bool $ended): array
+    {
+        $hasStock = $t->available() > 0;
+        $opensAt = $t->sale_starts_at !== null && $t->sale_starts_at->isFuture()
+            ? CarbonImmutable::instance($t->sale_starts_at)->setTimezone($tz)
+            : null;
+
+        $state = match (true) {
+            ! $hasStock => HomeEventCards::STATE_SOLD_OUT,
+            $t->isOnSale() => HomeEventCards::STATE_ON_SALE,
+            $opensAt !== null => HomeEventCards::STATE_OPENS_LATER,
+            default => HomeEventCards::STATE_CLOSED,
+        };
+
+        [$badge, $badgeClass] = match (true) {
+            $ended, $state === HomeEventCards::STATE_ON_SALE => [null, null],
+            $state === HomeEventCards::STATE_SOLD_OUT => ['টিকিট শেষ', 'sold-out'],
+            $state === HomeEventCards::STATE_OPENS_LATER => ['বিক্রি শুরু '.Bangla::dayMonth($opensAt), 'later'],
+            default => ['বিক্রি বন্ধ', 'closed'],
+        };
+
+        return [
+            'name' => $t->name,
+            'price_text' => $t->price_minor === 0 ? 'ফ্রি' : Bangla::taka($t->price_minor),
+            'state' => $state,
+            'opens_at' => $state === HomeEventCards::STATE_OPENS_LATER ? $opensAt : null,
+            'badge' => $badge,
+            'badge_class' => $badgeClass,
+            'muted' => ! $ended && $state !== HomeEventCards::STATE_ON_SALE,
+        ];
+    }
+
+    /**
+     * The event's state before it starts, from its type rows: the same order of precedence as HomeEventCards::card,
+     * so this page and the home card can never disagree about whether an event can be bought.
+     *
+     * @param  Collection<int, array<string, mixed>>  $rows
+     */
+    private static function state(Collection $rows): string
+    {
+        $states = $rows->pluck('state');
+
+        return match (true) {
+            $rows->isEmpty() => HomeEventCards::STATE_NO_TICKETS,
+            $states->contains(HomeEventCards::STATE_ON_SALE) => HomeEventCards::STATE_ON_SALE,
+            $states->every(fn (string $s) => $s === HomeEventCards::STATE_SOLD_OUT) => HomeEventCards::STATE_SOLD_OUT,
+            $states->contains(HomeEventCards::STATE_OPENS_LATER) => HomeEventCards::STATE_OPENS_LATER,
+            default => HomeEventCards::STATE_CLOSED,
+        };
+    }
+
+    /** "১২ ডিসেম্বর ২০২৬, শনিবার". The year is shown because this page also renders past events. */
+    private static function date(CarbonInterface $date): string
+    {
+        return Bangla::dayMonth($date).' '.Bangla::digits($date->year).', '.Bangla::weekday($date);
+    }
+
+    /** Names the timezone the times are shown in: "বাংলাদেশ সময় (GMT+6)", or the zone itself, e.g. "Asia/Kolkata (GMT+5:30)". */
+    private static function timezoneLabel(CarbonInterface $at): string
+    {
+        $zone = $at->getTimezone()->getName();
+        $minutes = (int) round($at->getOffset() / 60);
+        $offset = ($minutes < 0 ? '-' : '+').intdiv(abs($minutes), 60).(abs($minutes) % 60 ? ':'.str_pad((string) (abs($minutes) % 60), 2, '0', STR_PAD_LEFT) : '');
+
+        return ($zone === 'Asia/Dhaka' ? 'বাংলাদেশ সময়' : str_replace('_', ' ', $zone)).' (GMT'.$offset.')';
+    }
+}

@@ -303,3 +303,65 @@ a { color: inherit; }
     *, *::before, *::after { animation: none !important; transition: none !important; }
     .card:hover { transform: none; }
 }
+
+/* ==== Event page: GET /events/{public_code} (P1). Rules: design-system/pages/event.md. ====
+   White page, near-black type, hairlines, one black action. The page re-points the semantic tokens on
+   <body class="page-event">, so the shared bar, footer, buttons and badges follow without new components.
+   No canvas, tilt or entrance motion here, and no script. */
+.page-event {
+    --ev-ink: #0A0A0A;
+    --ev-muted: #5C5C5C;
+    --ev-line: #E6E6E6;
+    --ev-fill: #F4F4F4;
+
+    --bg: #FFFFFF;
+    --surface: #FFFFFF;
+    --text: var(--ev-ink);
+    --text-muted: var(--ev-muted);
+    --brand: var(--ev-ink);
+    --on-brand: #FFFFFF;
+    --stage: #FFFFFF;
+    --on-stage: var(--ev-ink);
+    --on-stage-muted: var(--ev-muted);
+    --accent: var(--ev-ink);
+    --on-accent: #FFFFFF;
+    --rule: var(--ev-line);
+    --focus: var(--ev-ink);
+}
+.page-event .bar { border-bottom: 1px solid var(--rule); }
+
+.ev { padding: var(--s-7) 0 var(--s-8); outline: none; }
+/* Same side padding as the bar and footer at every width, so the headline lines up with the wordmark. */
+.ev-grid { display: grid; gap: var(--s-6); }
+.page-event .ev-grid { padding: 0 var(--s-4); }
+.ev-head { display: grid; align-content: start; gap: var(--s-4); min-width: 0; }
+.ev-title { font: 800 clamp(2.25rem, 6.4vw, 4.25rem)/1.16 var(--f-display); font-variation-settings: "opsz" 72; overflow-wrap: anywhere; }
+.ev-facts { display: grid; gap: var(--s-4); margin-top: var(--s-2); }
+.ev-facts dt { font-size: var(--t-sm); color: var(--text-muted); }
+.ev-facts dd { font-size: 1.1875rem; font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; }
+.ev-sub { display: block; font-size: var(--t-sm); font-weight: 400; color: var(--text-muted); }
+
+.ev-panel { align-self: start; display: grid; gap: var(--s-4); min-width: 0; padding: var(--s-5);
+    background: var(--surface); border: 1px solid var(--rule); border-radius: var(--r-card); }
+.ev-panel h2 { font-size: var(--t-lg); font-weight: 700; line-height: 1.3; }
+.ev-type { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-3); padding: var(--s-3) 0; border-top: 1px solid var(--rule); }
+.ev-type:last-child { border-bottom: 1px solid var(--rule); }
+.ev-type-name { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.ev-type-price { margin-left: auto; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ev-type--off .ev-type-name, .ev-type--off .ev-type-price { color: var(--text-muted); }
+.ev-cta { width: 100%; min-height: 52px; }
+.ev-cta:hover { background: #2B2B2B; }
+.ev-note { font-size: var(--t-sm); color: var(--text-muted); }
+
+/* Badges on this page are hairline pills. Unavailable states get a filled pill and a hollow dot, so the
+   difference never rests on colour. */
+.page-event .badge { border-width: 1px; border-color: var(--rule); background: var(--surface); color: var(--text); }
+.page-event .badge--sold-out, .page-event .badge--ended { background: var(--ev-fill); border-color: var(--ev-fill); }
+.page-event .badge--later, .page-event .badge--closed { color: var(--text-muted); }
+.page-event .badge--sold-out::before, .page-event .badge--ended::before, .page-event .badge--closed::before,
+.page-event .badge--later::before { background: none; box-shadow: inset 0 0 0 1.5px currentColor; }
+
+@media (min-width: 880px) {
+    .ev { padding-top: var(--s-8); }
+    .ev-grid { grid-template-columns: minmax(0, 1.25fr) minmax(320px, 420px); gap: var(--s-8); }
+}

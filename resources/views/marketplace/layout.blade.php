@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <meta name="theme-color" content="#FFFFFF">
+    <meta name="theme-color" content="@yield('theme_color', '#FFFFFF')">
     <title>@yield('title', 'Tickabo: বাংলাদেশের ইভেন্টের টিকিট')</title>
     <meta name="description" content="@yield('description', 'বাংলাদেশের ইভেন্ট, তারিখ ধরে: কোথায়, কখন, টিকিট আছে কি না আর দাম কত থেকে শুরু। পছন্দের ইভেন্ট নিজের ক্যালেন্ডারে রাখুন।')">
     @if (! empty($demo))
@@ -19,7 +19,7 @@
     {{-- Task 28: pages that @push('head') (guest checkout / lookup) need the stack rendered too. --}}
     @stack('head')
 </head>
-<body>
+<body class="@yield('body_class', 'page-home')">
 {{-- Task 28: pages other than the home page pass $home (the home page URL) and $skipHref/$skipText; the Task 25 section override still wins when a page defines it. --}}
 <a class="skip" href="@yield('skip-href', $skipHref ?? '#events')">@yield('skip-label', $skipText ?? 'ইভেন্টের তালিকায় যান')</a>
 
@@ -43,7 +43,7 @@
                 {{-- Task 28: on non-home pages $home is the home page URL, so these anchors lead back to it. --}}
                 <a href="{{ $home ?? '' }}#events">ইভেন্ট</a>
                 <a href="{{ $home ?? '' }}#calendar">ক্যালেন্ডার</a>
-                <a href="{{ $home ?? '' }}#organizer">আয়োজক হোন</a>
+                <a class="bar-host" href="{{ $home ?? '' }}#organizer">আয়োজক হোন</a>
                 <a href="{{ $home ?? '' }}#faq">প্রশ্ন</a>
             @endif
         </nav>

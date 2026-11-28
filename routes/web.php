@@ -7,6 +7,7 @@ use App\Modules\Orders\Http\Controllers\RefundRequestQueueController;
 use App\Modules\Audit\Http\Controllers\HistoryController;
 use App\Modules\Identity\Http\Controllers\ResetPasswordPageController;
 use App\Modules\Marketplace\Http\Controllers\CalendarFileController;
+use App\Modules\Marketplace\Http\Controllers\EventPageController;
 use App\Modules\Marketplace\Http\Controllers\GuestCheckoutPageController;
 use App\Modules\Tickets\Http\Controllers\AccountTicketPageController;
 use App\Modules\Tickets\Http\Controllers\CustomerAccountPageController;
@@ -21,6 +22,10 @@ use Illuminate\Support\Facades\Route;
 Route::get('/', HomePageController::class)->withoutMiddleware('web');
 // Task 22: "Add to Apple Calendar" (.ics with the ticket purchase link) for a published, upcoming event; 404 otherwise.
 Route::get('/events/{code}/calendar.ics', CalendarFileController::class)->withoutMiddleware('web')->middleware('throttle:public-read');
+// P1: the public event page the home card's "টিকিট কিনুন" links to. Published events only (404 otherwise); a started
+// event renders as ended with no buy button. Read-only and cookie-free like the home page. The buy button links to
+// /events/{public_code}/checkout, which is Task 28's route, not this one.
+Route::get('/events/{public_code}', EventPageController::class)->withoutMiddleware('web')->name('events.show');
 
 // Task 28 (OD-035): guest checkout, i.e. buy without an account. Public pages in the Task 22 design system; the order
 // itself is POST /api/guest/orders and the ticket lookup is POST /api/guest/orders/lookup (both public, rate limited).

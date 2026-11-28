@@ -293,3 +293,12 @@ A visitor can buy without an account: pick an event and tickets, give name, mobi
 6. Open `/tickets/lookup`, enter the order code and that email, and download the PDF tickets.
 
 Details, the email-delivery gap and the open choices: `docs/OPEN_DECISIONS.md` (OD-035).
+
+## P1 — public event page
+
+- New route: `GET /events/{public_code}` (web, named `events.show`). It's the page the home card's "টিকিট কিনুন" button links to; before this the link was a 404.
+- Server-rendered Blade, public, no sign-in, no session, no cookie (same as `GET /`). No new API endpoint: it reads the same rows as `GET /api/events/{code}` and `GET /api/events/{code}/ticket-types`.
+- Shows the title, date and time in the event's own timezone (OD-023: stored in UTC), venue, ticket types with prices, and one buy button. The buy button links to `/events/{public_code}/checkout`, which is Task 28's page; nothing about checkout is built here.
+- Unknown code, draft, unpublished or cancelled event: 404. Once `starts_at` has passed the page still renders, marked as ended, with no buy button. A sold-out ticket type carries a sold-out badge; when no type can be bought right now there's no buy button. Availability rules are the home card's (`HomeEventCards`).
+- Files: `EventPageController`, `Services/EventPage` (Marketplace module), `resources/views/marketplace/event.blade.php`, an "Event page" block at the end of `public/marketplace-assets/site.css`, look in `design-system/pages/event.md`. `marketplace/layout.blade.php` gained optional sections so the bar links reach the home sections from another page. No migration, no new `.env` key, no new dependency.
+- Tests: `tests/Feature/Marketplace/EventPageTest.php`.
