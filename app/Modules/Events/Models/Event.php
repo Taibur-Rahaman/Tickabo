@@ -23,9 +23,12 @@ class Event extends Model
     public const DEFAULT_VALIDATION_GRACE_MINUTES = 120;
     public const MAX_VALIDATION_GRACE_MINUTES = 1440; // 24h, the same cap as an offline snapshot
 
+    // OD-046: public discovery category, organizer-set. NULL = uncategorised (listed under "all" only, never under a category).
+    public const CATEGORIES = ['concert', 'show', 'meetup', 'workshop', 'conference', 'run', 'theatre', 'other'];
+
     protected $attributes = ['status' => self::STATUS_DRAFT, 'timezone' => 'Asia/Dhaka', 'validation_grace_minutes' => self::DEFAULT_VALIDATION_GRACE_MINUTES];
 
-    protected $fillable = ['organizer_id', 'title', 'venue', 'timezone', 'starts_at', 'ends_at', 'validation_grace_minutes', 'status', 'created_by'];
+    protected $fillable = ['organizer_id', 'title', 'venue', 'timezone', 'starts_at', 'ends_at', 'validation_grace_minutes', 'status', 'created_by', 'category'];
 
     protected function casts(): array
     {

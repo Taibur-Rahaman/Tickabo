@@ -25,6 +25,7 @@
         tab: 'types',
         gates: [], types: [], editingType: null, editingGate: null,
         staffPage: 1, ordersPage: 1, ticketsPage: 1, scansPage: 1,
+        connectCode: '',     // OD-047: the code typed to find a connect request; sent again with the answer
         catalogue: null,
     };
 
@@ -352,6 +353,7 @@
                 title: $('createTitle').value.trim(),
                 venue: $('createVenue').value.trim() || null,
                 starts_at: starts, ends_at: ends,
+                category: $('createCategory').value || null,
             } });
             if (fail(r)) return;
             $('createForm').reset();
@@ -412,6 +414,8 @@
         S.ev = { id, code, data: null };
         S.staffPage = S.ordersPage = S.ticketsPage = S.scansPage = 1;
         S.editingType = S.editingGate = null;
+        S.connectCode = '';
+        $('connectCode').value = '';
         $('typeEditForm').hidden = true;
         $('codeReveal').hidden = true;
         $('evTitle').textContent = code;
@@ -432,7 +436,20 @@
         status.className = tags[0].className;
         status.hidden = false;
         $('evMeta').textContent = range(e.starts_at, e.ends_at) + (e.venue ? ', ' + e.venue : '');
+        $('evCategory').value = e.category || '';
         await selectTab(S.tab);
+    }
+
+    /** OD-046: the event's home page category, through the existing event update endpoint. */
+    async function saveCategory(ev) {
+        ev.preventDefault();
+        if (!S.ev || !S.ev.data) return;
+        await busy($('categoryForm'), async () => {
+            const r = await api(eventApi(), { method: 'PATCH', body: { category: $('evCategory').value || null } });
+            if (fail(r)) { $('evCategory').value = S.ev.data.category || ''; return; }
+            S.ev.data.category = r.data.data.category || null;
+            banner(S.ev.data.category ? 'Category saved.' : 'Category removed.', 'ok');
+        });
     }
 
     const loaders = {
@@ -676,11 +693,79 @@
         if (await loadCodes()) banner('Code revoked. ' + removed + (removed === 1 ? ' person was' : ' people were') + ' removed from the gate.', 'ok');
     }
 
+    // ---- staff connect requests (OD-047)
+
+    /** People who tapped "connect as staff" in the scanner app. S.connectCode keeps a code-found request in the list. */
+    async function loadConnect() {
+        const r = await api(eventApi('/connect-requests' + (S.connectCode ? '?code=' + encodeURIComponent(S.connectCode) : '')));
+        if (fail(r)) return false;
+        const meta = r.data.meta || {};
+        $('connectLink').textContent = meta.staff_link || '';
+        const gates = activeGateOptions();
+        rows('connectBody', r.data.data || [], 'No connect requests are waiting.', (tr, c) => {
+            cell(tr, el('span', {}, [c.user.name || 'Unknown', el('span', { class: 'sub', text: c.user.email || '' })]));
+            cell(tr, c.device_name || 'Phone');
+            cell(tr, c.code, 'mono');
+            cell(tr, when(c.created_at), 'small');
+            const actions = document.createElement('td');
+            actions.className = 'actions-cell';
+            if (c.status === 'approved') {
+                cell(tr, el('span', {}, [(c.gate && c.gate.name) || '', el('span', { class: 'sub', text: 'Approved. Waiting for the phone.' })]));
+                actions.appendChild(el('button', { class: 'btn small danger', type: 'button', text: 'Take back', 'aria-label': 'Take back the yes for ' + (c.user.name || 'this person'), on: { click: () => declineConnect(c, true) } }));
+            } else {
+                const pick = el('select', { class: 'input', 'aria-label': 'Gate for ' + (c.user.name || 'this person') });
+                pick.appendChild(el('option', { value: '', text: gates.length ? 'Choose a gate' : 'Add a gate first' }));
+                gates.forEach((g) => pick.appendChild(el('option', { value: g.value, text: g.label })));
+                if (gates.length === 1) pick.value = gates[0].value;
+                cell(tr, pick);
+                actions.appendChild(el('button', { class: 'btn small primary', type: 'button', text: 'Approve', 'aria-label': 'Approve ' + (c.user.name || 'this person'), on: { click: () => approveConnect(c, pick.value) } }));
+                actions.appendChild(document.createTextNode(' '));
+                actions.appendChild(el('button', { class: 'btn small danger', type: 'button', text: 'Decline', 'aria-label': 'Decline ' + (c.user.name || 'this person'), on: { click: () => declineConnect(c, false) } }));
+            }
+            tr.appendChild(actions);
+        });
+        if (S.connectCode && meta.code_found === false) banner('No waiting request has that code. Check it on the person\'s phone.', 'warn');
+        return true;
+    }
+
+    async function approveConnect(c, gateId) {
+        if (!gateId) { banner('Choose the gate this person will scan at.', 'warn'); return; }
+        const body = { gate_id: gateId };
+        if (S.connectCode) body.code = S.connectCode;
+        const r = await api(eventApi('/connect-requests/' + c.id + '/approve'), { method: 'POST', body });
+        if (fail(r)) return;
+        S.connectCode = '';
+        $('connectCode').value = '';
+        if (await loadConnect()) banner('Approved ' + (c.user.name || 'the request') + ' for ' + gateName(gateId) + '. Their phone finishes the setup by itself; they then appear in the staff list.', 'ok');
+    }
+
+    async function declineConnect(c, takeBack) {
+        const who = c.user.name || 'this person';
+        const reason = await askReason(takeBack ? 'Take back the yes for ' + who + '?' : 'Decline ' + who + '?',
+            takeBack ? 'Their phone has not finished the setup yet, so nothing was granted. They can ask again.' : 'They are told the request was declined (not your reason) and can ask again.');
+        if (!reason) return;
+        const body = { reason };
+        if (S.connectCode) body.code = S.connectCode;
+        const r = await api(eventApi('/connect-requests/' + c.id + '/decline'), { method: 'POST', body });
+        if (fail(r)) return;
+        S.connectCode = '';
+        $('connectCode').value = '';
+        if (await loadConnect()) banner(takeBack ? 'Taken back. Nothing was granted.' : 'Request declined.', 'ok');
+    }
+
+    async function findConnect(ev) {
+        ev.preventDefault();
+        S.connectCode = $('connectCode').value.trim();
+        banner('');
+        await busy($('connectFind'), loadConnect);
+    }
+
     // ---- staff
 
     async function loadStaff() {
         if (!(await fetchGates())) return false;
         options('staffGate', activeGateOptions(), S.gates.length ? 'Choose a gate' : 'Add a gate first');
+        if (!(await loadConnect())) return false;
         const r = await api(eventApi('/staff?per_page=50&page=' + S.staffPage));
         if (fail(r)) return false;
         const list = r.data.data || [];
@@ -1029,7 +1114,14 @@
             catch (e) { banner('Could not copy. Select the code and copy it by hand.', 'warn'); }
         });
 
+        $('categoryForm').addEventListener('submit', saveCategory);
         $('staffForm').addEventListener('submit', addStaff);
+        $('connectFind').addEventListener('submit', findConnect);
+        $('connectRefresh').addEventListener('click', () => { banner(''); loadStaff(); });
+        $('connectLinkCopy').addEventListener('click', async () => {
+            try { await navigator.clipboard.writeText($('connectLink').textContent); banner('Staff link copied.', 'ok'); }
+            catch (e) { banner('Could not copy. Select the link and copy it by hand.', 'warn'); }
+        });
         paging('staff', 'staffPage', loadStaff);
 
         $('ordersFilter').addEventListener('submit', (ev) => ev.preventDefault());

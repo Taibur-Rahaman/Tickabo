@@ -6,6 +6,7 @@ use App\Modules\Audit\Services\AuditLogger;
 use App\Modules\Events\Services\OrganizerEventAccess;
 use App\Modules\Tickets\Services\TicketRenderer;
 use App\Modules\Tickets\Themes\BannerStore;
+use App\Modules\Tickets\Themes\ThemeSave;
 use App\Modules\Tickets\Themes\TicketThemes;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -54,51 +55,12 @@ final class TicketThemeController
     public function update(Request $request, string $event): JsonResponse
     {
         $model = $this->events->event($request->user(), $event, 'events.update', 'ticket_theme.update');
-        $data = $request->validate([
-            'theme' => ['required', 'string', Rule::in([...array_keys(TicketThemes::builtIn()), TicketThemes::CUSTOM])],
-            'primary' => ['exclude_unless:theme,'.TicketThemes::CUSTOM, 'required', 'string', 'regex:'.TicketThemes::HEX],
-            'accent' => ['exclude_unless:theme,'.TicketThemes::CUSTOM, 'required', 'string', 'regex:'.TicketThemes::HEX],
-            'layout' => ['exclude_unless:theme,'.TicketThemes::CUSTOM, 'nullable', Rule::in(TicketThemes::layouts())],
-            // Display options (OD-042, owner rules 2026-11-28): manual text colour, header fit,
-            // page size. Optional on every call; a theme change never wipes them (mergeThemeColors).
-            // FINAL A4 TICKET SPEC (owner 2026-11-28 ~09:10 +06): glass opacity, background fit /
-            // position, header position — same optional pattern, same merge.
-            'text_color' => ['nullable', 'string', Rule::in(TicketThemes::TEXT_COLORS)],
-            'fit' => ['nullable', 'string', Rule::in(TicketThemes::FITS)],
-            'page_size' => ['nullable', 'string', Rule::in(TicketThemes::PAGE_SIZES)],
-            'glass_opacity' => ['nullable', 'integer', 'min:0', 'max:100'],
-            'background_fit' => ['nullable', 'string', Rule::in(TicketThemes::BACKGROUND_FITS)],
-            'background_position' => ['nullable', 'string', Rule::in(TicketThemes::BACKGROUND_POSITIONS)],
-            'header_position' => ['nullable', 'string', Rule::in(TicketThemes::HEADER_POSITIONS)],
-            // Per-category save (OD-042, owner rule 2026-11-28): when `class` is given, the design
-            // is saved for that ticket category only (mergeClassDesign); the event-level theme is
-            // left alone and stays the default for classes without a saved design.
-            'class' => ['nullable', 'string', Rule::in(TicketThemes::CLASSES)],
-        ]);
-        $custom = $data['theme'] === TicketThemes::CUSTOM
-            ? ['primary' => strtoupper($data['primary']), 'accent' => strtoupper($data['accent']), 'layout' => $data['layout'] ?? 'stub']
-            : null;
-        $options = array_filter([
-            'text_color' => $data['text_color'] ?? null,
-            'fit' => $data['fit'] ?? null,
-            'page_size' => $data['page_size'] ?? null,
-            'glass_opacity' => $data['glass_opacity'] ?? null,
-            'background_fit' => $data['background_fit'] ?? null,
-            'background_position' => $data['background_position'] ?? null,
-            'header_position' => $data['header_position'] ?? null,
-        ], fn ($v) => $v !== null);
-        $before = $model->ticket_theme;
-        if (($data['class'] ?? null) !== null) {
-            $model->forceFill(['ticket_theme_colors' => TicketThemes::mergeClassDesign($model->ticket_theme_colors, $data['class'], $data['theme'], $custom, $options)])->save();
-            $this->audit->record('event.ticket_theme_updated', 'success', $request->user()->id, 'event', $model->id,
-                ['theme' => $data['theme'], 'class' => $data['class'], 'previous' => $before] + ($custom ?? []) + $options);
-        } else {
-            $model->forceFill(['ticket_theme' => $data['theme'], 'ticket_theme_colors' => TicketThemes::mergeThemeColors($model->ticket_theme_colors, $custom, $options)])->save();
-            $this->audit->record('event.ticket_theme_updated', 'success', $request->user()->id, 'event', $model->id,
-                ['theme' => $data['theme'], 'previous' => $before] + ($custom ?? []) + $options);
-        }
+        $saved = ThemeSave::apply($model, $request->validate(ThemeSave::rules()));
+        $this->audit->record('event.ticket_theme_updated', 'success', $request->user()->id, 'event', $model->id,
+            ['theme' => $saved['theme']] + ($saved['class'] !== null ? ['class' => $saved['class']] : [])
+            + ['previous' => $saved['previous']] + ($saved['custom'] ?? []) + $saved['options']);
 
-        return response()->json(['data' => $this->present($model->fresh())]);
+        return response()->json(['data' => $this->present($saved['event'])]);
     }
 
     public function uploadBanner(Request $request, string $event): JsonResponse
@@ -146,10 +108,8 @@ final class TicketThemeController
     public function preview(Request $request, string $event): Response
     {
         $model = $this->events->event($request->user(), $event, 'events.view', 'ticket_theme.preview');
-        $class = $request->query('class');
-        $class = in_array($class, TicketThemes::CLASSES, true) ? $class : 'General';
 
-        return CustomerTicketController::htmlResponse($this->renderer->preview($model, $class));
+        return CustomerTicketController::htmlResponse($this->renderer->preview($model, ThemeSave::previewClass($model, $request->query('class'))));
     }
 
     private function present($event): array
@@ -171,11 +131,15 @@ final class TicketThemeController
             'asset_specs' => TicketThemes::assetSpecs(),
             'header_background_presets' => TicketThemes::headerBackgroundPresets(),
             'display_options' => $options = TicketThemes::displayOptions($event->ticket_theme_colors),
-            'text_color_resolved' => TicketThemes::resolveTextColor($theme, $event->ticket_banner_path, $options['text_color']),
+            // The colour of text placed over the header image (banner-aware). Named apart from
+            // `theme.text_color_resolved`, which is the BODY text colour and follows the page
+            // background: the two used to share one name and could disagree.
+            'header_text_color' => TicketThemes::resolveTextColor($theme, $event->ticket_banner_path, $options['text_color']),
             // Per-category saved designs (OD-042): the picker shows which categories already have
             // their own design, and the Save step picks the category to save for.
-            'classes' => TicketThemes::CLASSES,
+            'classes' => ThemeSave::classNames($event),
             'class_designs' => TicketThemes::classDesigns($event->ticket_theme_colors),
+            'class_backgrounds' => TicketThemes::classBackgrounds($event->ticket_theme_colors),
             'themes' => collect(TicketThemes::builtIn())->map(function ($t, $key) {
                 $resolved = TicketThemes::resolve($key, null);
 

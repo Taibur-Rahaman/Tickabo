@@ -26,8 +26,9 @@ final class HomePage
     /**
      * @param  list<array<string, mixed>>  $cards  from HomeEventCards::fromListing or DemoEvents::cards, soonest first
      * @param  bool  $demo  sample cards: no purchase links; calendar files come from the demo preview itself
+     * @param  bool  $alwaysCalendar  OD-046 home page: render this month's calendar even when there are no events
      */
-    public static function build(array $cards, bool $hasMore, bool $demo = false, ?CarbonImmutable $now = null): array
+    public static function build(array $cards, bool $hasMore, bool $demo = false, ?CarbonImmutable $now = null, bool $alwaysCalendar = false): array
     {
         $now ??= CarbonImmutable::now(self::DISPLAY_TZ);
         $today = $now->setTimezone(self::DISPLAY_TZ)->startOfDay();
@@ -46,11 +47,28 @@ final class HomePage
             'hero_count' => $inTwoWeeks > 0
                 ? 'সামনের ১৪ দিনে '.Bangla::count($inTwoWeeks).' ইভেন্ট'
                 : ($tickets === [] ? null : 'সামনে '.Bangla::count(count($tickets)).' ইভেন্ট'),
-            'calendar' => self::calendar($tickets, $today),
+            'calendar' => self::calendar($tickets, $today, $alwaysCalendar),
             // Hero pill: true only when at least one listed event can be bought right now.
             'on_sale_now' => in_array(HomeEventCards::STATE_ON_SALE, array_column($tickets, 'state'), true),
             'has_more' => $hasMore,
         ];
+    }
+
+    /**
+     * OD-046: display rows for cards that are not the page's main list (the featured slider, a filtered grid),
+     * without building a calendar for them.
+     *
+     * @param  list<array<string, mixed>>  $cards
+     * @return list<array<string, mixed>>
+     */
+    public static function cards(array $cards): array
+    {
+        $out = [];
+        foreach (array_values($cards) as $i => $card) {
+            $out[] = self::present($card, $i, false);
+        }
+
+        return $out;
     }
 
     private static function present(array $card, int $index, bool $demo): array
@@ -100,15 +118,29 @@ final class HomePage
             'state_label' => $stateLabel,
             'state_class' => $stateClass,
             'buyable' => $card['state'] === HomeEventCards::STATE_ON_SALE,
+            // OD-046 (redesigned home page). The keys above are unchanged for the ?preview=demo view and /events.
+            // Wording (badges, buttons) is NOT decided here: the view picks its admin-editable texts by 'state'.
+            'code' => $sample ? null : ($card['code'] ?? null),
+            'category' => $card['category'] ?? null,
+            'artwork' => ($card['artwork'] ?? []) + ['header' => null, 'footer' => null, 'promo' => null],
+            'badge_day' => Bangla::digits($starts->day),
+            'badge_month' => Bangla::monthShort($starts),
+            'date_long' => Bangla::dayMonth($starts).' '.Bangla::digits($starts->year),
+            'is_free' => $price === 0,
+            'price_amount' => $price === null || $price === 0 ? null : Bangla::taka($price),
+            'opens_date' => $card['state'] === HomeEventCards::STATE_OPENS_LATER && isset($card['opens_at']) ? Bangla::dayMonth($card['opens_at']) : null,
             'gcal_url' => CalendarLinks::google($calendarTitle, $card['venue'], $starts, $ends, $purchaseUrl),
             'ics_url' => $demo ? '/?preview=demo&ics='.$index : ($sample ? null : url('/events/'.$card['code'].'/calendar.ics')),
         ];
     }
 
-    /** Month grids from this month to the last listed event's month (at most CALENDAR_MAX_MONTHS), plus day panels. */
-    private static function calendar(array $tickets, CarbonImmutable $today): ?array
+    /**
+     * Month grids from this month to the last listed event's month (at most CALENDAR_MAX_MONTHS), plus day panels.
+     * With no events: null, unless $always (OD-046 home page), which then gets this month with no day panels.
+     */
+    private static function calendar(array $tickets, CarbonImmutable $today, bool $always = false): ?array
     {
-        if ($tickets === []) {
+        if ($tickets === [] && ! $always) {
             return null;
         }
 
@@ -120,7 +152,7 @@ final class HomePage
         $dayKeys = array_keys($byDay);
 
         $first = $today->setDate($today->year, $today->month, 1);
-        $last = CarbonImmutable::parse(end($dayKeys), self::DISPLAY_TZ);
+        $last = $dayKeys === [] ? $today : CarbonImmutable::parse(end($dayKeys), self::DISPLAY_TZ);
         $months = [];
         for ($m = $first; count($months) < self::CALENDAR_MAX_MONTHS && $m->format('Y-m') <= $last->format('Y-m'); $m = $m->addMonths(1)) {
             $lead = ($m->dayOfWeek + 1) % 7; // Saturday-first grid
@@ -160,12 +192,14 @@ final class HomePage
             ];
         }
 
+        $selected = $dayKeys[0] ?? $today->format('Y-m-d');
+
         return [
             'week_head' => self::WEEK_HEAD,
             'months' => $months,
             'panels' => $panels,
-            'selected' => $dayKeys[0],
-            'selected_month' => substr($dayKeys[0], 0, 7),
+            'selected' => $selected,
+            'selected_month' => substr($selected, 0, 7),
         ];
     }
 }

@@ -68,6 +68,15 @@
                     <label>Venue <input id="createVenue" class="input" type="text" maxlength="200"></label>
                     <label>Starts <input id="createStarts" class="input" type="datetime-local" required></label>
                     <label>Ends <input id="createEnds" class="input" type="datetime-local" required></label>
+                    {{-- OD-046: where the event is listed on the public home page. The list is Event::CATEGORIES. --}}
+                    <label>Category (optional)
+                        <select id="createCategory" class="input">
+                            <option value="">No category</option>
+                            @foreach (\App\Modules\Events\Models\Event::CATEGORIES as $category)
+                                <option value="{{ $category }}">{{ ucfirst($category) }}</option>
+                            @endforeach
+                        </select>
+                    </label>
                     <p class="muted small">Times are in this device's time zone.</p>
                     <button class="btn primary" type="submit">Create draft</button>
                 </form>
@@ -108,6 +117,19 @@
             <span id="evStatus" class="pill"></span>
         </p>
         <p id="evMeta" class="lead muted"></p>
+        {{-- OD-046: the event's home page category. Saved through the existing PATCH /api/organizer/events/{event}. --}}
+        <form id="categoryForm" class="card inline" autocomplete="off">
+            <label>Home page category
+                <select id="evCategory" class="input">
+                    <option value="">No category</option>
+                    @foreach (\App\Modules\Events\Models\Event::CATEGORIES as $category)
+                        <option value="{{ $category }}">{{ ucfirst($category) }}</option>
+                    @endforeach
+                </select>
+            </label>
+            <button class="btn" type="submit">Save category</button>
+            <span class="muted small">Decides which category filter on the public home page shows this event. With no category it is listed under all events only.</span>
+        </form>
 
         <nav id="tabs" class="tabs" aria-label="Event sections">
             <button type="button" class="tab" data-tab="types">Ticket types</button>
@@ -202,6 +224,23 @@
         <div class="panel" id="panel-staff" hidden>
             <h2>Staff</h2>
             <p class="muted small">People who can scan tickets at this event. Staff only scan; they cannot open this panel. The quick way to add someone is a Gate Code.</p>
+            {{-- OD-047: people who tapped "connect as staff" in the scanner app. Approving one picks the gate; their phone then sets itself up. --}}
+            <div id="connectBox" class="card">
+                <h3>Connect requests</h3>
+                <p class="muted small">People who signed in to the scanner app and tapped the connect button. Pick a gate and approve: their phone sets itself up for that gate, with nothing to type. A request shows up here when the person opened this event's staff link, has worked one of your events before, or shows you the code on their phone.</p>
+                <p class="small">Staff link for this event: <span id="connectLink" class="mono"></span> <button id="connectLinkCopy" class="btn small" type="button">Copy link</button></p>
+                <form id="connectFind" class="inline" autocomplete="off">
+                    <label>Code on the person's phone <input id="connectCode" class="input mono" type="text" maxlength="12" placeholder="SC-XXXXXX" spellcheck="false" autocapitalize="characters"></label>
+                    <button class="btn" type="submit">Find request</button>
+                    <button id="connectRefresh" class="btn ghost" type="button">Refresh</button>
+                </form>
+                <div class="scroll">
+                    <table class="table">
+                        <thead><tr><th>Person</th><th>Phone</th><th>Code</th><th>Asked</th><th>Gate</th><th></th></tr></thead>
+                        <tbody id="connectBody"></tbody>
+                    </table>
+                </div>
+            </div>
             <p id="staffInfo" class="muted small"></p>
             <div class="scroll">
                 <table class="table">
@@ -335,7 +374,7 @@
     </section>
 </main>
 
-{{-- One shared dialog for every action that needs a written reason (revoking a Gate Code or a staff member). --}}
+{{-- One shared dialog for every action that needs a written reason (revoking a Gate Code or a staff member, declining a connect request). --}}
 <dialog id="reasonDialog" class="dialog">
     <form id="reasonForm" method="dialog" class="stack">
         <h2 id="reasonTitle"></h2>

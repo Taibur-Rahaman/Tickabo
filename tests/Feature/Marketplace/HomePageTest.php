@@ -73,7 +73,8 @@ class HomePageTest extends TestCase
             // P1: the buy action opens the event page for the event (it exists now); the page's own buy button opens guest checkout.
             $response->assertSee('href="'.url('/events/'.$event->public_code).'"', false);
         }
-        $response->assertSee('card--lead', false);
+        // OD-046 (redesign): one card per event in the grid; the old lead-card layout is gone.
+        $this->assertSame(3, substr_count($response->getContent(), '<article class="card"'));
         $this->assertNoMarketplaceSamples($response);
     }
 
@@ -118,9 +119,10 @@ class HomePageTest extends TestCase
         $response = $this->get('/');
 
         $response->assertOk()
-            ->assertSee('শুরু ৳১,২০০ থেকে')
+            // OD-046 (redesign): the design's price wording, "৳ … থেকে" and "ফ্রি (রেজিস্ট্রেশন প্রয়োজন)".
+            ->assertSee('৳১,২০০ <small>থেকে</small>', false)
             ->assertDontSee('৳২,৫০০')
-            ->assertSee('ফ্রি টিকিট')
+            ->assertSee('ফ্রি <small>(রেজিস্ট্রেশন প্রয়োজন)</small>', false)
             ->assertSee('টিকিট পাওয়া যাচ্ছে');
     }
 
@@ -132,8 +134,12 @@ class HomePageTest extends TestCase
 
         $response->assertOk()
             ->assertSee('এখনো কোনো ইভেন্ট প্রকাশিত হয়নি')
-            ->assertDontSee('class="card', false)
-            ->assertDontSee('id="calendar"', false)
+            ->assertDontSee('<article class="card', false)
+            // OD-046 (redesign): the calendar stays on the page and says the date has no events.
+            ->assertSee('id="calendar"', false)
+            ->assertSee('এই তারিখে কোনো ইভেন্ট নেই।')
+            ->assertDontSee('data-panel="', false)
+            ->assertDontSee('data-slider', false)
             ->assertSee('id="organizer"', false)
             ->assertDontSee('Old Event');
         $this->assertNoMarketplaceSamples($response);
@@ -146,7 +152,8 @@ class HomePageTest extends TestCase
         $this->assertNoMarketplacePricingTerms($this->get('/')->assertOk()->getContent(), 'GET /');
         $this->assertNoMarketplacePricingTerms($this->get('/?preview=demo')->assertOk()->getContent(), 'GET /?preview=demo');
 
-        foreach (['site.css', 'site.js', 'icon.svg'] as $asset) {
+        // OD-046: the redesigned page's own stylesheet, script and built-in pictures are public assets too.
+        foreach (['site.css', 'site.js', 'icon.svg', 'home.css', 'home.js', 'artwork/default-header.svg', 'artwork/default-footer.svg', 'artwork/default-promo.svg'] as $asset) {
             $this->assertNoMarketplacePricingTerms((string) file_get_contents(public_path('marketplace-assets/'.$asset)), $asset, str_ends_with($asset, '.css'));
         }
         $this->assertNoMarketplacePricingTerms((string) file_get_contents(base_path('design-system/MASTER.md')), 'design-system/MASTER.md');
@@ -220,9 +227,12 @@ class HomePageTest extends TestCase
         $response->assertOk()
             ->assertSee('id="calendar"', false)
             ->assertSee('data-panel="'.$dayOne.'"', false)
-            ->assertSee('২টি ইভেন্ট')
-            ->assertSee('পরের তারিখগুলো');
-        $this->assertSame(2, substr_count($response->getContent(), 'class="cal-panel"'));
+            ->assertSee('২টি ইভেন্ট');
+        // OD-046 (redesign): one calendar, a day panel per date that has events, and every date a button.
+        $html = $response->getContent();
+        $this->assertSame(1, substr_count($html, 'class="cal-panel"'));
+        $this->assertSame(2, substr_count($html, '<div class="cal-day" data-panel="'));
+        $this->assertMatchesRegularExpression('#<button type="button" data-day="'.$dayOne.'"[^>]*class="day has[^"]*"#', $html);
     }
 
     public function test_cards_offer_google_and_apple_calendar_with_the_purchase_link(): void
@@ -278,10 +288,13 @@ class HomePageTest extends TestCase
 
         $response->assertOk()
             ->assertSee('id="organizer"', false)
-            ->assertSee('ইভেন্ট আয়োজক হোন')
-            ->assertSee('এক কোডে গেট স্টাফ')
-            ->assertSee('name="email"', false)
-            ->assertSee('সাইন আপ করুন');
+            // OD-046 (redesign): the design's organizer panel. Signing up happens on /organizers (the live
+            // flow, Task 25); the home page has no sample sign-up form any more.
+            ->assertSee('আপনি কি ইভেন্ট আয়োজন করেন?')
+            ->assertSee('নিজস্ব টিকিট ডিজাইন ও QR চেক-ইন')
+            ->assertSee('<a class="btn btn-purple" href="/organizers">আয়োজক হিসেবে যোগ দিন →</a>', false);
+        $this->assertSame(1, preg_match('#<section class="block wrap" id="organizer".*?</section>#s', $response->getContent(), $panel));
+        $this->assertStringNotContainsString('<form', $panel[0]);
         $this->assertNoMarketplacePricingTerms($response->getContent(), 'organizer section');
     }
 }

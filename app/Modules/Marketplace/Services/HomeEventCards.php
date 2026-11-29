@@ -4,6 +4,7 @@ namespace App\Modules\Marketplace\Services;
 
 use App\Modules\Events\Models\Event;
 use App\Modules\Inventory\Models\TicketType;
+use App\Modules\Marketplace\Artwork\ArtworkStore;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 
@@ -39,7 +40,8 @@ final class HomeEventCards
             ->whereIn('public_code', $codes)
             ->where('status', Event::STATUS_PUBLISHED)
             ->where('starts_at', '>=', now())
-            ->get(['id', 'public_code', 'title', 'venue', 'timezone', 'starts_at', 'ends_at'])
+            ->get(['id', 'public_code', 'title', 'venue', 'timezone', 'starts_at', 'ends_at', 'category',
+                'artwork_header_path', 'artwork_footer_path', 'artwork_promo_path'])
             ->keyBy('public_code');
 
         $types = TicketType::query()
@@ -97,6 +99,12 @@ final class HomeEventCards
             'opens_at' => $opensAt,
             'price_from' => $priceFrom === null ? null : (int) $priceFrom,
             'sample' => false,
+            // OD-046: discovery category and the event's own homepage artwork (public URLs; null = no upload).
+            'category' => $event->category,
+            'artwork' => array_combine(ArtworkStore::SLOTS, array_map(
+                fn (string $slot) => ArtworkStore::url($event->public_code, $slot, $event->{ArtworkStore::column($slot)}),
+                ArtworkStore::SLOTS,
+            )),
         ];
     }
 }

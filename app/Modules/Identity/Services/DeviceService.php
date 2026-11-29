@@ -77,6 +77,39 @@ final class DeviceService
     }
 
     /**
+     * OD-047: a device registered when a phone finishes an approved staff connect request. Like a Gate Code
+     * join, it is approved at once: an organizer (own event) or an admin approved this person for the event, and
+     * the device is bound to that signed-in person and the event's organizer with the phone's own public key.
+     *
+     * @return array{0: Device, 1: string} [device, raw token shown once]
+     */
+    public function registerViaConnectRequest(string $name, string $organizerId, ?string $publicKeyB64, User $staff, ?string $approvedBy, string $requestId): array
+    {
+        $canonical = null;
+        if ($publicKeyB64 !== null) {
+            $raw = base64_decode(trim($publicKeyB64), true);
+            if ($raw === false || strlen($raw) !== SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES) {
+                throw new InvalidArgumentException('public_key must be base64 that decodes to exactly 32 bytes (an Ed25519 public key).');
+            }
+            $canonical = base64_encode($raw);
+        }
+        $token = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
+        $device = Device::create([
+            'organizer_id' => $organizerId, 'name' => $name, 'status' => Device::STATUS_PENDING,
+            'token_hash' => hash('sha256', $token), 'public_key' => $canonical,
+        ]);
+        $this->audit->record('device.registered', 'success', $staff->id, 'device', $device->id, [
+            'via' => 'connect_request', 'connect_request_id' => $requestId, 'key_fingerprint' => $canonical ? substr($canonical, 0, 8) : null,
+        ]);
+        $device->forceFill(['status' => Device::STATUS_APPROVED, 'approved_by' => $approvedBy, 'approved_at' => now()])->save();
+        $this->audit->record('device.approved', 'success', $staff->id, 'device', $device->id, [
+            'automatic' => true, 'via' => 'connect_request', 'connect_request_id' => $requestId, 'approved_by' => $approvedBy,
+        ]);
+
+        return [$device, $token];
+    }
+
+    /**
      * Task 7. Stores (or replaces) the device's Ed25519 public key, e.g. when the phone generated its keypair
      * after the device was registered. Optionally renames the device. Status is never touched here.
      * The key is stored in canonical base64. The audit trail gets 8-char fingerprints only, never full keys.

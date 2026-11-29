@@ -7,6 +7,7 @@ use App\Modules\Events\Services\EventLifecycleService;
 use App\Modules\Events\Services\OrganizerEventAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 /** PATCH / publish / unpublish / cancel for an organizer's own event. */
 final class EventLifecycleController
@@ -24,6 +25,8 @@ final class EventLifecycleController
             'ends_at' => ['sometimes', 'required', 'date'],
             // Task 16 (OD-032): validation grace after ends_at, in minutes.
             'validation_grace_minutes' => ['sometimes', 'required', 'integer', 'min:0', 'max:'.Event::MAX_VALIDATION_GRACE_MINUTES],
+            // OD-046: public discovery category; null clears it.
+            'category' => ['sometimes', 'nullable', 'string', Rule::in(Event::CATEGORIES)],
         ]);
 
         return response()->json(['data' => $this->present($this->lifecycle->update($model, $request->user(), $data))]);
@@ -64,6 +67,7 @@ final class EventLifecycleController
             'ends_at' => $e->ends_at?->toIso8601ZuluString(),
             'validation_grace_minutes' => $e->validation_grace_minutes,
             'validation_cutoff_at' => $e->validationCutoff()?->toIso8601ZuluString(),
+            'category' => $e->category,
             'status' => $e->status,
         ];
     }

@@ -10,6 +10,7 @@ use App\Modules\Events\Http\Controllers\GateCodeController;
 use App\Modules\Events\Http\Controllers\GateController;
 use App\Modules\Events\Http\Controllers\OrganizerEventController;
 use App\Modules\Events\Http\Controllers\StaffAssignmentController;
+use App\Modules\Events\Http\Controllers\StaffConnectRequestController;
 use App\Modules\Events\Http\Controllers\PublicEventController;
 use App\Modules\Identity\Http\Controllers\AccountController;
 use App\Modules\Identity\Http\Controllers\Admin\DeviceAdminController;
@@ -37,6 +38,7 @@ use App\Modules\Tickets\Http\Controllers\OrderTicketPdfController;
 use App\Modules\Validation\Http\Controllers\MyAssignmentsController;
 use App\Modules\Validation\Http\Controllers\GateJoinController;
 use App\Modules\Validation\Http\Controllers\ScannerController;
+use App\Modules\Validation\Http\Controllers\StaffConnectController;
 use App\Modules\Validation\Http\Controllers\ValidationOpsController;
 use Illuminate\Support\Facades\Route;
 
@@ -78,6 +80,9 @@ Route::post('guest/orders', [GuestOrderController::class, 'store'])->middleware(
 Route::post('guest/orders/lookup', [GuestOrderController::class, 'lookup'])->middleware('throttle:guest-lookup')->name('guest.orders.lookup');
 // A guest ticket's PDF entry pass. Only a signed, expiring URL from a successful lookup opens it (checked in the controller).
 Route::get('guest/tickets/{code}/pdf', GuestTicketPdfController::class)->middleware('throttle:30,1')->name('guest.tickets.pdf');
+
+// OD-046: the home page footer's "new event updates" form. Stores the email once; sends nothing. Public, rate limited per IP.
+Route::post('newsletter/subscribe', [\App\Modules\Marketplace\Http\Controllers\NewsletterController::class, 'subscribe'])->middleware('throttle:newsletter')->name('newsletter.subscribe');
 
 // ---- Authenticated (Sanctum token + active account, re-checked on every request) ----
 Route::middleware(['auth:sanctum', 'active'])->group(function () {
@@ -121,6 +126,12 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::post('payout-requests/{payoutRequest}/sent', [PayoutRequestController::class, 'adminSent'])->name('admin.payout-requests.sent');
         Route::get('staff-assignments', [StaffAssignmentController::class, 'adminIndex'])->name('admin.staff.index');
         Route::post('staff-assignments/{assignment}/revoke', [StaffAssignmentController::class, 'adminRevoke'])->name('admin.staff.revoke');
+        // OD-047: staff connect requests from the scanner app, platform-wide. Super Admin, or Admin with a platform-wide
+        // staff.manage grant (403 + audit otherwise). Approving names the event (EV code or id) and one of its gates.
+        Route::get('staff-connect-requests', [StaffConnectRequestController::class, 'adminIndex'])->name('admin.connect-requests.index');
+        Route::get('staff-connect-requests/gates', [StaffConnectRequestController::class, 'adminGates'])->name('admin.connect-requests.gates');
+        Route::post('staff-connect-requests/{connectRequest}/approve', [StaffConnectRequestController::class, 'adminApprove'])->name('admin.connect-requests.approve');
+        Route::post('staff-connect-requests/{connectRequest}/decline', [StaffConnectRequestController::class, 'adminDecline'])->name('admin.connect-requests.decline');
         Route::post('validation-events/{validationEvent}/override', [ValidationOpsController::class, 'override'])->name('admin.validation.override');
         // Task 8 (OD-027): read-only activity history. No update/delete routes exist for audit rows.
         Route::get('activity', [ActivityController::class, 'admin'])->name('admin.activity.index');
@@ -144,6 +155,19 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::post('events/{event}/ticket-theme/background', [\App\Modules\Tickets\Http\Controllers\Admin\AdminTicketThemeController::class, 'uploadBackground'])->name('admin.ticket-theme.background.store');
         Route::delete('events/{event}/ticket-theme/background', [\App\Modules\Tickets\Http\Controllers\Admin\AdminTicketThemeController::class, 'removeBackground'])->name('admin.ticket-theme.background.destroy');
         Route::get('events/{event}/ticket-theme/preview', [\App\Modules\Tickets\Http\Controllers\Admin\AdminTicketThemeController::class, 'preview'])->name('admin.ticket-theme.preview');
+        // OD-046: the home page editor. Super Admin, or Admin with a platform-wide homepage.manage grant (403 + audit otherwise).
+        // Texts, social links, section switches, featured events and the site images; then one event's own three images.
+        Route::get('homepage', [\App\Modules\Marketplace\Http\Controllers\Admin\HomepageAdminController::class, 'show'])->name('admin.homepage.show');
+        Route::put('homepage/texts', [\App\Modules\Marketplace\Http\Controllers\Admin\HomepageAdminController::class, 'updateTexts'])->name('admin.homepage.texts');
+        Route::put('homepage/social', [\App\Modules\Marketplace\Http\Controllers\Admin\HomepageAdminController::class, 'updateSocial'])->name('admin.homepage.social');
+        Route::put('homepage/sections', [\App\Modules\Marketplace\Http\Controllers\Admin\HomepageAdminController::class, 'updateSections'])->name('admin.homepage.sections');
+        Route::put('homepage/featured', [\App\Modules\Marketplace\Http\Controllers\Admin\HomepageAdminController::class, 'updateFeatured'])->name('admin.homepage.featured');
+        Route::get('homepage/events', [\App\Modules\Marketplace\Http\Controllers\Admin\HomepageAdminController::class, 'events'])->name('admin.homepage.events');
+        Route::post('homepage/artwork/{slot}', [\App\Modules\Marketplace\Http\Controllers\Admin\HomepageAdminController::class, 'uploadArtwork'])->where('slot', '[a-z_]{1,30}')->name('admin.homepage.artwork.store');
+        Route::delete('homepage/artwork/{slot}', [\App\Modules\Marketplace\Http\Controllers\Admin\HomepageAdminController::class, 'removeArtwork'])->where('slot', '[a-z_]{1,30}')->name('admin.homepage.artwork.destroy');
+        Route::get('events/{event}/artwork', [\App\Modules\Marketplace\Http\Controllers\EventArtworkController::class, 'adminShow'])->name('admin.events.artwork.show');
+        Route::post('events/{event}/artwork/{slot}', [\App\Modules\Marketplace\Http\Controllers\EventArtworkController::class, 'adminUpload'])->where('slot', '[a-z_]{1,30}')->name('admin.events.artwork.store');
+        Route::delete('events/{event}/artwork/{slot}', [\App\Modules\Marketplace\Http\Controllers\EventArtworkController::class, 'adminRemove'])->where('slot', '[a-z_]{1,30}')->name('admin.events.artwork.destroy');
         // Phase 3.1 (OD-037): the event-opening fee setting. Super Admin only (403 + audit otherwise).
         Route::get('platform-settings', [PlatformSettingAdminController::class, 'index'])->name('admin.platform-settings.index');
         Route::put('platform-settings', [PlatformSettingAdminController::class, 'update'])->name('admin.platform-settings.update');
@@ -189,6 +213,10 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::post('events/{event}/ticket-theme/banner/preset', [\App\Modules\Tickets\Http\Controllers\TicketThemeController::class, 'usePresetBanner'])->name('organizer.ticket-theme.banner.preset');
         Route::delete('events/{event}/ticket-theme/banner', [\App\Modules\Tickets\Http\Controllers\TicketThemeController::class, 'removeBanner'])->name('organizer.ticket-theme.banner.destroy');
         Route::get('events/{event}/ticket-theme/preview', [\App\Modules\Tickets\Http\Controllers\TicketThemeController::class, 'preview'])->name('organizer.ticket-theme.preview');
+        // OD-046: the event's own home page artwork (header, footer strip, promo poster). Own events only; 403 + audit otherwise.
+        Route::get('events/{event}/artwork', [\App\Modules\Marketplace\Http\Controllers\EventArtworkController::class, 'organizerShow'])->name('organizer.events.artwork.show');
+        Route::post('events/{event}/artwork/{slot}', [\App\Modules\Marketplace\Http\Controllers\EventArtworkController::class, 'organizerUpload'])->where('slot', '[a-z_]{1,30}')->name('organizer.events.artwork.store');
+        Route::delete('events/{event}/artwork/{slot}', [\App\Modules\Marketplace\Http\Controllers\EventArtworkController::class, 'organizerRemove'])->where('slot', '[a-z_]{1,30}')->name('organizer.events.artwork.destroy');
         Route::post('events/{event}/publish', [EventLifecycleController::class, 'publish'])->name('organizer.events.publish');
         // Phase 3.1 (OD-037): approval request for the event (own draft only; one open request).
         Route::post('events/{event}/approval-request', [EventApprovalRequestController::class, 'store'])->name('organizer.events.approval-request.store');
@@ -224,6 +252,11 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::get('events/{event}/staff', [StaffAssignmentController::class, 'index'])->name('organizer.staff.index');
         Route::post('events/{event}/staff', [StaffAssignmentController::class, 'store'])->name('organizer.staff.store');
         Route::post('events/{event}/staff/{assignment}/revoke', [StaffAssignmentController::class, 'revoke'])->name('organizer.staff.revoke');
+        // OD-047: staff connect requests sent from the scanner app ("connect me as staff"). Own events only. Approving
+        // one picks the gate; the phone that asked then sets itself up. The list also takes ?code= (shown on that phone).
+        Route::get('events/{event}/connect-requests', [StaffConnectRequestController::class, 'index'])->middleware('throttle:60,1')->name('organizer.connect-requests.index');
+        Route::post('events/{event}/connect-requests/{connectRequest}/approve', [StaffConnectRequestController::class, 'approve'])->name('organizer.connect-requests.approve');
+        Route::post('events/{event}/connect-requests/{connectRequest}/decline', [StaffConnectRequestController::class, 'decline'])->name('organizer.connect-requests.decline');
         // Task 14 (OD-030): Gate Codes, one per event + gate. Issuing a code approves whoever joins with it.
         Route::get('events/{event}/gate-codes', [GateCodeController::class, 'index'])->name('organizer.gate-codes.index');
         Route::post('events/{event}/gate-codes', [GateCodeController::class, 'store'])->name('organizer.gate-codes.store');
@@ -246,6 +279,12 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         // Task 14 (OD-030): join a gate with an organizer's Gate Code (no device headers required).
         Route::post('join', GateJoinController::class)->middleware('throttle:gate-code-join')->name('scanner.join');
         Route::get('assignments', MyAssignmentsController::class)->middleware('throttle:60,1')->name('scanner.assignments');
+        // OD-047: "connect me as staff" (no device headers required). Ask, poll for the answer, then the phone that
+        // asked finishes its own setup; or withdraw. Every route is about the caller's own request only.
+        Route::post('connect-requests', [StaffConnectController::class, 'store'])->middleware('throttle:staff-connect')->name('scanner.connect.store');
+        Route::get('connect-requests/current', [StaffConnectController::class, 'current'])->middleware('throttle:staff-connect-poll')->name('scanner.connect.current');
+        Route::post('connect-requests/current/complete', [StaffConnectController::class, 'complete'])->middleware('throttle:staff-connect')->name('scanner.connect.complete');
+        Route::delete('connect-requests/current', [StaffConnectController::class, 'cancel'])->middleware('throttle:staff-connect')->name('scanner.connect.cancel');
         Route::post('scan', [ScannerController::class, 'scan'])->middleware(['device', 'throttle:scan'])->name('scanner.scan');
         Route::get('events/{event}/scans', [ScannerController::class, 'recentScans'])->middleware(['device', 'throttle:scan'])->name('scanner.scans');
         Route::get('tickets/{code}', [ValidationOpsController::class, 'lookup'])->middleware(['device', 'throttle:scan'])->name('scanner.tickets.lookup');

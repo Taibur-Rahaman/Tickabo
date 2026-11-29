@@ -4,6 +4,7 @@ namespace App\Modules\Tickets\Themes;
 
 use App\Modules\Events\Models\Event;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -25,17 +26,31 @@ final class BannerStore
      * image (layer 1). Same validation + GD re-encode as the header banner, but the print-width
      * config (`ticket_themes.background`, store_max_width 2480 = A4 @ 300 DPI) and the
      * `ticket-backgrounds/` prefix. The path is stored in `events.ticket_theme_colors`
-     * ['background_path'] (same JSON column as the other theme options, no migration) so a
-     * per-category design can override it; other stored keys survive. Admin + Moderator only —
-     * the organizer route does not exist (see AdminTicketThemeController::uploadBackground).
+     * ['background_path'] (same JSON column as the other theme options, no migration); with $class
+     * it is written to that category's own entry (`by_class[<class>]['background_path']`), which
+     * wins for that category at render. Other stored keys survive. Admin + Moderator only — the
+     * organizer route does not exist (see AdminTicketThemeController::uploadBackground).
      */
-    public function storeBackground(Event $event, UploadedFile $file): string
+    public function storeBackground(Event $event, UploadedFile $file, ?string $class = null): string
     {
-        $old = TicketThemes::backgroundPath(is_array($event->ticket_theme_colors) ? $event->ticket_theme_colors : null);
+        // The image is validated and written first; the JSON column is then re-read under a row lock
+        // and only the one path is changed, so a theme or per-category save made in between survives.
         $name = $this->storeImage($event, $file, 'background', 'ticket-backgrounds');
-        $colors = is_array($event->ticket_theme_colors) ? $event->ticket_theme_colors : [];
-        $colors['background_path'] = $name;
-        $event->forceFill(['ticket_theme_colors' => $colors])->save();
+        $old = DB::transaction(function () use ($event, $class, $name) {
+            $locked = Event::query()->lockForUpdate()->findOrFail($event->id);
+            $colors = is_array($locked->ticket_theme_colors) ? $locked->ticket_theme_colors : [];
+            if ($class !== null) {
+                $previous = TicketThemes::classBackgroundPath($colors, $class);
+                $colors = TicketThemes::mergeClassBackground($colors, $class, $name);
+            } else {
+                $previous = TicketThemes::backgroundPath($colors);
+                $colors['background_path'] = $name;
+            }
+            $locked->forceFill(['ticket_theme_colors' => $colors])->save();
+
+            return $previous;
+        });
+        $event->refresh();
         if ($old && $old !== $name) {
             Storage::disk(config('ticket_themes.background.disk'))->delete($old);
         }
@@ -43,16 +58,34 @@ final class BannerStore
         return $name;
     }
 
-    public function removeBackground(Event $event): bool
+    /** Removes the event-level background, or with $class that category's own background. */
+    public function removeBackground(Event $event, ?string $class = null): bool
     {
-        $colors = is_array($event->ticket_theme_colors) ? $event->ticket_theme_colors : [];
-        $path = $colors['background_path'] ?? null;
-        if (! is_string($path) || ! TicketThemes::isBackgroundPath($path)) {
+        $path = DB::transaction(function () use ($event, $class) {
+            $locked = Event::query()->lockForUpdate()->findOrFail($event->id);
+            $colors = is_array($locked->ticket_theme_colors) ? $locked->ticket_theme_colors : [];
+            if ($class !== null) {
+                $path = TicketThemes::classBackgroundPath($colors, $class);
+                if ($path === null) {
+                    return null;
+                }
+                $colors = TicketThemes::mergeClassBackground($colors, $class, null);
+            } else {
+                $path = $colors['background_path'] ?? null;
+                if (! is_string($path) || ! TicketThemes::isBackgroundPath($path)) {
+                    return null;
+                }
+                unset($colors['background_path']);
+            }
+            $locked->forceFill(['ticket_theme_colors' => $colors === [] || $colors === null ? null : $colors])->save();
+
+            return $path;
+        });
+        if ($path === null) {
             return false;
         }
+        $event->refresh();
         Storage::disk(config('ticket_themes.background.disk'))->delete($path);
-        unset($colors['background_path']);
-        $event->forceFill(['ticket_theme_colors' => $colors === [] ? null : $colors])->save();
 
         return true;
     }

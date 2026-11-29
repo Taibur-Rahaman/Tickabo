@@ -89,9 +89,19 @@ class AppServiceProvider extends ServiceProvider
             Limit::perMinute(config('tickabo.gate_codes.join_per_user_per_minute'))->by('gatejoin:'.($r->user()?->id ?: $r->ip()))->response(self::throttled('gate-code-join', 'user')),
             Limit::perMinute(config('tickabo.gate_codes.join_per_ip_per_minute'))->by('gatejoin-ip:'.$r->ip())->response(self::throttled('gate-code-join', 'ip')),
         ]);
+        // OD-047: staff connect requests from the scanner app. Read at request time, like the home page limits.
+        RateLimiter::for('staff-connect', fn (Request $r) => [
+            Limit::perMinute((int) config('tickabo.staff_connect.request_per_user_per_minute', 6))->by('staffconnect:'.($r->user()?->id ?: $r->ip()))->response(self::throttled('staff-connect', 'user')),
+            Limit::perMinute((int) config('tickabo.staff_connect.request_per_ip_per_minute', 60))->by('staffconnect-ip:'.$r->ip())->response(self::throttled('staff-connect', 'ip')),
+        ]);
+        RateLimiter::for('staff-connect-poll', fn (Request $r) => Limit::perMinute((int) config('tickabo.staff_connect.poll_per_user_per_minute', 40))->by('staffconnect-poll:'.($r->user()?->id ?: $r->ip()))->response(self::throttled('staff-connect-poll', 'user')));
         RateLimiter::for('public-read', fn (Request $r) => Limit::perMinute($limits['public_read_per_minute'])->by('public:'.$r->ip())->response(self::throttled('public-read', 'ip')));
         // Task 26: public refund requests, one Pending record per order at most; per IP only.
         RateLimiter::for('refund-request', fn (Request $r) => Limit::perMinute($limits['refund_request_per_minute'])->by('refundreq:'.$r->ip())->response(self::throttled('refund-request', 'ip')));
+        // OD-046: the home page newsletter form and the public home page images, per IP. The limits are read when a
+        // request arrives (not once at boot), so a changed setting applies without a restart.
+        RateLimiter::for('newsletter', fn (Request $r) => Limit::perMinute((int) config('tickabo.rate_limits.newsletter_per_minute', 10))->by('newsletter:'.$r->ip())->response(self::throttled('newsletter', 'ip')));
+        RateLimiter::for('artwork', fn (Request $r) => Limit::perMinute((int) config('tickabo.rate_limits.artwork_per_minute', 300))->by('artwork:'.$r->ip())->response(self::throttled('artwork', 'ip')));
         // Task 13: an organizer's payout requests. Same pattern as refund-request, but the endpoint is signed-in, so per user.
         RateLimiter::for('payout-request', fn (Request $r) => Limit::perMinute((int) config('tickabo.rate_limits.payout_request_per_minute', 10))->by('payoutreq:'.($r->user()?->id ?: $r->ip()))->response(self::throttled('payout-request', 'user')));
         // OD-028 (Task 12): both limits apply; the first one exhausted answers 429.

@@ -130,11 +130,137 @@ class ScannerPageTest extends TestCase
     {
         $html = $this->get('/scanner')->assertOk()->getContent();
         $this->assertSame(1, preg_match('#<form id="loginForm"[^>]*>(.*?)</form>#s', $html, $signIn), 'the shell has one staff sign-in form');
+        // OD-047: the scanner speaks Bangla to gate staff, so the two labels are Bangla. The structure is unchanged.
         $this->assertMatchesRegularExpression(
-            '#<button[^>]*type="submit"[^>]*>Sign in</button>\s*<p[^>]*>\s*<a href="/reset-password">Forgot your password\?</a>\s*</p>\s*$#s',
+            '#<button[^>]*type="submit"[^>]*>সাইন ইন</button>\s*<p[^>]*>\s*<a href="/reset-password">পাসওয়ার্ড ভুলে গেছো\?</a>\s*</p>\s*$#su',
             $signIn[1],
             'the link is the last thing in the staff sign-in form'
         );
         $this->assertSame(1, preg_match_all('#<a\b[^>]*href="/reset-password"#', $html), 'exactly one reset link, nowhere else on the page');
+    }
+
+    // ---- OD-047: setup guide, stuck-step popup, opening card, Bangla wording ----
+
+    public function test_setup_is_a_five_step_guide_with_sign_in_in_view_and_the_rest_under_more_options(): void
+    {
+        $html = $this->get('/scanner')->assertOk()->getContent();
+        $this->assertStringContainsString('<html lang="bn">', $html);
+        $doc = new \DOMDocument;
+        @$doc->loadHTML('<?xml encoding="utf-8"?>'.$html);
+        $x = new \DOMXPath($doc);
+
+        // Five labelled steps, in order.
+        $steps = $x->query('//ol[@id="steps"]/li[contains(@class,"step")]');
+        $this->assertSame(5, $steps->length);
+        $titles = [];
+        foreach ($steps as $n => $li) {
+            $this->assertSame((string) ($n + 1), $li->getAttribute('data-step'));
+            $titles[] = trim($x->query('.//*[@class="step-label"]', $li)->item(0)->textContent).' / '.trim($x->query('.//*[@class="step-title"]', $li)->item(0)->textContent);
+        }
+        $this->assertSame(['স্টেপ ১ / স্টাফ সাইন ইন', 'স্টেপ ২ / কানেক্ট রিকোয়েস্ট পাঠাও', 'স্টেপ ৩ / আয়োজকের অনুমোদন', 'স্টেপ ৪ / ডিভাইস সেটআপ', 'স্টেপ ৫ / স্ক্যানের জন্য প্রস্তুত'], $titles);
+
+        // Sign-in is step 1 and is NOT tucked away; the one connect button is step 2, with the exact wording asked for.
+        $this->assertSame(1, $x->query('//li[@data-step="1"]//form[@id="loginForm"]')->length);
+        $this->assertSame(0, $x->query('//details//form[@id="loginForm"]')->length);
+        $button = $x->query('//li[@data-step="2"]//button[@id="connectBtn"]');
+        $this->assertSame(1, $button->length);
+        $this->assertSame('আমি স্টাফ হিসেবে কানেক্ট হতে চাই', trim($button->item(0)->textContent));
+
+        // Everything optional lives inside the closed "More options" block: gate code, admin device + token, manual ids,
+        // the event/gate dropdown and the snapshot refresh.
+        $more = $x->query('//details[@id="moreBox"]');
+        $this->assertSame(1, $more->length);
+        $this->assertFalse($more->item(0)->hasAttribute('open'));
+        $this->assertSame('আরও অপশন', trim($x->query('./summary', $more->item(0))->item(0)->textContent));
+        foreach (['joinForm', 'joinCode', 'pubKey', 'deviceForm', 'deviceId', 'deviceToken', 'assignmentSelect', 'scopeForm', 'eventId', 'gateId', 'snapBox', 'snapBtn', 'installBtn', 'reconnectBtn'] as $id) {
+            $this->assertSame(1, $x->query('//details[@id="moreBox"]//*[@id="'.$id.'"]')->length, "{$id} is under More options");
+        }
+
+        // The status light sits on top with its words next to it, and again in the top bar for every tab.
+        $this->assertSame(1, $x->query('//*[@id="statusCard"]/*[@id="light"]')->length);
+        $this->assertSame(1, $x->query('//*[@id="statusCard"]//*[@id="statusTitle"]')->length);
+        $this->assertSame(1, $x->query('//header//*[@id="lightDot"]')->length);
+    }
+
+    public function test_the_stuck_step_popup_is_a_small_notification_with_a_close_button_and_there_is_no_voice(): void
+    {
+        $html = $this->get('/scanner')->assertOk()->getContent();
+        $doc = new \DOMDocument;
+        @$doc->loadHTML('<?xml encoding="utf-8"?>'.$html);
+        $x = new \DOMXPath($doc);
+        $notice = $x->query('//*[@id="notice"]');
+        $this->assertSame(1, $notice->length);
+        $this->assertTrue($notice->item(0)->hasAttribute('hidden'), 'hidden until the script knows where the setup stands');
+        $this->assertSame('status', $notice->item(0)->getAttribute('role'));
+        $this->assertSame(1, $x->query('//*[@id="notice"]//*[@id="noticeTitle"]')->length);
+        $this->assertSame(1, $x->query('//*[@id="notice"]//*[@id="noticeBody"]')->length);
+        $close = $x->query('//*[@id="notice"]//button[@id="noticeClose"]');
+        $this->assertSame(1, $close->length);
+        $this->assertSame('বন্ধ করো', $close->item(0)->getAttribute('aria-label'));
+
+        $js = file_get_contents(public_path('scanner-assets/app.js'));
+        // The popup names the step the person is stuck on and the next one, and comes first when the app opens.
+        $this->assertStringContainsString("'তুমি স্টেপ ' + bn(st.step) + '-এ আটকে আছো'", $js);
+        $this->assertStringContainsString("'এই স্টেপ: ' + STEP[st.step] + '। পরবর্তী স্টেপ: ' + STEP[st.step + 1]", $js);
+        $this->assertStringContainsString('syncNotice(true);', $js);
+        $this->assertStringContainsString("\$('noticeClose').addEventListener('click', hideNotice)", $js);
+        // The four colours of the status light.
+        $this->assertStringContainsString("{ red: 'stuck', yellow: 'waiting', blue: 'running', green: 'done' }", $js);
+        foreach (['.light.yellow', '.light.blue', '.light.green', '.light.red', '@keyframes blink'] as $rule) {
+            $this->assertStringContainsString($rule, file_get_contents(public_path('scanner-assets/app.css')));
+        }
+        // Voice guidance was dropped: no speech, no audio, no speaker or mute control anywhere.
+        foreach ([$html, $js, file_get_contents(public_path('scanner-assets/core.js'))] as $source) {
+            $this->assertDoesNotMatchRegularExpression('#speechSynthesis|SpeechSynthesisUtterance|new Audio\(|<audio|id="(mute|speaker|voice)#i', $source);
+        }
+    }
+
+    public function test_the_opening_card_spells_tickaboo_staff_and_removes_itself_without_script(): void
+    {
+        $html = $this->get('/scanner')->assertOk()->getContent();
+        $this->assertMatchesRegularExpression('#<div class="flash-word"><span>T</span><span>I</span><span>C</span><span>K</span><span>A</span><span>B</span><span>O</span><span>O</span></div>\s*<div class="flash-sub">STAFF</div>#', $html);
+        $css = file_get_contents(public_path('scanner-assets/app.css'));
+        // One second, then CSS alone takes it away (so it can never cover the app if the script fails).
+        $this->assertStringContainsString('animation: splash-out .22s ease-in 1s forwards;', $css);
+        $this->assertStringContainsString('@keyframes splash-out { to { opacity: 0; visibility: hidden; } }', $css);
+        $this->assertStringContainsString('const SPLASH_MS = 1000;', file_get_contents(public_path('scanner-assets/app.js')));
+        $this->assertStringContainsString('prefers-reduced-motion: reduce', $css);
+    }
+
+    public function test_the_script_runs_the_connect_request_flow_and_the_theme_and_fonts_are_self_hosted(): void
+    {
+        $js = file_get_contents(public_path('scanner-assets/app.js'));
+        foreach ([
+            "api('/scanner/connect-requests', { method: 'POST'",
+            "api('/scanner/connect-requests/current')",
+            "api('/scanner/connect-requests/current/complete', { method: 'POST'",
+            "api('/scanner/connect-requests/current', { method: 'DELETE' })",
+            "['tickabo-staff-connect:v1', S.connect.id, S.cfg.staff_id].join('\\n')",
+        ] as $call) {
+            $this->assertStringContainsString($call, $js);
+        }
+        // Each of those is a real, authenticated route.
+        foreach (['scanner.connect.store', 'scanner.connect.current', 'scanner.connect.complete', 'scanner.connect.cancel'] as $name) {
+            $this->assertTrue(\Illuminate\Support\Facades\Route::has($name), $name);
+        }
+        // Staff-facing words are Bangla: no English verdict words left in the script.
+        $this->assertDoesNotMatchRegularExpression("#'(ADMIT|ALREADY USED|INVALID|NOT ALLOWED|SETUP NEEDED|READY|Sign in failed[^']*)'#", $js);
+        foreach (['ঢুকতে দাও', 'আগেই ব্যবহৃত', 'অবৈধ টিকিট', 'স্ক্যানের জন্য প্রস্তুত', 'আয়োজকের অনুমোদনের অপেক্ষায়', 'সেটআপ চলছে…'] as $word) {
+            $this->assertStringContainsString($word, $js);
+        }
+
+        $css = file_get_contents(public_path('scanner-assets/app.css'));
+        foreach (['--primary: #101828', '--accent: #6941C6', '--accent-soft: #F4F3FF', '--bg: #F8FAFC', '--surface: #FFFFFF', 'backdrop-filter: saturate(180%) blur(20px)', 'Inter, "Tickabo Bangla", "Hind Siliguri"'] as $token) {
+            $this->assertStringContainsString($token, $css);
+        }
+        $this->assertDoesNotMatchRegularExpression('#https?://|@import#', $css, 'no font or style from another host');
+        preg_match_all('#url\((/marketplace-assets/fonts/[^)]+)\)#', $css, $fonts);
+        $this->assertCount(3, $fonts[1]);
+        $sw = $this->get('/scanner/sw.js')->getContent();
+        foreach ($fonts[1] as $font) {
+            $this->assertFileExists(public_path(ltrim($font, '/')));
+            $this->assertStringContainsString("'".$font."'", $sw, 'kept for offline use');
+        }
+        $this->assertStringContainsString('c.add(url).catch(() => {})', $sw, 'a missing font never stops the scanner installing');
     }
 }

@@ -11,6 +11,9 @@ final class Bangla
 
     private const MONTHS = [1 => 'জানুয়ারি', 'ফেব্রুয়ারি', 'মার্চ', 'এপ্রিল', 'মে', 'জুন', 'জুলাই', 'আগস্ট', 'সেপ্টেম্বর', 'অক্টোবর', 'নভেম্বর', 'ডিসেম্বর'];
 
+    /** OD-046: short month for date badges ("২৭ ডিসে"). */
+    private const MONTHS_SHORT = [1 => 'জানু', 'ফেব্রু', 'মার্চ', 'এপ্রিল', 'মে', 'জুন', 'জুলাই', 'আগ', 'সেপ্টে', 'অক্টো', 'নভে', 'ডিসে'];
+
     /** Carbon dayOfWeek: 0 = Sunday. */
     private const WEEKDAYS = ['রবিবার', 'সোমবার', 'মঙ্গলবার', 'বুধবার', 'বৃহস্পতিবার', 'শুক্রবার', 'শনিবার'];
 
@@ -24,6 +27,11 @@ final class Bangla
     public static function month(CarbonInterface $date): string
     {
         return self::MONTHS[$date->month];
+    }
+
+    public static function monthShort(CarbonInterface $date): string
+    {
+        return self::MONTHS_SHORT[$date->month];
     }
 
     public static function weekday(CarbonInterface $date, bool $short = false): string

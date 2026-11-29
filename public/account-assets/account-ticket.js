@@ -1,5 +1,5 @@
 /* Tickabo account ticket page (Task 24). Vanilla JS, no build step.
- * The bearer <redacted> lives in memory only (never Web Storage, never a URL), like the history page.
+ * The bearer token lives in memory only (never Web Storage, never a URL), like the history page.
  * After sign-in the themed ticket HTML comes from the holder-only GET /api/tickets/{code}/view and is
  * shown in a sandboxed iframe (no scripts inside); this page itself never sees the raw QR credential.
  */

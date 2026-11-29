@@ -9,6 +9,7 @@ use App\Support\Utc;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate as Authz;
+use Illuminate\Validation\Rule;
 
 final class OrganizerEventController
 {
@@ -45,6 +46,8 @@ final class OrganizerEventController
             'ends_at' => ['required', 'date', 'after:starts_at'],
             // Task 16 (OD-032): minutes after ends_at that tickets still validate. Default 120.
             'validation_grace_minutes' => ['nullable', 'integer', 'min:0', 'max:'.Event::MAX_VALIDATION_GRACE_MINUTES],
+            // OD-046: public discovery category (optional).
+            'category' => ['nullable', 'string', Rule::in(Event::CATEGORIES)],
         ]);
         Authz::authorize('create', [Event::class, $data['organizer_id']]);
 
@@ -56,6 +59,7 @@ final class OrganizerEventController
             'starts_at' => Utc::parse($data['starts_at']),
             'ends_at' => Utc::parse($data['ends_at']),
             'validation_grace_minutes' => $data['validation_grace_minutes'] ?? Event::DEFAULT_VALIDATION_GRACE_MINUTES,
+            'category' => $data['category'] ?? null,
             'status' => Event::STATUS_DRAFT, // publication workflow is OD-017
             'created_by' => $request->user()->id,
         ]);
@@ -77,6 +81,7 @@ final class OrganizerEventController
             'ends_at' => $e->ends_at?->toIso8601String(),
             'validation_grace_minutes' => $e->validation_grace_minutes,
             'validation_cutoff_at' => $e->validationCutoff()?->toIso8601String(),
+            'category' => $e->category,
             'status' => $e->status,
         ];
     }

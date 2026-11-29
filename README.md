@@ -321,7 +321,7 @@ A stranger who wants to sell on Tickabo applies with ID proof; the platform owne
 
 - `GET /organizer-application`: the applicant's own latest application (status, document type, review note) + an upload form (document type `nid` | `trade_licence` | `other`, image/PDF up to 10 MB). One pending application per user; a rejected one may be re-submitted.
 - `GET /admin/organizer-applications`: the review queue (pending first). An admin with the `organizer.applications.review` grant downloads the ID proof, approves (creates the organizer, grants the organizer role) or rejects with a reason. Approving also needs the roles grant — a review-only admin is refused at approve time.
-- The ID file lives on the local disk only and is never reachable by a public URL. No email is sent; the admin contacts the applicant manually. What counts as ID proof is TBD by the owner. The event fee + approval flow is a separate later build.
+- The ID file lives on the local disk only and is never reachable by a public URL. No email is sent; the admin contacts the applicant manually. What counts as ID proof is TBD by the owner. The event fee + approval flow is built: it is Phase 3.1, the section above.
 - Tests: `tests/Feature/OrganizerApplicationTest.php` + `tests/Feature/OrganizerApplicationPagesTest.php`.
 
 ## Phase 3.3 — organizer dashboard
@@ -382,3 +382,21 @@ One theme per event, but each ticket class gets its own gradient in the same fam
 FINAL A4 TICKET SPEC (owner 2026-11-28 ~09:10 +06, authoritative — supersedes all earlier ticket-design relays, including the 7-step panel order): the Studio panel is 11 steps (Background → Theme → Glass opacity → Header image → Crop, fit and positioning → Text colour → Page size → Ticket category → Full-page preview → Print preview and print → Save template). The full-page background slot exists now (`BannerStore::storeBackground()` + `POST/DELETE /api/admin/events/{event}/ticket-theme/background`, Admin + Moderator only — no organizer endpoint; path in `ticket_theme_colors['background_path']`, per-category overridable). Display options grew: `glass_opacity` (0–100, default 12), `background_fit` (cover|contain), `background_position` (center|top|bottom), `header_position` (center|top). The ticket renders at full width (`max-width:720px` ≈ 190 mm, `@page` 10 mm side margins) with the background as the full-page layer, glass as a translucent fill (never `backdrop-filter`), and the header/stub cells transparent over it — no solid purple panel covering the background, and NEVER height-shrunk to fit (no transform/zoom/scale; height is fitted by compacting padding). Designer asset specs (300 DPI) in `config/ticket_themes.php` → `asset_specs`: A4 background 2480×3508, A3 3508×4961, Legal 2550×4200, header 1400×560, footer 1400×100, marketplace poster 1600×1000. Stack: the real stack is Laravel + Blade + Tickabo's own `PdfDocument` + own QR classes (not Livewire/Dompdf). The real-PDF single-page acceptance check (real generation, long names, full T&Cs) belongs to Phase 4's renderer. Details: `docs/OPEN_DECISIONS.md` (OD-042).
 
 Files: `TicketThemes` (gradients), `TicketRenderer` + `tickets/themed.blade.php` (class gradient in the view), `TicketThemeController` (catalogue/show carry gradients), `AdminTicketThemeController` + admin routes + `events.theme` grant, `TicketThemePageController` + `/organizer/events/{event}/theme` + blade/JS/CSS. Tests: `tests/Feature/Tickets/TicketThemePickerTest.php` (gradients, admin override + grants, picker shell, VIP rendering). Details: `docs/OPEN_DECISIONS.md` (OD-042).
+
+## Home page redesign + admin editor (OD-046)
+
+`GET /` is the redesigned home page: real published events only, server-side search / city / category filters, featured slider, event cards, calendar with `.ics`, FAQ, organizer panel, newsletter form. Events have an optional `category`, set by the organizer.
+
+- **Admin editor:** `/admin/homepage` (Super Admin, or Admin with the `homepage.manage` grant). Tabs: Texts (one field per text, Reset returns the default), Images (hero picture 1400x560, hero background, footer strip 1400x100, promo poster 1600x1000; plus per-event artwork by `EV-` code), Social links, Featured and sections.
+- **Organizer:** uploads artwork for own events in the home page's upload section, and picks the event category in the dashboard.
+- **API:** `GET /api/admin/homepage`, `PUT /api/admin/homepage/{texts|social|sections|featured}`, `POST|DELETE /api/admin/homepage/artwork/{slot}`, `.../api/admin/events/{event}/artwork/{slot}`, `.../api/organizer/events/{event}/artwork/{slot}`, `POST /api/newsletter/subscribe`. Images: `GET /artwork/{code}/{slot}`, `GET /artwork/site/{slot}`.
+- **Deploy:** run the migrations (`events.category` + artwork columns, `newsletter_subscriptions`, `homepage_settings`, `staff_connect_requests`). New `.env` keys are optional (see `.env.example`).
+
+## Scanner: guided setup and connect requests (OD-047)
+
+Gate staff sign in at `/scanner` and tap one button. The organizer approves in the event's Staff tab ("Connect requests": pick a gate, Approve), or an admin does in the dashboard ("Staff connect requests": event code + gate). The phone then sets itself up. Send staff the event's staff link from that tab and their requests arrive addressed to the event; otherwise type the `SC-` code from their phone.
+
+- **API (phone):** `POST /api/scanner/connect-requests`, `GET|DELETE /api/scanner/connect-requests/current`, `POST /api/scanner/connect-requests/current/complete`.
+- **API (organizer):** `GET /api/organizer/events/{event}/connect-requests[?code=]`, `POST .../{id}/approve {gate_id}`, `POST .../{id}/decline`.
+- **API (admin):** `GET /api/admin/staff-connect-requests`, `GET .../gates?event=EV-XXXXXX`, `POST .../{id}/approve {event, gate_id}`, `POST .../{id}/decline`.
+- Gate codes, admin-registered devices and manual ids still work, under "আরও অপশন" in the app.
