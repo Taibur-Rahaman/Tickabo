@@ -72,6 +72,7 @@ class MyAssignmentsTest extends TestCase
         $this->assertStringContainsString('id="gateId"', $html);
         $js = file_get_contents(public_path('scanner-assets/app.js'));
         $this->assertStringContainsString("api('/scanner/assignments')", $js);
-        $this->assertStringContainsString('No assignments yet — ask your organizer', $js);
+        // OD-047: everything a gate worker reads is in Bangla now. With no assignment the hint points at the connect button (or a gate code).
+        $this->assertStringContainsString('এখনো কোনো দায়িত্ব নেই। উপরের কানেক্ট বোতামে চাপ দাও, অথবা আয়োজকের কাছ থেকে গেট কোড নাও।', $js);
     }
 }

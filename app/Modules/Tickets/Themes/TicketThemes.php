@@ -81,14 +81,67 @@ final class TicketThemes
     {
         $stored = is_array($stored) ? $stored : [];
         if ($class !== null && $class !== '') {
-            $design = self::classDesign($stored, $class);
-            if (is_string($design['background_path'] ?? null) && self::isBackgroundPath($design['background_path'])) {
-                return $design['background_path'];
+            // The raw entry, not classDesign(): a category may hold only its own background (written
+            // by the per-category background upload) before any design is saved for it.
+            $entry = self::classEntry($stored, $class);
+            if (is_string($entry['background_path'] ?? null) && self::isBackgroundPath($entry['background_path'])) {
+                return $entry['background_path'];
             }
         }
         $path = $stored['background_path'] ?? null;
 
         return is_string($path) && self::isBackgroundPath($path) ? $path : null;
+    }
+
+    /** One category's OWN stored background path (never the event-level one), or null. */
+    public static function classBackgroundPath(?array $stored, string $class): ?string
+    {
+        $entry = self::classEntry($stored, $class);
+        $path = $entry['background_path'] ?? null;
+
+        return is_string($path) && self::isBackgroundPath($path) ? $path : null;
+    }
+
+    /** Categories that carry their own full-page background, by stored name. @return list<string> */
+    public static function classBackgrounds(?array $stored): array
+    {
+        $out = [];
+        foreach (self::byClass($stored) as $name => $entry) {
+            if (is_string($entry['background_path'] ?? null) && self::isBackgroundPath($entry['background_path'])) {
+                $out[] = self::canonicalClass((string) $name);
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Writes (or with null clears) one category's own background path. Every other key of that
+     * category's entry, every other category and all event-level keys survive.
+     */
+    public static function mergeClassBackground(?array $stored, string $class, ?string $path): ?array
+    {
+        $out = is_array($stored) ? $stored : [];
+        $byClass = self::byClass($out);
+        $key = self::classKey($out, $class);
+        $entry = $byClass[$key] ?? [];
+        if ($path !== null) {
+            $entry['background_path'] = $path;
+        } else {
+            unset($entry['background_path']);
+        }
+        if ($entry === []) {
+            unset($byClass[$key]);
+        } else {
+            $byClass[$key] = $entry;
+        }
+        if ($byClass === []) {
+            unset($out['by_class']);
+        } else {
+            $out['by_class'] = $byClass;
+        }
+
+        return $out === [] ? null : $out;
     }
 
     public static function isBackgroundPath(string $path): bool
@@ -98,9 +151,10 @@ final class TicketThemes
 
     /**
      * Merge for `events.ticket_theme_colors` on a theme change: the stored display options survive
-     * (a theme change must not wipe the text/fit/page choices), the custom colours are replaced by
-     * $custom (or dropped when the new theme is built-in), and $options overrides the stored ones.
-     * Returns null when nothing is left to store.
+     * (a theme change must not wipe the text/fit/page choices), and so do the per-category designs
+     * (`by_class`) and the full-page background (`background_path`). The custom colours are replaced
+     * by $custom (or dropped when the new theme is built-in), and $options overrides the stored
+     * ones. Returns null when nothing is left to store.
      */
     public static function mergeThemeColors(?array $stored, ?array $custom, array $options): ?array
     {
@@ -109,6 +163,14 @@ final class TicketThemes
             if (isset($stored[$k])) {
                 $out[$k] = $stored[$k];
             }
+        }
+        // The saved per-category designs and the full-page background are not part of the theme
+        // choice: changing the event theme (or its display options) must never drop them.
+        if (self::byClass($stored) !== []) {
+            $out['by_class'] = self::byClass($stored);
+        }
+        if (is_string($stored['background_path'] ?? null) && self::isBackgroundPath($stored['background_path'])) {
+            $out['background_path'] = $stored['background_path'];
         }
         if (is_array($custom)) {
             foreach (['primary', 'accent', 'layout'] as $k) {
@@ -135,20 +197,96 @@ final class TicketThemes
      */
     public static function classDesign(?array $stored, string $class): ?array
     {
+        $entry = self::classEntry($stored, $class);
+        if ($entry === null) {
+            return null;
+        }
+        $key = $entry['theme'] ?? null;
+
+        return ($key === self::CUSTOM || isset(self::builtIn()[$key])) ? $entry : null;
+    }
+
+    /** `by_class` as stored (array entries only). @return array<string, array> */
+    private static function byClass(?array $stored): array
+    {
         $byClass = (is_array($stored) && isset($stored['by_class']) && is_array($stored['by_class'])) ? $stored['by_class'] : [];
-        foreach ($byClass as $k => $entry) {
-            if (mb_strtolower(trim((string) $k)) === mb_strtolower(trim($class)) && is_array($entry)) {
-                $key = $entry['theme'] ?? null;
-                if ($key === self::CUSTOM || isset(self::builtIn()[$key])) {
-                    return $entry;
-                }
+
+        return array_filter($byClass, 'is_array');
+    }
+
+    /** The raw stored entry for a category (names compare case-insensitively), or null. */
+    private static function classEntry(?array $stored, string $class): ?array
+    {
+        $want = mb_strtolower(trim($class));
+        foreach (self::byClass($stored) as $k => $entry) {
+            if (mb_strtolower(trim((string) $k)) === $want) {
+                return $entry;
             }
         }
 
         return null;
     }
 
-    /** Saved per-category designs, keyed by the exact class name (only known classes). */
+    /** The key a category is (or will be) stored under: the existing key when one matches, else its canonical name. */
+    private static function classKey(?array $stored, string $class): string
+    {
+        $want = mb_strtolower(trim($class));
+        foreach (array_keys(self::byClass($stored)) as $k) {
+            if (mb_strtolower(trim((string) $k)) === $want) {
+                return (string) $k;
+            }
+        }
+
+        return self::canonicalClass($class);
+    }
+
+    /** A seeded class keeps its seeded spelling ("vip" -> "VIP"); any other name is kept as typed, trimmed. */
+    public static function canonicalClass(string $class): string
+    {
+        $class = trim($class);
+        foreach (self::CLASSES as $seeded) {
+            if (mb_strtolower($seeded) === mb_strtolower($class)) {
+                return $seeded;
+            }
+        }
+
+        return $class;
+    }
+
+    /**
+     * Category names are decided by the organizer/admin, never fixed in code (OD-031): a name is any
+     * short single-line label. Returns the cleaned name, or null when it cannot be one.
+     */
+    public static function cleanClassName(mixed $value): ?string
+    {
+        // One line of text: a tab, a line break or any other control character is refused outright.
+        if (! is_string($value) || preg_match('/[\x00-\x1F\x7F]/', $value)) {
+            return null;
+        }
+        $name = trim(preg_replace('/\s+/u', ' ', $value) ?? '');
+        if ($name === '' || mb_strlen($name) > self::CLASS_NAME_MAX) {
+            return null;
+        }
+
+        return self::canonicalClass($name);
+    }
+
+    /** Longest category name accepted (the same limit as a ticket type name). */
+    public const CLASS_NAME_MAX = 100;
+
+    /** Most per-category entries kept on one event, so the JSON column stays small. */
+    public const CLASS_DESIGNS_MAX = 40;
+
+    /** True when saving $class would add an entry beyond CLASS_DESIGNS_MAX. */
+    public static function classLimitReached(?array $stored, string $class): bool
+    {
+        return self::classEntry($stored, $class) === null && count(self::byClass($stored)) >= self::CLASS_DESIGNS_MAX;
+    }
+
+    /**
+     * Saved per-category designs, keyed by category name: the seeded classes first (seeded spelling),
+     * then every custom-named category as it was saved.
+     */
     public static function classDesigns(?array $stored): array
     {
         $out = [];
@@ -158,19 +296,64 @@ final class TicketThemes
                 $out[$class] = $entry;
             }
         }
+        foreach (array_keys(self::byClass($stored)) as $k) {
+            $name = self::canonicalClass((string) $k);
+            if (! isset($out[$name]) && ($entry = self::classDesign($stored, $name)) !== null) {
+                $out[$name] = $entry;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * The category names a picker offers for one event: the seeded classes, then the event's own
+     * names ($extra — its ticket type names), then any name that already has something saved.
+     *
+     * @param  iterable<string>  $extra
+     * @return list<string>
+     */
+    public static function classNames(?array $stored, iterable $extra = []): array
+    {
+        $out = [];
+        $seen = [];
+        $add = function (mixed $name) use (&$out, &$seen) {
+            $clean = self::cleanClassName($name);
+            if ($clean !== null && ! isset($seen[mb_strtolower($clean)])) {
+                $seen[mb_strtolower($clean)] = true;
+                $out[] = $clean;
+            }
+        };
+        foreach (self::CLASSES as $class) {
+            $add($class);
+        }
+        foreach ($extra as $name) {
+            $add($name);
+        }
+        foreach (array_keys(self::byClass($stored)) as $k) {
+            $add((string) $k);
+        }
 
         return $out;
     }
 
     /**
      * Merge one per-category design into `events.ticket_theme_colors`: the event-level keys and
-     * every other class's design survive; only this class's entry is replaced.
+     * every other class's design survive. The class's own stored entry is the starting point, so
+     * what this call does not send stays: its own background, and any display option not in
+     * $options. The theme is replaced; custom colours follow the theme (kept for a custom theme,
+     * dropped for a built-in one).
      */
     public static function mergeClassDesign(?array $stored, string $class, string $themeKey, ?array $custom, array $options): ?array
     {
         $out = is_array($stored) ? $stored : [];
-        $byClass = (isset($out['by_class']) && is_array($out['by_class'])) ? $out['by_class'] : [];
-        $entry = ['theme' => $themeKey];
+        $byClass = self::byClass($out);
+        $key = self::classKey($out, $class);
+        $entry = $byClass[$key] ?? [];
+        $entry['theme'] = $themeKey;
+        foreach (['primary', 'accent', 'layout'] as $k) {
+            unset($entry[$k]);
+        }
         if (is_array($custom)) {
             foreach (['primary', 'accent', 'layout'] as $k) {
                 if (isset($custom[$k])) {
@@ -183,7 +366,7 @@ final class TicketThemes
                 $entry[$k] = $options[$k];
             }
         }
-        $byClass[$class] = $entry;
+        $byClass[$key] = $entry;
         $out['by_class'] = $byClass;
 
         return $out;
@@ -350,6 +533,7 @@ final class TicketThemes
      * OD-042 (Fix 2): the gradient for one ticket class, in the theme's own family — both stops are
      * mixes of the theme's primary + accent, so no class ever escapes the event's look. Shared by the
      * HTML ticket view and the PDF entry pass (Fix 1): both call this, so the download matches the view.
+     * `on_gradient` reads at 4.5:1 or better across the whole gradient (see readableStops()).
      *
      * @return array{class:string, css:string, from:string, to:string, angle:int, on_gradient:string}
      */
@@ -362,7 +546,7 @@ final class TicketThemes
         [$fromMix, $toMix, $angle] = $blend;
         $from = self::mix($primary, $accent, $fromMix);
         $to = self::mix($accent, $primary, $toMix);
-        $mid = self::mix($from, $to, 0.5);
+        [$from, $to, $on] = self::readableStops($from, $to);
 
         return [
             'class' => $class,
@@ -370,8 +554,65 @@ final class TicketThemes
             'from' => $from,
             'to' => $to,
             'angle' => $angle,
-            'on_gradient' => self::readableOn($mid),
+            'on_gradient' => $on,
         ];
+    }
+
+    /** WCAG AA for normal-size text: the ratio the class label must reach everywhere on its gradient. */
+    public const MIN_TEXT_CONTRAST = 4.5;
+
+    /**
+     * Contrast guard for the class gradient. The text colour is the one that reads best on the
+     * gradient's midpoint, but text sits across the whole band, and on a wide gradient the far end
+     * can drop well under 4.5:1 (white on the gold end of Maroon & Gold was 2.10:1). So the stops
+     * are NARROWED, never recoloured: a stop that fails moves toward the midpoint, in 1/64 steps,
+     * only as far as it takes for the text to reach 4.5:1 at both ends and at every sampled point
+     * between them. Both stops stay mixes of the theme's own two colours, a gradient that already
+     * passes is returned untouched, and the theme colours themselves are never changed.
+     *
+     * @return array{0: string, 1: string, 2: string} [from, to, text colour]
+     */
+    private static function readableStops(string $from, string $to): array
+    {
+        $mid = self::mix($from, $to, 0.5);
+        $on = self::readableOn($mid);
+        if (self::gradientReadable($from, $to, $on)) {
+            return [$from, $to, $on];
+        }
+        $steps = 64;
+        $fromFails = self::contrast($on, $from) < self::MIN_TEXT_CONTRAST;
+        $toFails = self::contrast($on, $to) < self::MIN_TEXT_CONTRAST;
+        if ($fromFails || $toFails) {
+            for ($i = 1; $i <= $steps; $i++) {
+                $f = $fromFails ? self::mix($from, $mid, $i / $steps) : $from;
+                $t = $toFails ? self::mix($to, $mid, $i / $steps) : $to;
+                if (self::gradientReadable($f, $t, $on)) {
+                    return [$f, $t, $on];
+                }
+            }
+        }
+        // Both ends pass but a point between them does not (dark text can dip mid-gradient): pull both in.
+        for ($i = 1; $i <= $steps; $i++) {
+            $f = self::mix($from, $mid, $i / $steps);
+            $t = self::mix($to, $mid, $i / $steps);
+            if (self::gradientReadable($f, $t, $on)) {
+                return [$f, $t, $on];
+            }
+        }
+
+        return [$mid, $mid, $on]; // a flat midpoint always passes: readableOn() guarantees it
+    }
+
+    /** $on reaches MIN_TEXT_CONTRAST at both stops and at seven evenly spaced points between them. */
+    private static function gradientReadable(string $from, string $to, string $on): bool
+    {
+        for ($i = 0; $i <= 8; $i++) {
+            if (self::contrast($on, self::mix($from, $to, $i / 8)) < self::MIN_TEXT_CONTRAST) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /** The seeded-class gradients for one resolved theme (picker preview chips + API responses). */

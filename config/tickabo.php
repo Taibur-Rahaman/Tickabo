@@ -43,6 +43,18 @@ return [
         'join_per_ip_per_minute' => (int) env('RATE_LIMIT_GATE_CODE_JOIN_PER_IP_PER_MINUTE', 30),
     ],
 
+    // OD-047: staff connect requests from the scanner app ("connect me as staff"). Asking grants nothing; an organizer
+    // (own event) or an admin answers with an event + gate, and the phone that asked finishes its own setup.
+    'staff_connect' => [
+        // A waiting request nobody answered stops being offered after this many hours (the person can simply ask again).
+        'pending_ttl_hours' => (int) env('TICKABO_STAFF_CONNECT_PENDING_TTL_HOURS', 24),
+        // Asking, finishing and withdrawing: per signed-in user and per client IP (a whole gate crew can share one Wi-Fi address).
+        'request_per_user_per_minute' => (int) env('RATE_LIMIT_STAFF_CONNECT_PER_USER_PER_MINUTE', 6),
+        'request_per_ip_per_minute' => (int) env('RATE_LIMIT_STAFF_CONNECT_PER_IP_PER_MINUTE', 60),
+        // The phone asks "has someone answered yet?" every few seconds while it waits: per signed-in user.
+        'poll_per_user_per_minute' => (int) env('RATE_LIMIT_STAFF_CONNECT_POLL_PER_USER_PER_MINUTE', 40),
+    ],
+
     // OD-028 (Task 12): GET /api/events is cached for this many seconds (0 = off) in the app's normal cache
     // store (CACHE_STORE). Any event write invalidates it at once. It never affects ordering: OrderService
     // always reads and locks the ticket_type rows itself.
@@ -92,6 +104,7 @@ return [
                 ['label' => 'Payment gateways', 'path' => '/admin/payment-gateways'],
                 ['label' => 'Event approvals', 'path' => '/admin/event-approvals'],
                 ['label' => 'Organizer applications', 'path' => '/admin/organizer-applications'],
+                ['label' => 'Home page', 'path' => '/admin/homepage'], // OD-046: the home page editor
                 ['label' => 'Refund requests', 'path' => '/refund-requests'],
             ],
         ],
@@ -300,6 +313,9 @@ return [
         'payout_request_per_minute' => (int) env('RATE_LIMIT_PAYOUT_REQUEST_PER_MINUTE', 10),
         // Task 28: guest ticket lookup (order code + email), per order code + IP. Three times this per IP alone.
         'guest_lookup_per_minute' => (int) env('RATE_LIMIT_GUEST_LOOKUP_PER_MINUTE', 5),
+        // OD-046: the home page newsletter form, per IP; home page images, per IP (one page load asks for several).
+        'newsletter_per_minute' => (int) env('RATE_LIMIT_NEWSLETTER_PER_MINUTE', 10),
+        'artwork_per_minute' => (int) env('RATE_LIMIT_ARTWORK_PER_MINUTE', 300),
     ],
 
     /*
@@ -312,6 +328,7 @@ return [
         //   admin.activity.view (Task 8: platform-wide activity history)
         //   payouts.manage (Task 13: list payout requests and move them pending -> processing -> sent)
         //   events.theme (OD-042: admin override of an event's ticket theme)
+        //   homepage.manage (OD-046: the home page editor at /admin/homepage — texts, images, social links, featured events)
         'admin' => [],
         // devices.view / devices.register apply only inside the organizer's own scope (OD-013, PM decision 2026-11-23).
         // devices.manage (approve/revoke) is never an organizer default.

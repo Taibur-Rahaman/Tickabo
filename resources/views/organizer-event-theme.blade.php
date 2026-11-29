@@ -52,11 +52,11 @@
             <label class="muted small">Primary <input id="customPrimary" class="input" type="text" placeholder="#7C3AED" aria-label="Primary colour" required></label>
             <label class="muted small">Accent <input id="customAccent" class="input" type="text" placeholder="#A855F7" aria-label="Accent colour" required></label>
             <label class="muted small">Layout
+                {{-- Only the two layouts that exist (config/ticket_themes.php `layouts`). The list
+                     used to offer band / minimal / frame, which the API refuses with a 422. --}}
                 <select id="customLayout" class="input" aria-label="Layout">
-                    <option value="band">Band</option>
-                    <option value="minimal">Minimal</option>
-                    <option value="stub">Stub</option>
-                    <option value="frame">Frame</option>
+                    <option value="stub">Stub + ADMIT ONE</option>
+                    <option value="banner">Full-page banner</option>
                 </select>
             </label>
             <button class="btn primary" type="submit">Save custom theme</button>
@@ -121,14 +121,17 @@
         <h3>8 · Ticket category</h3>
         <p class="muted small">Pick the category this design is for — General, VIP, VVIP, Premium and the rest each get their own saved template. Switching the category reloads the preview with that category's saved design.</p>
         <label class="muted small">Ticket category
+            {{-- Filled from the API after sign-in: the seeded classes, this event's own ticket type
+                 names, and every name that already has something saved. General is only the
+                 pre-sign-in placeholder; no category name is fixed in this page. --}}
             <select id="saveClass" class="input" aria-label="Ticket category">
                 <option>General</option>
-                <option>VIP</option>
-                <option>VVIP</option>
-                <option>Premium</option>
-                <option>Early Bird</option>
             </select>
         </label>
+        <label class="muted small">Or a category with your own name
+            <input id="saveClassCustom" class="input" type="text" maxlength="100" placeholder="e.g. Student, Gold, Backstage" aria-label="Custom category name" autocomplete="off">
+        </label>
+        <p class="muted small">A design saved under a name applies to tickets whose ticket type has that same name.</p>
         <h3>9 · Full-page preview</h3>
         <p class="muted small">A sample ticket in the current theme, at full width — the whole ticket fills the page width with 10 mm margins, nothing shrunk to fit. The preview QR is not a real ticket.</p>
         <div id="previewBox" class="preview-box"></div>

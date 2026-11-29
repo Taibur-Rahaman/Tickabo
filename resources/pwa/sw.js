@@ -15,9 +15,21 @@ const SHELL = [
     '/scanner-assets/icon.svg',
     '/scanner-assets/vendor/jsQR.js?v=' + VERSION,
 ];
+// OD-047: the scanner's Bangla text uses the Hind Siliguri files the site already ships. They are kept for
+// offline use, but they are not part of the shell: a missing font file must never stop the scanner installing
+// (the page then falls back to the phone's own Bangla font).
+const FONTS = [
+    '/marketplace-assets/fonts/hind-siliguri-bengali-400-normal.woff2',
+    '/marketplace-assets/fonts/hind-siliguri-bengali-600-normal.woff2',
+    '/marketplace-assets/fonts/hind-siliguri-bengali-700-normal.woff2',
+];
 
 self.addEventListener('install', (event) => {
-    event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+    event.waitUntil(
+        caches.open(CACHE)
+            .then((c) => c.addAll(SHELL).then(() => Promise.all(FONTS.map((url) => c.add(url).catch(() => {})))))
+            .then(() => self.skipWaiting())
+    );
 });
 
 self.addEventListener('activate', (event) => {
@@ -47,7 +59,7 @@ self.addEventListener('fetch', (event) => {
         );
         return;
     }
-    if (url.pathname.startsWith('/scanner-assets/') || url.pathname === '/scanner/manifest.webmanifest') {
+    if (url.pathname.startsWith('/scanner-assets/') || url.pathname === '/scanner/manifest.webmanifest' || FONTS.includes(url.pathname)) {
         event.respondWith(caches.match(req).then((hit) => hit || fetch(req)));
     }
 });

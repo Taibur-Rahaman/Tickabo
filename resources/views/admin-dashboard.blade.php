@@ -52,6 +52,15 @@
             </div>
         </section>
 
+        {{-- OD-046: the public home page is edited on its own admin page (texts, pictures, social links, featured
+             events). A link only: that page checks the home page grant itself and says so when it is missing. --}}
+        <section id="section-site" class="panel">
+            <h3>Public site</h3>
+            <div class="soon-grid">
+                <div class="queue-card"><b>Home page</b><p class="muted small">Texts, pictures, social links and featured events · <a href="/admin/homepage">Open the editor</a></p></div>
+            </div>
+        </section>
+
         <section id="section-users" class="panel" hidden>
             <h3>Users &amp; roles</h3>
             <form id="userSearch" class="filters" autocomplete="off">
@@ -111,6 +120,24 @@
             <div class="pager">
                 <button id="activityPrevBtn" class="btn" type="button">Newer</button>
                 <button id="activityNextBtn" class="btn" type="button">Older</button>
+            </div>
+        </section>
+
+        {{-- OD-047: "connect me as staff" requests from the scanner app, platform-wide. Stays hidden without the
+             platform-wide staff.manage grant (the list answers 403). Organizers answer requests for their own events. --}}
+        <section id="section-connect" class="panel" hidden>
+            <h3>Staff connect requests</h3>
+            <p class="muted small">People who signed in to the scanner app and tapped the connect button. Approve one with an event code and one of that event's gates: the phone that asked then sets itself up. To cancel someone who is already connected, revoke their assignment below.</p>
+            <p id="connectInfo" class="muted small"></p>
+            <div class="scroll">
+                <table class="table" id="connectTable">
+                    <thead><tr><th>Person</th><th>Phone</th><th>Code</th><th>Asked for</th><th>Status</th><th>Actions</th></tr></thead>
+                    <tbody id="connectBody"></tbody>
+                </table>
+            </div>
+            <div class="pager">
+                <button id="connectPrevBtn" class="btn" type="button">Newer</button>
+                <button id="connectNextBtn" class="btn" type="button">Older</button>
             </div>
         </section>
 

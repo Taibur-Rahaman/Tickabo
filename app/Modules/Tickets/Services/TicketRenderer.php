@@ -37,8 +37,9 @@ final class TicketRenderer
     public function preview(Event $event, ?string $class = null): string
     {
         // Per-category preview (OD-042): the picker shows the saved design for the category
-        // being saved; General when no class is given (or an unknown one).
-        $class = in_array($class, TicketThemes::CLASSES, true) ? $class : 'General';
+        // being saved; General when no class is given. Category names are the event's own
+        // (OD-031), so any clean name is accepted; the controllers pass only names the event knows.
+        $class = TicketThemes::cleanClassName($class) ?? 'General';
         $sample = [
             'event_title' => $event->title, 'venue' => $event->venue, 'starts_at' => $this->when($event->starts_at, $event->timezone),
             'ticket_type' => $class, 'price' => '৳1,500', 'holder' => 'Sample Holder', 'phone' => '01XXXXXXXXX', 'code' => 'TK-PREVIEW00',

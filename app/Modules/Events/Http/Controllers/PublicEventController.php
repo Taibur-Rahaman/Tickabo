@@ -25,6 +25,9 @@ final class PublicEventController
             'from' => ['nullable', 'date'],
             'to' => ['nullable', 'date'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:50'],
+            // OD-046: the same two filters the home page offers.
+            'category' => ['nullable', 'string', \Illuminate\Validation\Rule::in(Event::CATEGORIES)],
+            'city' => ['nullable', 'string', \Illuminate\Validation\Rule::in(array_keys((array) config('homepage.cities')))],
         ]);
         $page = max(1, (int) $request->query('page', 1));
 

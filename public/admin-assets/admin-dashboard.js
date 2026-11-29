@@ -13,7 +13,7 @@
     const $ = (id) => document.getElementById(id);
     const meta = (n) => (document.querySelector('meta[name="' + n + '"]') || {}).content || '';
     const API = meta('tickabo-api');
-    const S = { token: null, usersPage: 1, usersLast: 1, devicesPage: 1, devicesLast: 1, activityPage: 1, activityLast: 1, staffPage: 1, staffLast: 1 };
+    const S = { token: null, usersPage: 1, usersLast: 1, devicesPage: 1, devicesLast: 1, activityPage: 1, activityLast: 1, staffPage: 1, staffLast: 1, connectPage: 1, connectLast: 1 };
 
     function banner(text, kind) {
         const b = $('banner');
@@ -302,6 +302,140 @@
         });
     }
 
+    // ------------------------------------------------------------------ staff connect requests (OD-047)
+    // People who tapped "connect as staff" in the scanner app. Approve = event code + one of its gates; the phone
+    // that asked then sets itself up. 403 (no platform-wide staff.manage grant) keeps the section hidden.
+
+    function button(text, cls, onClick) {
+        const b = document.createElement('button');
+        b.className = 'btn small' + (cls ? ' ' + cls : '');
+        b.type = 'button';
+        b.textContent = text;
+        b.addEventListener('click', onClick);
+        return b;
+    }
+
+    async function loadConnect() {
+        const r = await api('/admin/staff-connect-requests?per_page=25&page=' + S.connectPage);
+        if (r.status === 403) { $('section-connect').hidden = true; return; }
+        if (handleError(r)) return;
+        $('section-connect').hidden = false;
+        const body = $('connectBody');
+        body.textContent = '';
+        const rows = r.data.data || [];
+        S.connectLast = (r.data.meta && r.data.meta.last_page) || 1;
+        const total = (r.data.meta && r.data.meta.total) || 0;
+        $('connectInfo').textContent = total ? ('Page ' + S.connectPage + ' of ' + S.connectLast + ' · ' + total + ' open requests, newest first') : 'No connect requests are waiting.';
+        $('connectPrevBtn').disabled = S.connectPage <= 1;
+        $('connectNextBtn').disabled = S.connectPage >= S.connectLast;
+        rows.forEach((c) => {
+            const tr = body.insertRow();
+            cell(tr, c.user && c.user.name ? c.user.name + ' (' + c.user.email + ')' : '—');
+            cell(tr, c.device_name || 'Phone');
+            cell(tr, c.code);
+            const asked = c.event || c.requested_event;
+            cell(tr, asked ? asked.code + ' · ' + asked.title + (c.gate ? ' · ' + c.gate.name : '') : 'No event named');
+            const statusTd = cell(tr, c.status === 'approved' ? 'approved, waiting for the phone' : c.status);
+            statusTd.className = 'status-' + c.status;
+            const actions = document.createElement('td');
+            if (c.status === 'pending') actions.append(button('Approve', 'approve', () => openConnectApprove(tr, c)), ' ');
+            actions.appendChild(button(c.status === 'approved' ? 'Take back' : 'Decline', 'reject', () => openConnectDecline(tr, c)));
+            tr.appendChild(actions);
+        });
+    }
+
+    function closeConnectRow() {
+        const old = document.getElementById('connectRow');
+        if (old) old.remove();
+    }
+
+    function connectRow(tr, text) {
+        closeConnectRow();
+        const row = document.createElement('tr');
+        row.id = 'connectRow';
+        const td = document.createElement('td');
+        td.colSpan = 6;
+        td.className = 'decision';
+        const label = document.createElement('div');
+        label.className = 'muted small';
+        label.textContent = text;
+        td.appendChild(label);
+        row.appendChild(td);
+        tr.after(row);
+        return td;
+    }
+
+    function openConnectApprove(tr, c) {
+        const who = (c.user && c.user.name) || 'this person';
+        const td = connectRow(tr, 'Connect ' + who + ' as staff. Type the event code, load its gates, pick one and confirm. The phone that asked then sets itself up for that gate.');
+        const code = document.createElement('input');
+        code.className = 'input';
+        code.type = 'text';
+        code.maxLength = 9;
+        code.placeholder = 'Event code, EV-XXXXXX';
+        code.setAttribute('aria-label', 'Event code');
+        if (c.requested_event) code.value = c.requested_event.code;
+        const gate = document.createElement('select');
+        gate.className = 'input';
+        gate.setAttribute('aria-label', 'Gate');
+        gate.disabled = true;
+        const fill = (items, placeholder) => {
+            gate.textContent = '';
+            const first = document.createElement('option');
+            first.value = '';
+            first.textContent = placeholder;
+            gate.appendChild(first);
+            items.forEach((g) => { const o = document.createElement('option'); o.value = g.id; o.textContent = g.name; gate.appendChild(o); });
+            gate.disabled = !items.length;
+            if (items.length === 1) gate.value = items[0].id;
+        };
+        fill([], 'Load the gates first');
+        const load = async () => {
+            const typed = code.value.trim();
+            if (!typed) { banner('Type the event code first.', 'warn'); return; }
+            const r = await api('/admin/staff-connect-requests/gates?event=' + encodeURIComponent(typed));
+            if (r.status === 404) { fill([], 'Load the gates first'); banner('No event has that code.', 'warn'); return; }
+            if (handleError(r)) return;
+            const active = (r.data.data.gates || []).filter((g) => g.status === 'active');
+            fill(active, active.length ? 'Choose a gate' : 'This event has no active gate');
+            banner(r.data.data.event.title + ': ' + active.length + (active.length === 1 ? ' active gate.' : ' active gates.'), 'ok');
+        };
+        const confirm = button('Confirm', 'primary', async () => {
+            if (!gate.value) { banner('Load the gates and choose one.', 'warn'); return; }
+            const r = await api('/admin/staff-connect-requests/' + c.id + '/approve', { method: 'POST', body: { event: code.value.trim(), gate_id: gate.value } });
+            if (r.status === 404) { banner('That request or event was not found.', 'warn'); return; }
+            if (handleError(r)) return;
+            closeConnectRow();
+            banner('Approved. The phone finishes the setup by itself; the person then appears under staff assignments.', 'ok');
+            await loadConnect();
+        });
+        td.append(code, ' ', button('Load gates', '', load), ' ', gate, ' ', confirm, ' ', button('Cancel', '', closeConnectRow));
+        code.focus();
+        if (code.value) load();
+    }
+
+    function openConnectDecline(tr, c) {
+        const takeBack = c.status === 'approved';
+        const td = connectRow(tr, takeBack ? 'Take this approval back? The phone has not finished the setup, so nothing was granted. The person can ask again.' : 'Decline this request? The person is told it was declined (not the reason) and can ask again.');
+        const input = document.createElement('input');
+        input.className = 'input';
+        input.type = 'text';
+        input.maxLength = 500;
+        input.placeholder = 'Reason (optional)';
+        input.setAttribute('aria-label', 'Reason');
+        const confirm = button(takeBack ? 'Confirm take back' : 'Confirm decline', 'primary', async () => {
+            const reason = input.value.trim();
+            if (reason && reason.length < 3) { banner('A reason needs at least 3 characters, or leave it empty.', 'warn'); return; }
+            const r = await api('/admin/staff-connect-requests/' + c.id + '/decline', { method: 'POST', body: reason ? { reason } : {} });
+            if (handleError(r)) return;
+            closeConnectRow();
+            banner(takeBack ? 'Approval taken back.' : 'Request declined.', 'ok');
+            await loadConnect();
+        });
+        td.append(input, ' ', confirm, ' ', button('Cancel', '', closeConnectRow));
+        input.focus();
+    }
+
     // ------------------------------------------------------------------ staff (Fix 3: real, was Soon)
 
     async function loadStaff() {
@@ -422,10 +556,12 @@
             S.devicesPage = 1;
             S.activityPage = 1;
             S.staffPage = 1;
+            S.connectPage = 1;
             await loadQueues();
             await loadUsers();
             await loadDevices();
             await loadActivity();
+            await loadConnect();
             await loadStaff();
         } catch (e) { banner('No connection.', 'warn'); }
     }
@@ -446,6 +582,8 @@
         $('devicesNextBtn').addEventListener('click', () => { if (S.devicesPage < S.devicesLast) { S.devicesPage++; loadDevices(); } });
         $('activityPrevBtn').addEventListener('click', () => { if (S.activityPage > 1) { S.activityPage--; loadActivity(); } });
         $('activityNextBtn').addEventListener('click', () => { if (S.activityPage < S.activityLast) { S.activityPage++; loadActivity(); } });
+        $('connectPrevBtn').addEventListener('click', () => { if (S.connectPage > 1) { closeConnectRow(); S.connectPage--; loadConnect(); } });
+        $('connectNextBtn').addEventListener('click', () => { if (S.connectPage < S.connectLast) { closeConnectRow(); S.connectPage++; loadConnect(); } });
         $('staffPrevBtn').addEventListener('click', () => { if (S.staffPage > 1) { S.staffPage--; loadStaff(); } });
         $('staffNextBtn').addEventListener('click', () => { if (S.staffPage < S.staffLast) { S.staffPage++; loadStaff(); } });
     });

@@ -30,6 +30,7 @@ final class RoleAssignmentService
         'payouts.manage', // Task 13: payout-request list + status moves
         'events.approval', // Phase 3.1 (OD-037): event-approval queue (list + record-payment + approve + reject)
         'organizer.applications.review', // Phase 3.2 (OD-037): organizer-application review queue
+        'homepage.manage', // OD-046: the home page editor (texts, images, social links, featured events)
     ];
 
     public function __construct(private readonly AccessControl $access, private readonly AuditLogger $audit) {}

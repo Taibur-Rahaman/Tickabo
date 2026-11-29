@@ -432,11 +432,20 @@ The lookup page is the deliberate fallback: order code + the email typed at chec
 - Guest cancel of a pending order (it expires on its own after 15 minutes), guest order history, "claim this order into an account", an email-typo confirmation step, and refusing ended events for account checkout too.
 - `/events/{code}` (event detail page) so calendar links stop pointing at a 404.
 
-## OD-037 — organizer applicant flow: ID proof + review queue (Phase 3.2)
+## OD-037 — admin approval for organizers and for events: applicant flow (Phase 3.2) + event fee and approval flow (Phase 3.1)
 
-Status: **Applicant flow built.** The event fee + approval flow is NOT built here — that is a separate
-later task (Phase 3.1); until it lands, `POST /api/organizer/events` and `POST …/publish` still work for
-any organizer without approval or fee (same as the OD-040 note).
+One owner decision (voice call 2026-11-27), built in two phases. This file used to carry two separate
+sections both headed "OD-037", one on each side of OD-040; they are merged here with nothing removed.
+Part A is who may become an organizer. Part B is what a new event needs before it can be published.
+
+Status: **Both parts built.**
+
+### Part A — organizer applicant flow: ID proof + review queue (Phase 3.2)
+
+Status: **Applicant flow built.** The event fee + approval flow is not part of this phase: it is
+Part B below and it is built (Phase 3.1), so an organizer-created event needs an approved request
+before it can be published. (This paragraph used to say the fee flow was "a separate later task" and
+that create and publish still worked without approval; that stopped being true when Phase 3.1 landed.)
 
 - **Flow.** A customer signs up (Task 25 landing, Customer role only), then submits ID proof at
   `GET /organizer-application`: `document_type` (`nid` | `trade_licence` | `other`) + one file
@@ -465,13 +474,26 @@ any organizer without approval or fee (same as the OD-040 note).
 - **Tests.** `tests/Feature/OrganizerApplicationTest.php` (10 API tests) +
   `tests/Feature/OrganizerApplicationPagesTest.php` (3 page tests).
 
+### Part B — event fee + approval flow (Phase 3.1)
+
+Status: **Built (Phase 3.1).** Owner decision (voice call 2026-11-27 ~04:44 +06): every new event needs platform approval AND an admin-set fee. OD-017 is superseded for event creation. Each new event needs its own approval + fee.
+
+- **Fee setting.** `platform_settings.event_opening_fee_bdt` — integer taka, >= 0, default 0. Super-Admin-only writes (`GET/PUT /api/admin/platform-settings`, 403 + audit otherwise); the fee is read from the DB with a config fallback (`tickabo.event_opening_fee_bdt`, env `EVENT_OPENING_FEE_BDT`, default 0). The amount is TBD by the admin; until it is set, approval is still required but no fee is charged. No online payment — manual only, by owner decision.
+- **Request.** `POST /api/organizer/events/{event}/approval-request` (own draft events only; one open request per event — a second open request is 409; published events cannot request). The fee is snapshotted from the setting at request time. `GET …/approval-request` returns the organizer's own latest request. Request creation is audited as `event.approval.requested`.
+- **Admin queue.** `GET /api/admin/event-approval-requests` (Super Admin / Admin with the `events.approval` grant; pending first). `POST …/{id}/record-payment` sets `fee_paid_at` + `fee_payment_note` (e.g. bKash TrxID or "cash/manual") and stays pending, audited as `event.approval.fee_paid`. `POST …/{id}/approve` requires `fee_paid_at` when the fee is > 0 (a 0-fee request may be approved directly), audited as `event.approval.approved`. `POST …/{id}/reject` requires a reason, audited as `event.approval.rejected`. All four actions are in `ActivityQuery::APPROVAL_ACTIONS`, so they appear in the organizer history feed (approvals group).
+- **Publish gate.** `EventLifecycleService::publish` returns 422 unless the event has an `approved` approval request (organizer-created events only). Admin-created events are exempt — the approver does not request approval from themselves; the exemption is decided by the event's `created_by` user holding a Super Admin or Admin assignment at publish time. The gate sits after the sellable + payment-gateway checks, so the existing error keys for those failures are unchanged. A shared test helper `requestAndApprove()` in `tests/Support/BuildsTickabo.php` requests + approves through the real APIs.
+- **Pages.** `GET /admin/event-approvals` (admin queue shell: list + record-payment / approve / reject) and `GET /organizer/events/{event}/approval` (organizer shell: request form + current request status). Same shell pattern as `/refund-requests`: no data in the page, sign-in through `/api/auth/login`, bearer token in memory only, strict CSP.
+- **Fee visibility.** The fee is shown ONLY to a signed-in organizer (their own requests) and to admins. It never appears on any public page (home, event pages) — a test asserts the absence.
+- **Tests.** `tests/Feature/Events/EventFeeSettingTest.php` + `tests/Feature/Events/EventApprovalRequestTest.php` + `tests/Feature/EventApprovalPagesTest.php`.
+- **Not built in this phase.** No online fee payment. The organizer applicant flow is Part A above (Phase 3.2); the organizer dashboard (Phase 3.3) and payout requests (Task 13) were separate builds.
+
 ## OD-040 — organizer dashboard sample (shell + events list)
 
 Status: **Superseded by Phase 3.3 (full dashboard build, rebased onto main 9136cf42).** The sample files (sample controller, `organizer-dashboard.{js,css}`, sample test + Node harness) were removed when the full build landed; the live pages are the Phase 3.3 shell (`dashboard.{js,css}`) with tests in `tests/Feature/Events/OrganizerDashboardTest.php`. The record below is kept as the sample's history.
 
 - **OD-017 / OD-037 conflict, resolved by the owner (2026-11-27 ~04:44 +06).** OD-037 (owner, voice call 2026-11-27) says opening a new event needs platform approval AND a fee; OD-017 said organizers publish their own events with no approval step in v1. **OD-037 stands. OD-017 is superseded for event creation.** The admin sets the fee (amount not set yet), the organizer requests, the admin settles the payment with the organizer manually and then approves; only then can the organizer run that event. Each event needs its own approval + fee.
-- **OD-037 as briefed for this task** (now has its own entry, OD-037 below): (1) organizer signup is admin-approved, with ID proof checked manually; (2) a new event needs approval + fee, as above; (3) staff get the QR scanner only and never the organizer or admin panel; (4) the admin sign-in lives on the admin sign-in page only, never on a public page and never linked from this dashboard; (5) links exist only inside a role's own area, with no cross-role access and no shared sign-in across roles.
-- **Not built here, on purpose.** No fee field, no approval endpoint, no applicant state, no ID-proof upload, no review queue, no migration, no new API endpoint, no change to the publish flow. **Until the approval + fee build lands, the code still behaves as OD-017:** `POST /api/organizer/events` and `POST …/publish` work for any organizer without approval or fee. That build has now landed as Phase 3.1 (OD-037, below).
+- **OD-037 as briefed for this task** (now has its own entry, OD-037 above): (1) organizer signup is admin-approved, with ID proof checked manually; (2) a new event needs approval + fee, as above; (3) staff get the QR scanner only and never the organizer or admin panel; (4) the admin sign-in lives on the admin sign-in page only, never on a public page and never linked from this dashboard; (5) links exist only inside a role's own area, with no cross-role access and no shared sign-in across roles.
+- **Not built here, on purpose.** No fee field, no approval endpoint, no applicant state, no ID-proof upload, no review queue, no migration, no new API endpoint, no change to the publish flow. **Until the approval + fee build lands, the code still behaves as OD-017:** `POST /api/organizer/events` and `POST …/publish` work for any organizer without approval or fee. That build has now landed as Phase 3.1 (OD-037 Part B, above).
 - **The page, `GET /organizer`.** Public shell with no data, served without the `web` middleware (no session, cookie or CSRF), strict CSP, same pattern as `/organizer/history`. Files: `OrganizerDashboardController` (shell only), `organizer-dashboard.blade.php`, `public/organizer-assets/organizer-dashboard.{js,css}`. It holds exactly four things:
   1. its own sign-in form; after sign-in the role is checked with `GET /api/auth/me` and only an account holding the organizer role goes on. Any other account is signed straight back out and sees a 403 view with no data and no links;
   2. the organizer's own events from `GET /api/organizer/events`: title, `EV-XXXXXX` code, date range in the event's timezone, venue, status tag;
@@ -487,19 +509,6 @@ Status: **Superseded by Phase 3.3 (full dashboard build, rebased onto main 9136c
 - **Tests.** `tests/Feature/OrganizerDashboardTest.php`. What the page does after sign-in is decided by its script, so those checks run the shipped script in Node against a small fake DOM (`tests/Support/Dashboard/run-organizer-dashboard.js`, standard library only), fed with the test's real API responses. Without Node they are reported incomplete, as in `TicketThemeTest`.
 - **Design.** Clean and minimal, following the owner's direction for the Task 22 REDO v3 home page: white page, big black type, small tags, hairline cards, no colour blocks. System fonts only. The REDO v3 home page is not in main yet, so this was built from the written direction, not matched against it.
 - **Still open:** the approval + fee flow (admin fee setting, request, review queue, the gate on create/publish); organizer applicant flow (ID proof); the other eight dashboard sections; whether the dashboard should link to `/organizer/history` (allowed by rule 5, left out because the brief limits this page to four things and the history page asks for its own sign-in).
-
-## OD-037 — event fee + approval flow (Phase 3.1)
-
-Status: **Built (Phase 3.1).** Owner decision (voice call 2026-11-27 ~04:44 +06): every new event needs platform approval AND an admin-set fee. OD-017 is superseded for event creation. Each new event needs its own approval + fee.
-
-- **Fee setting.** `platform_settings.event_opening_fee_bdt` — integer taka, >= 0, default 0. Super-Admin-only writes (`GET/PUT /api/admin/platform-settings`, 403 + audit otherwise); the fee is read from the DB with a config fallback (`tickabo.event_opening_fee_bdt`, env `EVENT_OPENING_FEE_BDT`, default 0). The amount is TBD by the admin; until it is set, approval is still required but no fee is charged. No online payment — manual only, by owner decision.
-- **Request.** `POST /api/organizer/events/{event}/approval-request` (own draft events only; one open request per event — a second open request is 409; published events cannot request). The fee is snapshotted from the setting at request time. `GET …/approval-request` returns the organizer's own latest request. Request creation is audited as `event.approval.requested`.
-- **Admin queue.** `GET /api/admin/event-approval-requests` (Super Admin / Admin with the `events.approval` grant; pending first). `POST …/{id}/record-payment` sets `fee_paid_at` + `fee_payment_note` (e.g. bKash TrxID or "cash/manual") and stays pending, audited as `event.approval.fee_paid`. `POST …/{id}/approve` requires `fee_paid_at` when the fee is > 0 (a 0-fee request may be approved directly), audited as `event.approval.approved`. `POST …/{id}/reject` requires a reason, audited as `event.approval.rejected`. All four actions are in `ActivityQuery::APPROVAL_ACTIONS`, so they appear in the organizer history feed (approvals group).
-- **Publish gate.** `EventLifecycleService::publish` returns 422 unless the event has an `approved` approval request (organizer-created events only). Admin-created events are exempt — the approver does not request approval from themselves; the exemption is decided by the event's `created_by` user holding a Super Admin or Admin assignment at publish time. The gate sits after the sellable + payment-gateway checks, so the existing error keys for those failures are unchanged. A shared test helper `requestAndApprove()` in `tests/Support/BuildsTickabo.php` requests + approves through the real APIs.
-- **Pages.** `GET /admin/event-approvals` (admin queue shell: list + record-payment / approve / reject) and `GET /organizer/events/{event}/approval` (organizer shell: request form + current request status). Same shell pattern as `/refund-requests`: no data in the page, sign-in through `/api/auth/login`, bearer token in memory only, strict CSP.
-- **Fee visibility.** The fee is shown ONLY to a signed-in organizer (their own requests) and to admins. It never appears on any public page (home, event pages) — a test asserts the absence.
-- **Tests.** `tests/Feature/Events/EventFeeSettingTest.php` + `tests/Feature/Events/EventApprovalRequestTest.php` + `tests/Feature/EventApprovalPagesTest.php`.
-- **Not built here.** No online fee payment, no organizer applicant flow (Phase 3.2, separate), no organizer dashboard, no payout.
 
 ## Task 13 — payout requests (Phase 4, minimal; builds on OD-029)
 
@@ -657,3 +666,37 @@ Decision: the PayStation gateway charge is paid by the CUSTOMER, not the platfor
 - **Settlement consequence (updates OD-029 for PayStation).** The "then gateway charge" deduction step drops out — the organizer's remainder is gross minus the 10% platform fee only; the charge no longer comes out of proceeds. Other gateways keep the OD-029 order (fee first, then gateway charge) when they arrive.
 - **Charge rate (verified 2026-11-28 from the PayStation merchant dashboard, store DokanXpress).** Percentage only, no fixed fee. Customer-bears column applies now: bKash 1.84%, Nagad/Rocket/Upay 1.53%, most other MFS 1.52%, RTN Bank Asia/DBBL/IBBL 0%, Visa/Mastercard 2.14%, Amex 3.21%. Single display/reference value `PAYSTATION_CHARGE_PERCENT=1.84` (bKash, the dominant method) in `.env.example` — it must NEVER be used as an exact figure in any settlement math, because PayStation computes the per-method charge itself at its hosted checkout and Tickabo never sees the customer's method before that page. The actual charge per order must come from PayStation's own transaction/settlement record if exact reporting is ever needed (future task, not this one). No per-method handling is built in Tickabo.
 - **Tests.** `tests/Feature/Payments/CustomerPaysChargeTest.php` (default sends `pay_with_charge=1`; explicit `false` still sends `0`; config default is true; the admin panel's effective config defaults to true with no DB row).
+
+## OD-046 — home page redesign as real repo code, with an admin editor (PM brief, base `07445e33`)
+
+Decision: `GET /` is rebuilt from the approved design and shows real data only. Demo or sample events never fill it; `?preview=demo` keeps its old page exactly as before.
+
+- **Page.** `marketplace/homepage.blade.php` with `home.css` / `home.js`. Search (`?q=`), city (`?city=dhaka` or the name) and category (`?category=`) run server-side through `PublicEventListing`; cards and prices come from `HomeEventCards`, the calendar from `HomePage::build`.
+- **Categories.** `events.category` (nullable): concert, show, meetup, workshop, conference, run, theatre, other. The organizer sets it at create/update. An event with no category shows only under "all".
+- **Artwork model (decided).** Per event, three slots: header 1400×560, footer 1400×100, promo 1600×1000 (`ArtworkStore`, same byte checks and GD re-encode as `BannerStore`, 2048 KB). The organizer uploads for own events, an admin for any event by `EV-` code. Site-level images (hero picture, hero background, footer strip, promo poster) are uploaded in the admin editor; a built-in SVG is the last fallback. Served by `GET /artwork/{code}/{slot}` and `GET /artwork/site/{slot}`.
+- **Admin editor (`/admin/homepage`).** Every text on the page is one field (199 of them, `config/homepage.php` holds the labels and the current copy as defaults; edits live in `homepage_settings`). Also: the four site images, footer social links (an empty link hides it), Featured / Upcoming / hero picture on or off, and which events are featured and in what order (none picked: the next three upcoming). Changes show at once. Needs Super Admin or the new `homepage.manage` grant. Every change is audited.
+- **The editor refuses pricing wording.** A text that mentions a fee, a commission or "10%" is rejected, so the "no fee text on public pages" rule can't be broken from the panel.
+- **Newsletter.** `POST /api/newsletter/subscribe` stores the address (`newsletter_subscriptions`, unique). It does not send anything yet.
+- **Deviations from the design, on purpose.**
+  - No Inter font: none is in the repo and no CDN is allowed. System UI font for Latin, Hind Siliguri for Bangla.
+  - The favourites heart is removed (there is no favourites feature).
+  - Footer policy links (privacy, terms, cookies) and the "বাংলা | English" switcher are left out: those pages and a second language do not exist.
+  - The promo card's button leads to the newsletter form.
+  - Social links are monogram buttons (Fb, Yt, Ig, In), not brand logos.
+  - The page is its own document, not `marketplace/layout.blade.php` (that layout carries the old header and footer for five other pages, which keep their look).
+- **Open.** Policy pages; a second language; sending the newsletter; whether the other public pages should get the new look.
+- **Tests.** `tests/Feature/Marketplace/{HomePageRedesignTest,EventArtworkTest,NewsletterTest,HomepageAdminTest}.php`, `tests/Feature/Events/EventCategoryTest.php`.
+
+## OD-047 — scanner: guided staff setup, connect requests, Bangla wording, redesign (PM brief, same patch)
+
+Decision: after sign-in a gate worker taps one button, "আমি স্টাফ হিসেবে কানেক্ট হতে চাই". An organizer (own event) or an admin approves with a gate, and the phone sets itself up: event, gate, device, ticket list.
+
+- **Who receives the request (decided here, please confirm).** The brief says "the organizer", but an account is not tied to one. A waiting request is shown to an organizer when (a) the person opened that event's staff link (`/scanner?event=<id>`, shown with a copy button in the Staff tab), (b) the person has worked one of the organizer's events before, or (c) the organizer types the code shown on the person's phone (`SC-XXXXXX`). An admin with the platform-wide `staff.manage` grant sees all of them. Nobody else can see who asked.
+- **Approval grants nothing by itself.** It fixes event + gate and records the approver. The phone that asked finishes: it signs `tickabo-staff-connect:v1\n<request id>\n<user id>` with its device key, so another phone on the same account cannot use the approval. Then, in one transaction: staff role if missing, device (kept if this phone already has one for the organizer), assignment until the event ends. The device token goes to that phone once.
+- **Fails closed.** Gate closed, event cancelled or ended, approver no longer allowed: nothing is granted and the request is closed.
+- **Cancelling a staff member.** Unchanged: organizer "Remove" in the Staff tab, admin "Revoke" in the dashboard. Both work on people who came in by connect request. The phone then shows a red light and says the person was removed. An unanswered request can be declined, and an approval can be taken back until the phone has used it.
+- **App.** Five labelled steps; a blinking status light with the same words beside it (red = stuck here, yellow = waiting for approval, blue = setting up, green = ready). The stuck-step message is a small notification with a close button, shown first on every open while setup is incomplete. No voice. Gate code, admin device + token, manual ids, the assignment dropdown and snapshot refresh are under "আরও অপশন". One-second opening card "TICKABOO STAFF". Everything staff read is Bangla. Light iOS-style theme (#101828, #6941C6, #F4F3FF, #F8FAFC, #FFFFFF).
+- **Limits.** `staff_connect` in `config/tickabo.php`: a waiting request lapses after 24 h; request and poll rate limits.
+- **Deviations.** Inter is not bundled (same reason as OD-046); Bangla uses the Hind Siliguri files already in `public/marketplace-assets/fonts`, cached by the service worker. People who set "reduce motion" get a steady light. The decline reason is kept for the audit trail and not shown to the staff member.
+- **Found, not changed.** `POST /api/scanner/join` (gate codes) answers 500 on a server with no snapshot signing key, after the join was saved. The new connect route handles that case; the gate-code route was left alone (scope).
+- **Tests.** `tests/Feature/Validation/StaffConnectRequestTest.php`, `tests/Feature/Scanner/ScannerPageTest.php`.

@@ -1,5 +1,5 @@
 /* Tickabo customer account page (P1, minimal). Vanilla JS, no build step.
- * The bearer <redacted> lives in memory only (never Web Storage, never a URL), like the other
+ * The bearer token lives in memory only (never Web Storage, never a URL), like the other
  * account pages. After sign-in the list comes from GET /api/orders + GET /api/tickets — the same
  * fields the server renders for a request that already carries a token. Ticket codes and states
  * only; this page never sees a QR credential (the ticket itself lives at /account/tickets/{code}).

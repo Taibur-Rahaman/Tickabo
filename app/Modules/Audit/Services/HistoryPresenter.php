@@ -182,6 +182,10 @@ final class HistoryPresenter
                     return ['summary' => $staff.' joined gate '.$this->q($gate).' with a Gate Code.',
                         'approved_by' => $this->user($m['approved_by'] ?? null)];
                 }
+                if (($m['via'] ?? null) === 'connect_request') { // OD-047
+                    return ['summary' => $staff.' was connected to gate '.$this->q($gate).' with a staff connect request.',
+                        'approved_by' => $this->user($m['approved_by'] ?? null)];
+                }
 
                 return ['summary' => 'Assigned '.$staff.' to gate '.$this->q($gate).'.'];
             case 'staff.revoked':
@@ -205,8 +209,13 @@ final class HistoryPresenter
 
             case 'device.registered':
                 return ['summary' => 'Registered scanner device '.$this->q($this->device($rid))
-                    .(($m['via'] ?? null) === 'gate_code' ? ' (staff joining with a Gate Code)' : '').'.'];
+                    .(($m['via'] ?? null) === 'gate_code' ? ' (staff joining with a Gate Code)' : '')
+                    .(($m['via'] ?? null) === 'connect_request' ? ' (staff connect request)' : '').'.'];
             case 'device.approved':
+                if (! empty($m['automatic']) && ($m['via'] ?? null) === 'connect_request') { // OD-047
+                    return ['summary' => 'Scanner device '.$this->q($this->device($rid)).' was approved automatically by a staff connect request.',
+                        'approved_by' => $this->user($m['approved_by'] ?? null)];
+                }
                 if (! empty($m['automatic'])) {
                     return ['summary' => 'Scanner device '.$this->q($this->device($rid)).' was approved automatically by a Gate Code.',
                         'approved_by' => $this->user($m['code_issued_by'] ?? null)];

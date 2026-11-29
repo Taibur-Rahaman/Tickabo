@@ -1,9 +1,11 @@
-/* Tickabo gate scanner PWA (Task 6). Vanilla JS, no build step.
+/* Tickabo gate scanner PWA (Task 6; setup guide, connect requests and Bangla wording: OD-047). Vanilla JS, no build step.
  * Storage: IndexedDB only (Web Storage is never used). Nothing sensitive in URLs or the console.
  *  - device Ed25519 keypair (private key non-extractable)
  *  - staff bearer token + device token, AES-GCM encrypted with a non-extractable key (needed to sync later)
  *  - verified snapshots, locally-used hashes, the signed offline event queue, sync batches, recent-scan history
  *    (history holds ticket code/type/verdict/time only: never a credential or hash)
+ *  - the person's own connect request as the server last reported it (id, reference code, status: nothing secret)
+ * Everything a gate worker reads is in Bangla. Codes and ids stay as they are printed.
  */
 (function () {
     'use strict';
@@ -18,6 +20,41 @@
     };
     const BATCH_MAX = 500;
     const ATTENTION = ['conflict', 'rejected', 'quarantined'];
+    const SPLASH_MS = 1000;               // the opening card stays for one second
+    const POLL_MS = 5000;                 // how often a waiting phone asks whether its connect request was answered
+    const HINT_TTL_MS = 24 * 3600 * 1000; // an organizer's staff link is remembered for a day
+    const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    /** 0-9 as Bangla digits, for anything a person reads (never for codes or ids). */
+    const bn = (v) => String(v).replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[d]);
+
+    // ------------------------------------------------------------------ words
+    const STEP = { 1: 'সাইন ইন', 2: 'কানেক্ট রিকোয়েস্ট পাঠানো', 3: 'আয়োজকের অনুমোদন', 4: 'ডিভাইস সেটআপ', 5: 'স্ক্যান শুরু' };
+    const WORD = {
+        ready: 'প্রস্তুত', admit: 'ঢুকতে দাও', used: 'আগেই ব্যবহৃত', invalid: 'অবৈধ টিকিট', ended: 'ইভেন্ট শেষ',
+        notAllowed: 'অনুমতি নেই', error: 'সমস্যা হয়েছে', slow: 'একটু ধীরে', stopped: 'স্ক্যান বন্ধ', setup: 'সেটআপ বাকি',
+        noOffline: 'অফলাইনে যাচাই হচ্ছে না', signIn: 'সাইন ইন করো', notFound: 'পাওয়া যায়নি', revoked: 'ডিভাইস বাতিল',
+    };
+    const MODE = { online: 'অনলাইন', offline: 'অফলাইন', queued: 'অফলাইন · পরে সিঙ্ক হবে', lookup: 'শুধু খোঁজ', lookupOffline: 'শুধু খোঁজ · অফলাইন' };
+    const LOOKUP_ONLY = 'শুধু খোঁজা হয়েছে, ঢুকতে দেওয়া হয়নি';
+    const TICKET_STATUS = { issued: 'বৈধ টিকিট', consumed: 'ব্যবহৃত টিকিট', refunded: 'রিফান্ড হয়েছে', cancelled: 'বাতিল টিকিট', revoked: 'বাতিল টিকিট' };
+    const LOCAL_RESULT = { accepted: 'ঢুকতে দেওয়া হয়েছে', already_used: 'আগেই ব্যবহৃত', invalid: 'অবৈধ', event_ended: 'ইভেন্ট শেষ' };
+    const OUTCOME = { conflict: 'ডুপ্লিকেট এন্ট্রি', rejected: 'সার্ভার নেয়নি', quarantined: 'আটকে রাখা হয়েছে' };
+    const SNAPSHOT_TEXT = {
+        no_ed25519: 'এই ব্রাউজারে সাইন যাচাই করা যায় না (Ed25519 নেই), তাই অফলাইন স্ক্যান বন্ধ।',
+        no_pinned_key: 'সার্ভারে টিকিট লিস্টের সাইনিং কি সেট করা নেই, তাই অফলাইন স্ক্যান বন্ধ।',
+        key_mismatch: 'টিকিট লিস্ট অচেনা কি দিয়ে সাইন করা। ইন্টারনেট থাকা অবস্থায় অ্যাপটা রিলোড করো।',
+        bad_signature: 'টিকিট লিস্টের সাইন মেলেনি। লিস্টটা ব্যবহার করা হয়নি।',
+        bad_version: 'টিকিট লিস্টের এই ভার্সন অ্যাপে চলে না। অ্যাপটা রিলোড করো।',
+        wrong_device: 'এই টিকিট লিস্ট অন্য ডিভাইসের।',
+        wrong_event: 'এই টিকিট লিস্ট অন্য ইভেন্টের।',
+        wrong_gate: 'এই টিকিট লিস্ট অন্য গেটের।',
+        bad_window: 'টিকিট লিস্টের মেয়াদ ঠিক নেই।',
+        window_too_long: 'টিকিট লিস্টের মেয়াদ ২৪ ঘণ্টার বেশি, তাই নেওয়া হয়নি।',
+        expired: 'টিকিট লিস্টের মেয়াদ শেষ। নতুন লিস্ট না নামা পর্যন্ত শুধু অনলাইনে স্ক্যান হবে।',
+        clock_behind: 'এই ফোনের ঘড়ি পিছিয়ে আছে। ফোনের তারিখ ও সময় ঠিক করো।',
+    };
+    const snapshotText = (code) => SNAPSHOT_TEXT[code] || 'টিকিট লিস্ট ব্যবহার করা যাচ্ছে না।';
 
     // ------------------------------------------------------------------ IndexedDB
     let dbp = null;
@@ -83,7 +120,7 @@
 
     // ------------------------------------------------------------------ state
     const S = {
-        cfg: {},            // { staff_id, staff_name, device_id, event_id, gate_id, active_snapshot_id, revoked, token_tail }
+        cfg: {},            // { staff_id, staff_name, device_id, event_id, gate_id, event_title, gate_name, active_snapshot_id, revoked, removed, token_tail }
         token: null,        // staff bearer token (memory + encrypted at rest)
         deviceToken: null,  // device token (memory + encrypted at rest)
         keys: null,         // { publicKey, privateKey }
@@ -94,6 +131,12 @@
         reachable: navigator.onLine,
         syncing: false,
         assignments: [],    // the signed-in staff member's own assignments (no secrets; cached for offline display)
+        connect: null,      // this person's connect request as the server last reported it: { id, code, status, event, gate }
+        connectProblem: null, // why an approved request could not be finished on this phone
+        working: null,      // 'connect' while the request is being sent, 'setup' while the phone sets itself up
+        opened: false,      // the opening card is gone; from now on the stuck-step popup may appear
+        noticeFor: null,    // which setup state the visible popup describes
+        noticeSeen: null,   // the last state the popup was shown (or closed) for
     };
     const saveCfg = () => kvSet('config', S.cfg);
 
@@ -124,10 +167,10 @@
     /** Shared handling for device/auth failures. Returns true if the response was handled (caller should stop). */
     function handleAuthFailure(r) {
         if (r.status === 403 && r.data.device_status === 'revoked') { lockRevoked(); return true; }
-        if (r.status === 403 && r.data.device_status) { banner('Device is ' + r.data.device_status + '. Ask an admin to approve it.', 'warn'); return true; }
-        if (r.status === 401 && /device/i.test(r.data.message || '')) { banner('Device ID or token is wrong. Re-enter them in Setup.', 'bad'); return true; }
-        if (r.status === 401) { banner('Staff sign-in expired. Sign in again in Setup (offline scans are kept).', 'warn'); clearToken(); return true; }
-        if (r.status === 403 && r.data.message === 'Account is not active.') { banner('Your staff account is not active.', 'bad'); clearToken(); return true; }
+        if (r.status === 403 && r.data.device_status) { banner('এই ডিভাইস এখনো অনুমোদিত নয়। অ্যাডমিনকে অনুমোদন দিতে বলো।', 'warn'); return true; }
+        if (r.status === 401 && /device/i.test(r.data.message || '')) { banner('ডিভাইস আইডি বা টোকেন মিলছে না। সেটআপ থেকে আবার কানেক্ট হও।', 'bad'); return true; }
+        if (r.status === 401) { banner('সাইন-ইনের মেয়াদ শেষ। সেটআপে গিয়ে আবার সাইন ইন করো (অফলাইন স্ক্যানগুলো থেকে যাবে)।', 'warn'); clearToken(); return true; }
+        if (r.status === 403 && r.data.message === 'Account is not active.') { banner('তোমার অ্যাকাউন্ট চালু নেই।', 'bad'); clearToken(); return true; }
         return false;
     }
 
@@ -142,28 +185,28 @@
             const data = await C.verifySnapshot(rec, expectation()); // re-verified on every start, never trusted from storage
             S.snap = { record: rec, data, byHash: new Map(data.tickets.map((t) => [t.h, t])), byCode: new Map(data.tickets.map((t) => [t.code, t])) };
         } catch (e) {
-            S.snapError = e.message;
+            S.snapError = snapshotText(e.code);
         }
     }
     function expectation() {
         return { pinnedKey: CFG.snapshotKey, deviceId: S.cfg.device_id, eventId: S.cfg.event_id, gateId: S.cfg.gate_id, maxHours: CFG.maxHours, now: Date.now() };
     }
     function snapshotProblem() {
-        if (S.cfg.revoked) return 'Device revoked.';
-        if (!S.ed25519) return 'This browser cannot do Ed25519, so offline scanning is disabled.';
-        if (!S.snap) return S.snapError || 'No verified snapshot downloaded.';
+        if (S.cfg.revoked) return 'ডিভাইস বাতিল করা হয়েছে।';
+        if (!S.ed25519) return snapshotText('no_ed25519');
+        if (!S.snap) return S.snapError || 'যাচাই করা টিকিট লিস্ট এখনো নামানো হয়নি।';
         const p = C.snapshotProblem(S.snap.data, Date.now(), CFG.maxHours);
-        return p ? C.problemText(p) : null;
+        return p ? snapshotText(p) : null;
     }
     async function downloadSnapshot(quiet) {
         if (!ready(true)) return false;
         let r;
         try {
             r = await api('/scanner/snapshot?event_id=' + encodeURIComponent(S.cfg.event_id) + '&gate_id=' + encodeURIComponent(S.cfg.gate_id), { device: true, timeout: 30000 });
-        } catch (e) { if (!quiet) banner('No connection. Snapshot not downloaded.', 'warn'); return false; }
+        } catch (e) { if (!quiet) banner('ইন্টারনেট নেই। টিকিট লিস্ট নামানো যায়নি।', 'warn'); return false; }
         if (handleAuthFailure(r)) return false;
-        if (r.status === 403) { banner('Not allowed: ' + reasonText(r.data.reason), 'bad'); return false; }
-        if (!r.ok) { banner('Snapshot download failed (' + r.status + ').', 'bad'); return false; }
+        if (r.status === 403) { scopeRefused(r.data.reason); if (!quiet) banner('অনুমতি নেই: ' + reasonText(r.data.reason), 'bad'); return false; }
+        if (!r.ok) { if (!quiet) banner('টিকিট লিস্ট নামানো যায়নি (' + bn(r.status) + ')।', 'bad'); return false; }
         return storeSnapshot(r.data, quiet);
     }
     /** Verifies a signed snapshot against the pinned key and this phone's scope, then makes it the active one. */
@@ -174,12 +217,12 @@
             S.cfg.active_snapshot_id = data.snapshot_id;
             await saveCfg();
             await loadActiveSnapshot();
-            if (!quiet) banner('Snapshot verified: ' + data.tickets.length + ' tickets, valid until ' + fmtTime(data.expires_at) + '.', 'good');
+            if (!quiet) banner('টিকিট লিস্ট যাচাই হয়েছে: ' + bn(data.tickets.length) + 'টি টিকিট, ' + fmtTime(data.expires_at) + ' পর্যন্ত চলবে।', 'good');
             await pruneSnapshots();
             render();
             return true;
         } catch (e) {
-            banner(e.message || 'Snapshot rejected.', 'bad');
+            banner(snapshotText(e.code), 'bad');
             return false;
         }
     }
@@ -205,7 +248,7 @@
         try {
             if (S.cfg.revoked) return lockRevoked();
             if (/^TK-[A-Z0-9]{10}$/i.test(raw)) return await lookup(raw.toUpperCase());
-            if (!S.cfg.event_id || !S.cfg.gate_id || !S.cfg.device_id) return verdict('warn', 'SETUP NEEDED', 'Finish Setup before scanning', '');
+            if (!S.cfg.event_id || !S.cfg.gate_id || !S.cfg.device_id) return verdict('warn', WORD.setup, 'স্ক্যানের আগে সেটআপ ট্যাবের স্টেপগুলো শেষ করো', '');
 
             const hash = await C.sha256Hex(raw);
             if (navigator.onLine && S.token && S.deviceToken) {
@@ -220,13 +263,14 @@
                     if (r.status === 401 && !/device/i.test(r.data.message || '')) {
                         handleAuthFailure(r); // staff token expired: keep the gate moving offline
                     } else if (handleAuthFailure(r)) {
-                        return verdict('bad', 'STOPPED', 'See the message above', '');
+                        return verdict('bad', WORD.stopped, 'উপরের বার্তাটা দেখো', '');
                     } else if (r.status === 403) {
-                        return verdict('bad', 'NOT ALLOWED', reasonText(r.data.reason), 'ONLINE');
+                        scopeRefused(r.data.reason);
+                        return verdict('bad', WORD.notAllowed, reasonText(r.data.reason), MODE.online);
                     } else if (r.status === 429) {
-                        return verdict('warn', 'SLOW DOWN', 'Too many scans per minute. Try again.', '');
+                        return verdict('warn', WORD.slow, 'এক মিনিটে অনেক বেশি স্ক্যান হয়েছে। আবার চেষ্টা করো।', '');
                     } else if (r.status < 500) {
-                        return verdict('bad', 'ERROR', 'Server refused the scan (' + r.status + ')', 'ONLINE');
+                        return verdict('bad', WORD.error, 'সার্ভার স্ক্যানটা নেয়নি (' + bn(r.status) + ')', MODE.online);
                     } // 5xx: fall back to offline
                 }
             }
@@ -243,18 +287,18 @@
         let first = '';
         if (d.result === 'already_used' && d.first_valid_scan) {
             const f = d.first_valid_scan;
-            first = 'First entry ' + fmtTime(f.scanned_at) + ' at ' + (f.gate && f.gate.name || 'another gate');
+            first = 'প্রথমবার ঢুকেছে ' + fmtTime(f.scanned_at) + ', ' + (f.gate && f.gate.name || 'অন্য গেট') + ' দিয়ে';
         }
-        const map = { valid: ['good', 'ADMIT'], already_used: ['used', 'ALREADY USED'], event_ended: ['bad', 'EVENT ENDED'] };
-        const [cls, word] = map[d.result] || ['bad', 'INVALID'];
-        verdict(cls, word, [detail || reasonText(d.scan && d.scan.reason), first].filter(Boolean).join('\n'), 'ONLINE');
+        const map = { valid: ['good', WORD.admit], already_used: ['used', WORD.used], event_ended: ['bad', WORD.ended] };
+        const [cls, word] = map[d.result] || ['bad', WORD.invalid];
+        verdict(cls, word, [detail || reasonText(d.scan && d.scan.reason), first].filter(Boolean).join('\n'), MODE.online);
         await addHistory({ mode: 'online', result: d.result, ticket_code: t.code || null, ticket_type: t.ticket_type || null });
     }
 
     async function offlineScan(hash) {
         const problem = snapshotProblem();
-        if (problem) return verdict('bad', 'CANNOT CHECK OFFLINE', problem, 'OFFLINE');
-        if (!S.cfg.staff_id) return verdict('warn', 'SIGN IN', 'Sign in once while online so scans can be attributed.', '');
+        if (problem) return verdict('bad', WORD.noOffline, problem, MODE.offline);
+        if (!S.cfg.staff_id) return verdict('warn', WORD.signIn, 'ইন্টারনেট থাকা অবস্থায় একবার সাইন ইন করো, যাতে স্ক্যানগুলো তোমার নামে জমা হয়।', '');
 
         const ticket = S.snap.byHash.get(hash);
         // OD-032: refuse after ends_at + grace by this phone's clock; the server re-checks on sync.
@@ -264,10 +308,10 @@
         await queueEvent(hash, local, ticket);
 
         const detail = local === 'event_ended'
-            ? 'This event has ended. Tickets can no longer be used for entry.'
-            : (ticket ? [ticket.type, ticket.code].join(' · ') : 'Not in this gate\'s ticket list');
-        const map = { accepted: ['good', 'ADMIT'], already_used: ['used', 'ALREADY USED'], invalid: ['bad', 'INVALID'], event_ended: ['bad', 'EVENT ENDED'] };
-        verdict(map[local][0], map[local][1], detail, 'OFFLINE · will sync');
+            ? reasonText('event_ended')
+            : (ticket ? [ticket.type, ticket.code].join(' · ') : 'এই গেটের টিকিট লিস্টে নেই');
+        const map = { accepted: ['good', WORD.admit], already_used: ['used', WORD.used], invalid: ['bad', WORD.invalid], event_ended: ['bad', WORD.ended] };
+        verdict(map[local][0], map[local][1], detail, MODE.queued);
         await addHistory({ mode: 'offline', result: local === 'accepted' ? 'valid' : local, ticket_code: ticket ? ticket.code : null, ticket_type: ticket ? ticket.type : null });
         sync(false);
     }
@@ -308,24 +352,24 @@
         if (navigator.onLine && S.token && S.deviceToken && S.cfg.event_id && S.cfg.gate_id) {
             try {
                 const r = await api('/scanner/tickets/' + encodeURIComponent(code) + '?event_id=' + encodeURIComponent(S.cfg.event_id) + '&gate_id=' + encodeURIComponent(S.cfg.gate_id), { device: true });
-                if (handleAuthFailure(r)) return verdict('bad', 'STOPPED', 'See the message above', '');
-                if (r.status === 404) return verdict('bad', 'NOT FOUND', code + ' · lookup only, not admitted', 'LOOKUP');
+                if (handleAuthFailure(r)) return verdict('bad', WORD.stopped, 'উপরের বার্তাটা দেখো', '');
+                if (r.status === 404) return verdict('bad', WORD.notFound, code + ' · ' + LOOKUP_ONLY, MODE.lookup);
                 if (r.ok) {
                     const d = r.data.data;
-                    return verdict('info', d.status.toUpperCase(), [d.ticket_type + ' · ' + d.code, d.holder_name, d.consumed_at ? 'Entered ' + fmtTime(d.consumed_at) : '', 'Lookup only, not admitted'].filter(Boolean).join('\n'), 'LOOKUP');
+                    return verdict('info', TICKET_STATUS[d.status] || String(d.status), [d.ticket_type + ' · ' + d.code, d.holder_name, d.consumed_at ? 'ঢুকেছে ' + fmtTime(d.consumed_at) : '', LOOKUP_ONLY].filter(Boolean).join('\n'), MODE.lookup);
                 }
             } catch (e) { /* offline: fall through */ }
         }
         const t = S.snap && S.snap.byCode.get(code);
-        if (!t) return verdict('bad', 'NOT FOUND', code + ' · lookup only, not admitted', 'LOOKUP · OFFLINE');
-        return verdict('info', t.used || S.used.has(t.h) ? 'USED' : 'ISSUED', t.type + ' · ' + t.code + '\nLookup only, not admitted', 'LOOKUP · OFFLINE');
+        if (!t) return verdict('bad', WORD.notFound, code + ' · ' + LOOKUP_ONLY, MODE.lookupOffline);
+        return verdict('info', t.used || S.used.has(t.h) ? TICKET_STATUS.consumed : TICKET_STATUS.issued, t.type + ' · ' + t.code + '\n' + LOOKUP_ONLY, MODE.lookupOffline);
     }
 
     // ------------------------------------------------------------------ sync
     async function sync(manual) {
         if (S.syncing) return;
-        if (!navigator.onLine) { if (manual) banner('Offline. The queue will sync when the connection is back.', 'warn'); return; }
-        if (!S.token || !S.deviceToken) { if (manual) banner('Sign in and save the device in Setup to sync.', 'warn'); return; }
+        if (!navigator.onLine) { if (manual) banner('ইন্টারনেট নেই। সংযোগ ফিরলে স্ক্যানগুলো নিজে থেকেই সিঙ্ক হবে।', 'warn'); return; }
+        if (!S.token || !S.deviceToken) { if (manual) banner('সিঙ্ক করতে সেটআপ ট্যাবে সাইন ইন করো আর ডিভাইস কানেক্ট করো।', 'warn'); return; }
         S.syncing = true;
         renderCounts();
         try {
@@ -371,7 +415,7 @@
     async function sendBatch(b) {
         const snap = await get('snapshots', b.snapshot_id);
         const events = (await Promise.all(b.event_ids.map((id) => get('events', id)))).filter(Boolean);
-        if (!snap) { b.state = 'error'; b.error = 'The snapshot for these scans is missing on this device.'; await put('batches', b); return true; }
+        if (!snap) { b.state = 'error'; b.error = 'এই স্ক্যানগুলোর টিকিট লিস্ট এই ফোনে আর নেই।'; await put('batches', b); return true; }
         const body = {
             client_batch_id: b.client_batch_id,
             snapshot: { payload: snap.payload, signature: snap.signature },
@@ -401,7 +445,7 @@
         if (handleAuthFailure(r)) return false;
         if (r.status === 422) {
             b.state = 'error';
-            b.error = 'Server rejected the batch: ' + (r.data.message || 'validation error');
+            b.error = 'সার্ভার এই ব্যাচটা নেয়নি।';
             await put('batches', b);
             return true;
         }
@@ -423,7 +467,7 @@
         try {
             stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } }, audio: false });
         } catch (e) {
-            $('cameraMsg').textContent = 'Camera unavailable. Use manual entry below.';
+            $('cameraMsg').textContent = 'ক্যামেরা চালু করা যায়নি। নিচে কোড লিখে যাচাই করো।';
             return;
         }
         video().srcObject = stream;
@@ -437,7 +481,7 @@
             } catch (e) { detector = null; }
         }
         if (!detector) await loadJsQR();
-        $('camBtn').textContent = 'Stop camera';
+        $('camBtn').textContent = 'ক্যামেরা বন্ধ করো';
         looping = true;
         loop();
     }
@@ -446,8 +490,8 @@
         if (stream) stream.getTracks().forEach((t) => t.stop());
         stream = null;
         video().srcObject = null;
-        $('camBtn').textContent = 'Start camera';
-        $('cameraMsg').textContent = 'Camera off';
+        $('camBtn').textContent = 'ক্যামেরা চালু করো';
+        $('cameraMsg').textContent = 'ক্যামেরা বন্ধ';
     }
     function loadJsQR() {
         if (window.jsQR) return Promise.resolve();
@@ -455,7 +499,7 @@
             const s = document.createElement('script');
             s.src = '/scanner-assets/vendor/jsQR.js?v=' + CFG.version;
             s.onload = resolve;
-            s.onerror = () => { $('cameraMsg').textContent = 'QR decoder failed to load. Use manual entry.'; resolve(); };
+            s.onerror = () => { $('cameraMsg').textContent = 'QR রিডার লোড হয়নি। নিচে কোড লিখে যাচাই করো।'; resolve(); };
             document.head.appendChild(s);
         });
     }
@@ -487,95 +531,245 @@
     function lockRevoked() {
         if (!S.cfg.revoked) { S.cfg.revoked = true; saveCfg(); }
         stopCamera();
-        banner('Device revoked. Contact the admin. Scanning has stopped.', 'bad', true);
-        verdict('bad', 'DEVICE REVOKED', 'Contact the admin', '');
+        banner('এই ডিভাইস বাতিল করা হয়েছে, তাই স্ক্যান বন্ধ। আয়োজক বা অ্যাডমিনের সাথে কথা বলো।', 'bad', true);
+        verdict('bad', WORD.revoked, 'আয়োজক বা অ্যাডমিনের সাথে কথা বলো', '');
+        renderWizard();
     }
 
-    // ------------------------------------------------------------------ setup actions
-    function ready(needScope) {
-        if (!S.token) { banner('Sign in first (Setup).', 'warn'); return false; }
-        if (!S.cfg.device_id || !S.deviceToken) { banner('Enter your gate code first (Setup).', 'warn'); return false; }
-        if (needScope && (!S.cfg.event_id || !S.cfg.gate_id)) { banner('Enter the event and gate first (Setup).', 'warn'); return false; }
-        return true;
+    // ------------------------------------------------------------------ setup: the five steps (OD-047)
+    const hasDevice = () => !!(S.cfg.device_id && S.deviceToken);
+    const hasScope = () => !!(S.cfg.event_id && S.cfg.gate_id);
+
+    /** The event and gate this phone scans at, in words; plus an honest note when it can only scan online. */
+    function scopeLine() {
+        const mine = S.assignments.find((a) => a.event.id === S.cfg.event_id && a.gate.id === S.cfg.gate_id && (!S.cfg.device_id || a.device.id === S.cfg.device_id));
+        const event = mine ? mine.event.title : S.cfg.event_title;
+        const gate = mine ? mine.gate.name : S.cfg.gate_name;
+        const where = event && gate ? event + ' · ' + gate : 'ইভেন্ট আর গেট সেট করা আছে';
+        if (mine && mine.event.status !== 'published') return where + '। ইভেন্টটা প্রকাশিত হলে স্ক্যান চালু হবে।';
+        return where + (snapshotProblem() ? '। এখন শুধু অনলাইনে স্ক্যান হবে।' : '। অনলাইন ও অফলাইন, দুইভাবেই স্ক্যান হবে।');
     }
-    async function login(ev) {
-        ev.preventDefault();
-        const email = $('loginEmail').value.trim();
-        const password = $('loginPassword').value;
-        $('loginPassword').value = '';
-        try {
-            S.token = null;
-            const r = await api('/auth/login', { method: 'POST', body: { email, password, token_name: 'scanner' } });
-            if (r.status !== 200) return banner(r.status === 429 ? 'Too many attempts. Wait a minute.' : 'Sign-in failed.', 'bad');
-            S.token = r.data.token;
-            const me = await api('/auth/me');
-            if (!me.ok) return banner('Could not load your profile.', 'bad');
-            const roles = (me.data.data.roles || []).map((x) => x.role);
-            S.cfg.staff_id = me.data.data.id;
-            S.cfg.staff_name = me.data.data.name;
-            await saveCfg();
-            await saveSecret('token', S.token);
-            loadAssignments();
-            banner(roles.includes('staff') ? 'Signed in as ' + S.cfg.staff_name + '.' : 'Signed in, but this account has no staff role: scans will be refused.', roles.includes('staff') ? 'good' : 'warn');
-            render();
-            sync(false);
-        } catch (e) { banner('No connection. Sign-in needs the internet once.', 'warn'); }
-    }
-    async function clearToken() {
-        S.token = null;
-        await saveSecret('token', null);
-        render();
-        renderAssignments();
-    }
-    async function logout() {
-        const pending = (await all('events')).filter((e) => e.state !== 'done').length;
-        if (pending && !confirm(pending + ' scans have not synced yet. They stay on this device, but syncing needs a staff sign-in. Sign out anyway?')) return;
-        try { if (S.token) await api('/auth/logout', { method: 'POST' }); } catch (e) { /* offline */ }
-        await clearToken();
-        S.assignments = [];
-        await del('kv', 'assignments');
-        renderAssignments();
-        banner('Signed out.', 'good');
-    }
-    async function saveDevice(ev) {
-        ev.preventDefault();
-        const id = $('deviceId').value.trim();
-        const token = $('deviceToken').value.trim();
-        $('deviceToken').value = '';
-        if (!/^[0-9a-f-]{36}$/i.test(id) || token.length < 20) return banner('Enter the device ID and token exactly as the admin gave them.', 'bad');
-        const changed = id !== S.cfg.device_id;
-        S.cfg.device_id = id;
-        S.cfg.token_tail = token.slice(-4);
-        if (changed) { S.cfg.revoked = false; S.cfg.active_snapshot_id = null; }
-        S.deviceToken = token;
-        await saveSecret('deviceToken', token);
-        await saveCfg();
-        await loadActiveSnapshot();
-        banner('Device saved.', 'good');
-        render();
-    }
+
     /**
-     * Task 14 (OD-030): one step. The organizer's gate code approves this person; the server assigns them to the
-     * code's event + gate, registers this phone with the public key generated here (or keeps the phone's current
-     * device), and returns the signed snapshot. The private key never leaves the phone.
+     * Where the setup stands. `light` is the colour of the status light, always shown next to words that say the
+     * same thing: red = stuck here (the person has to do something), yellow = waiting for the organizer's approval,
+     * blue = the phone is setting itself up, green = ready to scan.
      */
-    async function joinGate(ev) {
-        ev.preventDefault();
-        const code = $('joinCode').value.trim();
-        if (!S.token) return banner('Sign in first, then enter the gate code.', 'warn');
-        if (code.replace(/[\s-]/g, '').length !== 10) return banner('A gate code has 10 letters and numbers, like 7K3QX-M9PTA.', 'bad');
-        const body = { code };
-        if (S.ed25519 && S.keys) body.public_key = await C.exportPublicKeyB64(S.keys.publicKey);
-        let r;
+    function setupState() {
+        const c = S.connect;
+        const open = c && (c.status === 'pending' || c.status === 'approved');
+        const st = (key, step, light, title, detail, hint) => ({ key, step, light, title, detail, hint: hint || '' });
+
+        if (!S.token) {
+            return st('signin', 1, 'red', hasDevice() ? 'সাইন-ইনের মেয়াদ শেষ' : 'সেটআপ এখনো শুরু হয়নি',
+                'স্টেপ ১-এ আটকে আছো। আগে সাইন ইন করো।', 'ইমেইল ও পাসওয়ার্ড দিয়ে সাইন ইন করো।');
+        }
+        if (S.working === 'setup') return st('running', 4, 'blue', 'সেটআপ চলছে…', 'স্টেপ ৪। ইভেন্ট, গেট, ডিভাইস আর টিকিট লিস্ট নিজে থেকেই বসছে।');
+        if (hasDevice() && hasScope() && !S.cfg.revoked && !S.cfg.removed && !open) return st('ready', 5, 'green', 'স্ক্যানের জন্য প্রস্তুত', scopeLine());
+        if (c && c.status === 'pending') {
+            return st('waiting', 3, 'yellow', 'আয়োজকের অনুমোদনের অপেক্ষায়',
+                'স্টেপ ৩। অনুমোদন এলেই বাকিটা নিজে থেকে হয়ে যাবে।', 'আয়োজককে তোমার কোড ' + c.code + ' দেখাও।');
+        }
+        if (c && c.status === 'approved' && !S.connectProblem) {
+            return st('running', 4, 'blue', 'সেটআপ চলছে…', 'স্টেপ ৪। অনুমোদন পাওয়া গেছে, ফোনটা নিজে থেকেই তৈরি হচ্ছে।');
+        }
+        const again = 'আবার কানেক্ট রিকোয়েস্ট পাঠাও।';
+        if (c && c.status === 'approved') return st('other-phone', 2, 'red', 'এই ফোনে সেটআপ শেষ করা যায়নি', 'স্টেপ ২-এ আটকে আছো। ' + S.connectProblem, again);
+        // The answer to the latest request comes first: it is the newest thing that happened to this person.
+        if (c && c.status === 'declined') return st('declined', 2, 'red', 'আয়োজক রিকোয়েস্ট নাকচ করেছেন', 'স্টেপ ২-এ আটকে আছো।', 'আয়োজকের সাথে কথা বলে ' + again);
+        if (c && c.status === 'expired') return st('expired', 2, 'red', 'রিকোয়েস্টটা আর চালু নেই', 'স্টেপ ২-এ আটকে আছো। সময় শেষ, অথবা ইভেন্ট বা গেট বন্ধ হয়ে গেছে।', again);
+        if (S.cfg.revoked) return st('revoked', 2, 'red', 'এই ডিভাইস বাতিল করা হয়েছে', 'স্টেপ ২-এ আটকে আছো। এই ফোন দিয়ে এখন স্ক্যান হবে না।', 'আয়োজকের সাথে কথা বলে ' + again);
+        if (hasDevice() && hasScope() && S.cfg.removed) return st('removed', 2, 'red', 'এই গেটে তোমার দায়িত্ব চালু নেই', 'স্টেপ ২-এ আটকে আছো। তোমাকে সরানো হয়েছে, অথবা ইভেন্ট শেষ।', again);
+        return st('connect', 2, 'red', 'এখনো কানেক্ট হওনি', 'স্টেপ ২-এ আটকে আছো। নিচের বোতামে চাপ দাও।', 'কানেক্ট বোতামে চাপ দাও।');
+    }
+
+    /** States where something went wrong (their note is shown in red), as opposed to "it is simply your turn". */
+    const PROBLEMS = ['other-phone', 'declined', 'expired', 'revoked', 'removed'];
+    function renderWizard() {
+        const st = setupState();
+        $('light').className = 'light big ' + st.light;
+        $('lightDot').className = 'light ' + st.light;
+        $('statusTitle').textContent = st.title;
+        $('statusDetail').textContent = st.detail;
+        const here = { red: 'stuck', yellow: 'waiting', blue: 'running', green: 'done' }[st.light];
+        document.querySelectorAll('#steps .step').forEach((li) => {
+            const n = Number(li.dataset.step);
+            li.className = 'step ' + (n < st.step ? 'done' : (n === st.step ? here + (PROBLEMS.includes(st.key) ? ' problem' : '') : 'todo'));
+        });
+
+        // Step 1
+        $('staffBox').textContent = S.token ? 'সাইন ইন করা আছে: ' + (S.cfg.staff_name || 'স্টাফ')
+            : (S.cfg.staff_name ? 'সাইন আউট অবস্থায় আছো (শেষবার: ' + S.cfg.staff_name + ')' : '');
+        $('loginForm').hidden = !!S.token;
+        $('logoutBtn').hidden = !S.token;
+        // Step 2
+        $('connectNote').textContent = st.step === 2
+            ? (st.key === 'connect' ? 'একবার চাপ দিলেই আয়োজকের কাছে রিকোয়েস্ট চলে যাবে। আর কিছু লিখতে হবে না।' : st.hint)
+            : (st.step === 5 ? 'কানেক্ট করা আছে।' : (st.step > 2 ? 'রিকোয়েস্ট পাঠানো হয়েছে।' : ''));
+        $('connectBtn').hidden = st.step !== 2;
+        $('connectBtn').disabled = !!S.working;
+        // Step 3
+        const waiting = st.key === 'waiting';
+        $('approvalNote').textContent = waiting ? 'আয়োজককে নিচের কোডটা দেখাও, অথবা একটু অপেক্ষা করো। অনুমোদন এলে এই ফোন নিজে থেকেই পরের স্টেপে চলে যাবে।'
+            : (st.step > 3 ? 'অনুমোদন পাওয়া গেছে।' : '');
+        $('codeBox').hidden = !waiting;
+        $('connectCode').textContent = waiting ? S.connect.code : '';
+        $('connectCancelBtn').hidden = !waiting;
+        // Step 4
+        $('deviceNote').textContent = st.step === 4 ? 'ইভেন্ট, গেট, ডিভাইস আর টিকিট লিস্ট বসানো হচ্ছে। কিছু করতে হবে না।'
+            : (st.step > 4 ? 'এই ফোন তৈরি।' : '');
+        // Step 5
+        $('readyNote').textContent = st.step === 5 ? 'সব ঠিক আছে। স্ক্যান ট্যাবে গিয়ে টিকিট স্ক্যান করো।' : '';
+        $('goScanBtn').hidden = st.step !== 5;
+        $('reconnectBtn').hidden = st.step !== 5;
+    }
+
+    /**
+     * The stuck-step popup. It comes first every time the app opens while the setup is not finished, and again
+     * whenever the person gets stuck somewhere new. Closing it keeps it closed for that state.
+     */
+    function syncNotice(opening) {
+        if (!S.opened) return;
+        const st = setupState();
+        const visible = !$('notice').hidden;
+        if (st.light === 'green' || st.light === 'blue') { if (visible) hideNotice(); S.noticeSeen = null; return; }
+        if (opening || (st.light === 'red' && S.noticeSeen !== st.key)) {
+            $('noticeTitle').textContent = 'তুমি স্টেপ ' + bn(st.step) + '-এ আটকে আছো';
+            $('noticeBody').textContent = 'এই স্টেপ: ' + STEP[st.step] + '। পরবর্তী স্টেপ: ' + STEP[st.step + 1] + '।' + (st.hint ? ' ' + st.hint : '');
+            $('notice').hidden = false;
+            S.noticeFor = S.noticeSeen = st.key;
+            return;
+        }
+        if (visible && S.noticeFor !== st.key) hideNotice(); // it described a state that is over
+    }
+    function hideNotice() {
+        $('notice').hidden = true;
+        S.noticeFor = null;
+    }
+
+    // ------------------------------------------------------------------ setup: connect request (OD-047)
+    async function setConnect(c) {
+        S.connect = c || null;
+        if (c) await kvSet('connect', { staff_id: S.cfg.staff_id, request: c });
+        else await del('kv', 'connect');
+    }
+    /** The event named by an organizer's staff link, while it is fresh. It only tells the server whose request this is. */
+    async function connectHint() {
+        const h = await kvGet('connectHint');
+        return h && Date.now() - h.at < HINT_TTL_MS ? h.event : null;
+    }
+    const publicKeyB64 = async () => (S.ed25519 && S.keys ? C.exportPublicKeyB64(S.keys.publicKey) : null);
+    function deviceLabel() {
+        const ua = navigator.userAgent || '';
+        const kind = /iPhone|iPad|iPod/.test(ua) ? 'iPhone' : (/Android/.test(ua) ? 'Android' : 'Browser');
+        return ((S.cfg.staff_name || 'Staff') + ' · ' + kind).slice(0, 60);
+    }
+
+    /** Step 2, one tap: tells the organizer this person wants to be connected as staff. Nothing to type. */
+    async function sendConnect() {
+        if (!S.token) { banner('আগে সাইন ইন করো।', 'warn'); return; }
+        if (S.working) return;
+        S.working = 'connect';
+        S.connectProblem = null;
+        render();
         try {
-            r = await api('/scanner/join', { method: 'POST', body, device: !!(S.cfg.device_id && S.deviceToken), timeout: 30000 });
-        } catch (e) { return banner('No connection. Joining a gate needs the internet once.', 'warn'); }
-        if (r.status === 401) { handleAuthFailure(r); return; }
-        if (r.status === 429) return banner('Too many attempts. Wait a minute and try again.', 'bad');
-        if (r.status === 422) return banner((r.data.errors && (r.data.errors.code || r.data.errors.event_id || r.data.errors.gate_id || r.data.errors.public_key) || [r.data.message])[0] || 'Code refused.', 'bad');
-        if (!r.ok) return banner('Joining failed (' + r.status + ').', 'bad');
-        $('joinCode').value = '';
-        const d = r.data.data;
+            const body = { device_name: deviceLabel() };
+            const key = await publicKeyB64();
+            if (key) body.public_key = key;
+            const hint = await connectHint();
+            if (hint) body.event_id = hint;
+            let r;
+            try { r = await api('/scanner/connect-requests', { method: 'POST', body, timeout: 20000 }); }
+            catch (e) { banner('ইন্টারনেট নেই। কানেক্ট রিকোয়েস্ট পাঠাতে একবার ইন্টারনেট লাগবে।', 'warn'); return; }
+            if (handleAuthFailure(r)) return;
+            if (r.status === 429) { banner('অনেকবার চেষ্টা হয়েছে। এক মিনিট পরে আবার চাপ দাও।', 'warn'); return; }
+            if (!r.ok) { banner('রিকোয়েস্ট পাঠানো যায়নি (' + bn(r.status) + ')। একটু পরে আবার চেষ্টা করো।', 'bad'); return; }
+            await setConnect(r.data.data);
+            if (S.connect.status === 'pending') banner('রিকোয়েস্ট পাঠানো হয়েছে। আয়োজক অনুমোদন দিলেই এই ফোন নিজে থেকে তৈরি হয়ে যাবে।', 'good');
+        } finally {
+            S.working = null;
+            render();
+        }
+        if (S.connect && S.connect.status === 'approved') await finishConnect(); // approved earlier for this very phone
+        schedulePoll();
+    }
+
+    /** Asks the server what became of the request: every few seconds while waiting, and whenever the app comes back. */
+    async function pollConnect() {
+        clearTimeout(pollTimer);
+        if (!S.token || !navigator.onLine || S.working) { schedulePoll(); return; }
+        let r;
+        try { r = await api('/scanner/connect-requests/current'); } catch (e) { schedulePoll(); return; }
+        if (handleAuthFailure(r)) return;
+        if (r.ok) {
+            await setConnect(r.data.data);
+            render();
+            if (S.connect && S.connect.status === 'approved' && !S.connectProblem) { await finishConnect(); return; }
+        }
+        schedulePoll();
+    }
+    let pollTimer = null;
+    function schedulePoll() {
+        clearTimeout(pollTimer);
+        const c = S.connect;
+        const waiting = c && (c.status === 'pending' || (c.status === 'approved' && !S.connectProblem));
+        if (waiting && S.token && document.visibilityState === 'visible') pollTimer = setTimeout(pollConnect, POLL_MS);
+    }
+
+    /**
+     * Step 4, by itself: the approval is for the phone that asked, so this phone proves it with a signature from
+     * its own device key (the private key never leaves the phone). The server answers like a gate-code join:
+     * device, event + gate and the signed ticket list.
+     */
+    async function finishConnect() {
+        if (S.working || !S.connect) return;
+        S.working = 'setup';
+        render();
+        try {
+            const body = { device_name: deviceLabel() };
+            const key = await publicKeyB64();
+            if (key) {
+                body.public_key = key;
+                body.proof = await C.signB64(S.keys.privateKey, ['tickabo-staff-connect:v1', S.connect.id, S.cfg.staff_id].join('\n'));
+            }
+            let r;
+            try { r = await api('/scanner/connect-requests/current/complete', { method: 'POST', body, device: hasDevice(), timeout: 30000 }); }
+            catch (e) { banner('ইন্টারনেট নেই। সংযোগ ফিরলে সেটআপ নিজে থেকেই আবার শুরু হবে।', 'warn'); return; }
+            if (handleAuthFailure(r)) return;
+            if (r.status === 422) {
+                const errors = r.data.errors || {};
+                // Approved for another phone: only a new request from this phone helps. Anything else: ask the server what became of it.
+                S.connectProblem = errors.public_key || errors.proof ? 'অনুমোদনটা অন্য ফোনের জন্য দেওয়া হয়েছিল।' : null;
+                if (!S.connectProblem) {
+                    try { const now = await api('/scanner/connect-requests/current'); if (now.ok) await setConnect(now.data.data); } catch (e) { /* the next poll asks again */ }
+                }
+                return;
+            }
+            if (!r.ok) return; // 429 / 5xx: the next poll tries again
+            await setConnect(null);
+            await applyJoin(r.data.data);
+        } finally {
+            S.working = null;
+            render();
+            schedulePoll();
+        }
+    }
+
+    async function cancelConnect() {
+        if (S.working || !S.connect) return;
+        try {
+            const r = await api('/scanner/connect-requests/current', { method: 'DELETE' });
+            if (handleAuthFailure(r)) return;
+            if (!r.ok) { banner('রিকোয়েস্ট তুলে নেওয়া যায়নি। একটু পরে আবার চেষ্টা করো।', 'bad'); return; }
+        } catch (e) { banner('ইন্টারনেট নেই। রিকোয়েস্ট তুলে নিতে ইন্টারনেট লাগবে।', 'warn'); return; }
+        await setConnect(null);
+        banner('রিকোয়েস্ট তুলে নেওয়া হয়েছে।', 'good');
+        render();
+        schedulePoll();
+    }
+
+    /** A gate-code join and a finished connect request answer in the same shape. */
+    async function applyJoin(d) {
         if (d.device_token) {
             S.cfg.device_id = d.device.id;
             S.cfg.token_tail = d.device_token.slice(-4);
@@ -586,14 +780,129 @@
         }
         if (d.event.id !== S.cfg.event_id || d.gate.id !== S.cfg.gate_id) S.cfg.active_snapshot_id = null;
         S.cfg.event_id = d.event.id; S.cfg.gate_id = d.gate.id;
+        S.cfg.event_title = d.event.title; S.cfg.gate_name = d.gate.name;
+        S.cfg.removed = false;
         $('eventId').value = d.event.id; $('gateId').value = d.gate.id;
         await saveCfg();
         await loadActiveSnapshot();
         const snapOk = d.snapshot ? await storeSnapshot(d.snapshot, true) : false;
         await loadAssignments();
         render();
-        banner('Joined ' + d.event.title + ' · ' + d.gate.name + '.' + (snapOk ? ' Ready to scan, online and offline.' : (d.snapshot ? '' : ' The event is not published yet, so offline scanning starts once it is.')), 'good', false);
+        const note = snapOk ? ' অনলাইন ও অফলাইন, দুইভাবেই স্ক্যান করা যাবে।'
+            : (d.event.status !== 'published' ? ' ইভেন্টটা এখনো প্রকাশিত হয়নি; প্রকাশিত হলে স্ক্যান চালু হবে।' : ' এখন শুধু অনলাইনে স্ক্যান হবে।');
+        banner(d.event.title + ' · ' + d.gate.name + '-এ যুক্ত হয়েছো।' + note, 'good', false);
         if (snapOk) show('scan');
+    }
+
+    /** The server refused a scan or a ticket list because this phone has no assignment: check the list, it knows why. */
+    function scopeRefused(reason) {
+        if (/^no_assignment_for_/.test(reason || '')) loadAssignments();
+    }
+
+    // ------------------------------------------------------------------ setup actions
+    function ready(needScope) {
+        if (!S.token) { banner('আগে সাইন ইন করো (সেটআপ ট্যাব)।', 'warn'); return false; }
+        if (!hasDevice()) { banner('আগে সেটআপ ট্যাবে কানেক্ট হও।', 'warn'); return false; }
+        if (needScope && !hasScope()) { banner('আগে ইভেন্ট আর গেট ঠিক করো (সেটআপ ট্যাব)।', 'warn'); return false; }
+        return true;
+    }
+    async function login(ev) {
+        ev.preventDefault();
+        const email = $('loginEmail').value.trim();
+        const password = $('loginPassword').value;
+        $('loginPassword').value = '';
+        try {
+            S.token = null;
+            const r = await api('/auth/login', { method: 'POST', body: { email, password, token_name: 'scanner' } });
+            if (r.status !== 200) return banner(r.status === 429 ? 'অনেকবার চেষ্টা হয়েছে। এক মিনিট অপেক্ষা করো।' : 'সাইন ইন হয়নি। ইমেইল আর পাসওয়ার্ড মিলিয়ে দেখো।', 'bad');
+            S.token = r.data.token;
+            const me = await api('/auth/me');
+            if (!me.ok) { S.token = null; return banner('তোমার প্রোফাইল আনা যায়নি। আবার চেষ্টা করো।', 'bad'); }
+            if (me.data.data.id !== S.cfg.staff_id) await setConnect(null); // another person on this phone: their own request, not the last one's
+            S.cfg.staff_id = me.data.data.id;
+            S.cfg.staff_name = me.data.data.name;
+            await saveCfg();
+            await saveSecret('token', S.token);
+            banner(S.cfg.staff_name + ' নামে সাইন ইন হয়েছে।', 'good');
+            render();
+            await loadAssignments();
+            await pollConnect();
+            sync(false);
+        } catch (e) { banner('ইন্টারনেট নেই। সাইন ইন করতে একবার ইন্টারনেট লাগবে।', 'warn'); }
+    }
+    async function clearToken() {
+        S.token = null;
+        await saveSecret('token', null);
+        clearTimeout(pollTimer);
+        render();
+        renderAssignments();
+    }
+    async function logout() {
+        const pending = (await all('events')).filter((e) => e.state !== 'done').length;
+        if (pending && !confirm(bn(pending) + 'টি স্ক্যান এখনো সিঙ্ক হয়নি। সেগুলো এই ফোনেই থাকবে, কিন্তু সিঙ্ক করতে আবার সাইন ইন লাগবে। তবুও সাইন আউট করবে?')) return;
+        try { if (S.token) await api('/auth/logout', { method: 'POST' }); } catch (e) { /* offline */ }
+        await clearToken();
+        S.assignments = [];
+        await del('kv', 'assignments');
+        await setConnect(null);
+        S.connectProblem = null;
+        renderAssignments();
+        render();
+        banner('সাইন আউট হয়েছে।', 'good');
+    }
+    async function saveDevice(ev) {
+        ev.preventDefault();
+        const id = $('deviceId').value.trim();
+        const token = $('deviceToken').value.trim();
+        $('deviceToken').value = '';
+        if (!/^[0-9a-f-]{36}$/i.test(id) || token.length < 20) return banner('অ্যাডমিন যেভাবে দিয়েছেন, ঠিক সেভাবে ডিভাইস আইডি আর টোকেন লেখো।', 'bad');
+        const changed = id !== S.cfg.device_id;
+        S.cfg.device_id = id;
+        S.cfg.token_tail = token.slice(-4);
+        if (changed) { S.cfg.revoked = false; S.cfg.active_snapshot_id = null; }
+        S.deviceToken = token;
+        await saveSecret('deviceToken', token);
+        await saveCfg();
+        await loadActiveSnapshot();
+        banner('ডিভাইস সেভ হয়েছে।', 'good');
+        await loadAssignments();
+        render();
+    }
+    /**
+     * Task 14 (OD-030): one step. The organizer's gate code approves this person; the server assigns them to the
+     * code's event + gate, registers this phone with the public key generated here (or keeps the phone's current
+     * device), and returns the signed snapshot. The private key never leaves the phone.
+     */
+    async function joinGate(ev) {
+        ev.preventDefault();
+        const code = $('joinCode').value.trim();
+        if (!S.token) return banner('আগে সাইন ইন করো, তারপর গেট কোড লেখো।', 'warn');
+        if (code.replace(/[\s-]/g, '').length !== 10) return banner('গেট কোডে ১০টা অক্ষর ও সংখ্যা থাকে, যেমন 7K3QX-M9PTA।', 'bad');
+        const body = { code };
+        const key = await publicKeyB64();
+        if (key) body.public_key = key;
+        let r;
+        try {
+            r = await api('/scanner/join', { method: 'POST', body, device: hasDevice(), timeout: 30000 });
+        } catch (e) { return banner('ইন্টারনেট নেই। গেটে যুক্ত হতে একবার ইন্টারনেট লাগবে।', 'warn'); }
+        if (r.status === 401) { handleAuthFailure(r); return; }
+        if (r.status === 429) return banner('অনেকবার চেষ্টা হয়েছে। এক মিনিট পরে আবার চেষ্টা করো।', 'bad');
+        if (r.status === 422) {
+            const errors = r.data.errors || {};
+            if (errors.event_id || errors.gate_id) return banner('এই গেট কোডটা অন্য ইভেন্ট বা অন্য গেটের।', 'bad');
+            if (errors.public_key) return banner('এই ফোনের কি সার্ভার নেয়নি। অ্যাপটা রিলোড করে আবার চেষ্টা করো।', 'bad');
+            if (/removed/i.test((errors.code || [])[0] || '')) return banner('তোমাকে এই গেট থেকে সরানো হয়েছে। আয়োজকের কাছ থেকে নতুন কোড নাও।', 'bad');
+            return banner('এই গেট কোড কাজ করছে না। কোডটা মিলিয়ে দেখো, অথবা আয়োজকের কাছ থেকে নতুন কোড নাও।', 'bad');
+        }
+        if (!r.ok) return banner('গেটে যুক্ত হওয়া যায়নি (' + bn(r.status) + ')।', 'bad');
+        $('joinCode').value = '';
+        // Joined with a code: a connect request that is still open is no longer needed, so it is withdrawn.
+        if (S.connect && (S.connect.status === 'pending' || S.connect.status === 'approved')) {
+            try { await api('/scanner/connect-requests/current', { method: 'DELETE' }); } catch (e) { /* it simply runs out */ }
+        }
+        await setConnect(null);
+        S.connectProblem = null;
+        await applyJoin(r.data.data);
     }
     async function saveScope(ev) {
         ev.preventDefault();
@@ -602,11 +911,12 @@
     /** Shared by manual entry and the assignment picker: save event+gate, then fetch + verify the snapshot. */
     async function applyScope(e, g) {
         const uuid = /^[0-9a-f-]{36}$/i;
-        if (!uuid.test(e) || !uuid.test(g)) return banner('Event ID and Gate ID must be the IDs from your assignment.', 'bad');
-        if (e !== S.cfg.event_id || g !== S.cfg.gate_id) S.cfg.active_snapshot_id = null;
+        if (!uuid.test(e) || !uuid.test(g)) return banner('ইভেন্ট আইডি আর গেট আইডি তোমার দায়িত্বের আইডি হতে হবে।', 'bad');
+        if (e !== S.cfg.event_id || g !== S.cfg.gate_id) { S.cfg.active_snapshot_id = null; S.cfg.event_title = null; S.cfg.gate_name = null; S.cfg.removed = false; }
         S.cfg.event_id = e; S.cfg.gate_id = g;
         await saveCfg();
         await loadActiveSnapshot();
+        await loadAssignments();
         render();
         await downloadSnapshot(false);
     }
@@ -619,6 +929,8 @@
             if (r.ok) {
                 S.assignments = r.data.data || [];
                 await kvSet('assignments', { staff_id: S.cfg.staff_id, list: S.assignments });
+                noteAssigned();
+                await saveCfg();
             } else if (handleAuthFailure(r)) {
                 return;
             }
@@ -627,6 +939,19 @@
             S.assignments = cached && cached.staff_id === S.cfg.staff_id ? cached.list : [];
         }
         renderAssignments();
+        renderWizard();
+        syncNotice(false);
+    }
+    /**
+     * The server's list is the truth about who may scan where. Called only with a list that just came from the
+     * server: when this phone's event + gate is not on it, the organizer or an admin removed the person (or the
+     * event is over), and the guide says so instead of letting them find out at the gate.
+     */
+    function noteAssigned() {
+        if (!S.cfg.device_id || !hasScope()) return;
+        const mine = S.assignments.find((a) => a.device.id === S.cfg.device_id && a.event.id === S.cfg.event_id && a.gate.id === S.cfg.gate_id);
+        if (mine) { S.cfg.event_title = mine.event.title; S.cfg.gate_name = mine.gate.name; }
+        S.cfg.removed = !mine;
     }
     function renderAssignments() {
         const sel = $('assignmentSelect');
@@ -635,38 +960,38 @@
         const first = document.createElement('option');
         first.value = '';
         if (!S.token) {
-            first.textContent = 'Sign in to load your assignments';
+            first.textContent = 'দায়িত্ব দেখতে আগে সাইন ইন করো';
             sel.appendChild(first);
             sel.disabled = true;
             hint.textContent = '';
             return;
         }
         if (!S.assignments.length) {
-            first.textContent = 'No assignments';
+            first.textContent = 'কোনো দায়িত্ব নেই';
             sel.appendChild(first);
             sel.disabled = true;
-            hint.textContent = 'No assignments yet — ask your organizer for a gate code and enter it above (or enter IDs manually below).';
+            hint.textContent = 'এখনো কোনো দায়িত্ব নেই। উপরের কানেক্ট বোতামে চাপ দাও, অথবা আয়োজকের কাছ থেকে গেট কোড নাও।';
             return;
         }
         sel.disabled = false;
-        first.textContent = 'Choose your event and gate…';
+        first.textContent = 'ইভেন্ট আর গেট বেছে নাও…';
         sel.appendChild(first);
         const groups = new Map();
         for (const a of S.assignments) {
             if (!groups.has(a.event.id)) {
                 const g = document.createElement('optgroup');
-                g.label = a.event.title + ' · ' + a.event.code + (a.event.starts_at ? ' · ' + fmtTime(a.event.starts_at) : '') + (a.event.status !== 'published' ? ' (' + a.event.status + ')' : '');
+                g.label = a.event.title + ' · ' + a.event.code + (a.event.starts_at ? ' · ' + fmtTime(a.event.starts_at) : '') + (a.event.status !== 'published' ? ' (প্রকাশিত নয়)' : '');
                 groups.set(a.event.id, g);
                 sel.appendChild(g);
             }
             const o = document.createElement('option');
             o.value = a.assignment_id;
             const thisPhone = S.cfg.device_id && a.device.id === S.cfg.device_id;
-            o.textContent = a.gate.name + ' · ' + a.device.name + (thisPhone ? ' (this phone)' : '') + (a.device.status !== 'approved' ? ' · device ' + a.device.status : '');
+            o.textContent = a.gate.name + ' · ' + a.device.name + (thisPhone ? ' (এই ফোন)' : '') + (a.device.status !== 'approved' ? ' · ডিভাইস অনুমোদিত নয়' : '');
             o.selected = a.event.id === S.cfg.event_id && a.gate.id === S.cfg.gate_id && (!S.cfg.device_id || thisPhone);
             groups.get(a.event.id).appendChild(o);
         }
-        hint.textContent = S.assignments.length + ' assignment' + (S.assignments.length === 1 ? '' : 's') + '. Picking one saves it and downloads the snapshot.';
+        hint.textContent = bn(S.assignments.length) + 'টি দায়িত্ব। একটা বেছে নিলে সেটা সেভ হবে আর টিকিট লিস্ট নেমে যাবে।';
     }
     async function pickAssignment() {
         const a = S.assignments.find((x) => x.assignment_id === $('assignmentSelect').value);
@@ -674,7 +999,7 @@
         $('eventId').value = a.event.id;
         $('gateId').value = a.gate.id;
         if (S.cfg.device_id && a.device.id !== S.cfg.device_id) {
-            banner('This assignment is for device "' + a.device.name + '", not the device saved on this phone. Scans will be refused until they match.', 'warn', true);
+            banner('এই দায়িত্ব “' + a.device.name + '” ডিভাইসের, এই ফোনে সেভ করা ডিভাইসের নয়। দুটো না মিললে স্ক্যান হবে না।', 'warn', true);
         }
         await applyScope(a.event.id, a.gate.id);
         renderAssignments();
@@ -704,54 +1029,56 @@
     }
     function fmtTime(iso) {
         const d = new Date(iso);
-        return isNaN(d) ? '' : d.toLocaleString([], { hour: '2-digit', minute: '2-digit', day: '2-digit', month: 'short' });
+        if (isNaN(d)) return '';
+        const opts = { hour: 'numeric', minute: '2-digit', day: 'numeric', month: 'short' };
+        try { return d.toLocaleString('bn-BD', opts); } catch (e) { return d.toLocaleString([], opts); }
     }
     function reasonText(code) {
         return ({
-            no_assignment_for_gate: 'You are not assigned to this gate on this device.',
-            no_assignment_for_event: 'You are not assigned to this event on this device (or the shift has not started / was revoked).',
-            gate_not_in_event: 'This gate does not belong to the event.',
-            gate_closed: 'This gate is closed.',
-            event_not_published: 'The event is not published.',
-            device_not_approved: 'This device is not approved.',
-            device_not_for_organizer: 'This device belongs to another organizer.',
-            missing_permission: 'Your account cannot validate tickets.',
-            staff_inactive: 'Your staff account is not active.',
-            unknown_credential: 'Unknown or replaced QR code.',
-            malformed_credential: 'Not a Tickabo ticket QR.',
-            ticket_for_other_event: 'Ticket is for a different event.',
-            already_consumed: 'Ticket already used.',
-            ticket_refunded: 'Ticket was refunded.',
-            ticket_cancelled: 'Ticket was cancelled.',
-            ticket_revoked: 'Ticket was revoked.',
-            bad_device_signature: 'Device signature rejected.',
-            snapshot_invalid: 'Snapshot rejected by the server.',
-            snapshot_scope_mismatch: 'Snapshot did not match this event/gate.',
-            snapshot_expired_at_scan_time: 'Scan happened outside the snapshot\'s 24h window.',
-            out_of_scope: 'Staff assignment was not active.',
-            device_sequence_reused: 'Replayed sequence number.',
-            duplicate_entry_conflict: 'Ticket was already admitted elsewhere (duplicate entry).',
-            device_revoked: 'Device was revoked.',
-            event_ended: 'This event has ended. Tickets can no longer be used for entry.',
-            offline_local_event_ended: 'This event had ended when the ticket was scanned.',
-            offline_accepted_after_cutoff: 'Admitted offline after the event had ended; the server did not count it.',
+            no_assignment_for_gate: 'এই ফোন থেকে এই গেটে তোমার দায়িত্ব নেই।',
+            no_assignment_for_event: 'এই ফোন থেকে এই ইভেন্টে তোমার দায়িত্ব চালু নেই (শিফট শুরু হয়নি, অথবা তোমাকে সরানো হয়েছে)।',
+            gate_not_in_event: 'এই গেট এই ইভেন্টের নয়।',
+            gate_closed: 'এই গেট বন্ধ।',
+            event_not_published: 'ইভেন্টটা এখনো প্রকাশিত হয়নি।',
+            device_not_approved: 'এই ডিভাইস অনুমোদিত নয়।',
+            device_not_for_organizer: 'এই ডিভাইস অন্য আয়োজকের।',
+            missing_permission: 'তোমার অ্যাকাউন্ট দিয়ে টিকিট যাচাই করা যায় না।',
+            staff_inactive: 'তোমার অ্যাকাউন্ট চালু নেই।',
+            unknown_credential: 'অচেনা বা বদলে ফেলা QR কোড।',
+            malformed_credential: 'এটা Tickabo টিকিটের QR নয়।',
+            ticket_for_other_event: 'টিকিটটা অন্য ইভেন্টের।',
+            already_consumed: 'টিকিটটা আগেই ব্যবহার হয়েছে।',
+            ticket_refunded: 'টিকিটটা রিফান্ড করা হয়েছে।',
+            ticket_cancelled: 'টিকিটটা বাতিল করা হয়েছে।',
+            ticket_revoked: 'টিকিটটা বাতিল করা হয়েছে।',
+            bad_device_signature: 'ডিভাইসের সাইন সার্ভার নেয়নি।',
+            snapshot_invalid: 'সার্ভার টিকিট লিস্টটা নেয়নি।',
+            snapshot_scope_mismatch: 'টিকিট লিস্ট এই ইভেন্ট বা গেটের সাথে মেলেনি।',
+            snapshot_expired_at_scan_time: 'স্ক্যানটা টিকিট লিস্টের ২৪ ঘণ্টার মেয়াদের বাইরে হয়েছে।',
+            out_of_scope: 'তখন তোমার দায়িত্ব চালু ছিল না।',
+            device_sequence_reused: 'একই ক্রমিক নম্বর আবার এসেছে।',
+            duplicate_entry_conflict: 'টিকিটটা আগেই অন্য জায়গায় ঢুকেছে (ডুপ্লিকেট এন্ট্রি)।',
+            device_revoked: 'ডিভাইসটা বাতিল করা হয়েছে।',
+            event_ended: 'ইভেন্ট শেষ হয়ে গেছে। এই টিকিটে আর ঢোকা যাবে না।',
+            offline_local_event_ended: 'টিকিটটা স্ক্যানের সময় ইভেন্ট শেষ হয়ে গিয়েছিল।',
+            offline_accepted_after_cutoff: 'ইভেন্ট শেষের পরে অফলাইনে ঢুকতে দেওয়া হয়েছিল; সার্ভার এটা গোনেনি।',
         })[code] || (code ? String(code).replace(/_/g, ' ') : '');
     }
 
     function renderChips() {
         const net = $('net');
         const online = navigator.onLine && S.reachable;
-        net.textContent = online ? 'Online' : 'Offline';
+        net.textContent = online ? 'অনলাইন' : 'অফলাইন';
         net.className = 'chip ' + (online ? 'ok' : 'warn');
         const chip = $('snapChip');
         const problem = snapshotProblem();
         if (!problem && S.snap) {
             const ms = Date.parse(S.snap.data.expires_at) - Date.now();
             const h = Math.floor(ms / 3600000), m = Math.floor((ms % 3600000) / 60000);
-            chip.textContent = 'Snapshot ' + h + 'h ' + m + 'm';
+            chip.textContent = 'লিস্ট ' + bn(h) + 'ঘ ' + bn(m) + 'মি';
             chip.className = 'chip ' + (ms < 2 * 3600000 ? 'warn' : 'ok');
         } else {
-            chip.textContent = S.cfg.revoked ? 'Revoked' : (S.snap ? 'Snapshot expired' : 'No snapshot');
+            chip.textContent = S.cfg.revoked ? 'ডিভাইস বাতিল' : (S.snap ? 'লিস্টের মেয়াদ শেষ' : 'লিস্ট নেই');
             chip.className = 'chip bad';
         }
     }
@@ -760,11 +1087,11 @@
         const pending = events.filter((e) => e.state !== 'done').length;
         const attention = events.filter((e) => e.state === 'done' && !e.acknowledged).length;
         const batchErrors = (await all('batches')).filter((b) => b.state === 'error').length;
-        $('queueChip').textContent = (S.syncing ? 'Syncing… ' : '') + pending + ' queued';
+        $('queueChip').textContent = (S.syncing ? 'সিঙ্ক হচ্ছে… ' : 'বাকি ') + bn(pending);
         $('queueChip').className = 'chip ' + (pending ? 'warn' : 'ok');
         const badge = $('tabBadge');
         badge.hidden = !(pending || attention || batchErrors);
-        badge.textContent = String(pending + attention + batchErrors);
+        badge.textContent = bn(pending + attention + batchErrors);
     }
     async function renderQueue() {
         const events = (await all('events')).sort((a, b) => b.device_sequence - a.device_sequence);
@@ -772,28 +1099,28 @@
         const pending = events.filter((e) => e.state !== 'done');
         const attention = events.filter((e) => e.state === 'done' && !e.acknowledged);
         const synced = events.filter((e) => e.state === 'done').length;
-        $('queueSummary').textContent = pending.length + ' waiting · ' + attention.length + ' need attention · ' + synced + ' synced';
+        $('queueSummary').textContent = bn(pending.length) + 'টি অপেক্ষায় · ' + bn(attention.length) + 'টিতে নজর দরকার · ' + bn(synced) + 'টি সিঙ্ক হয়েছে';
         const al = $('attentionList');
         al.textContent = '';
         for (const b of batches.filter((x) => x.state === 'error')) {
-            al.appendChild(item('Batch of ' + b.event_ids.length + ' scans', b.error + ' (Sync now retries with the same IDs.)', 'bad'));
+            al.appendChild(item(bn(b.event_ids.length) + 'টি স্ক্যানের ব্যাচ', b.error + ' “এখনই সিঙ্ক” চাপলে একই আইডি দিয়ে আবার পাঠানো হবে।', 'bad'));
         }
         for (const e of attention) {
-            const li = item((e.ticket_code || 'Unknown ticket') + ' · ' + e.outcome.toUpperCase(), 'Local: ' + e.local_result + (e.reason ? ' · ' + reasonText(e.reason) : '') + ' · ' + fmtTime(e.device_occurred_at), e.outcome === 'conflict' ? 'used' : 'bad');
+            const li = item((e.ticket_code || 'অচেনা টিকিট') + ' · ' + (OUTCOME[e.outcome] || e.outcome), 'ফোনে: ' + (LOCAL_RESULT[e.local_result] || e.local_result) + (e.reason ? ' · ' + reasonText(e.reason) : '') + ' · ' + fmtTime(e.device_occurred_at), e.outcome === 'conflict' ? 'used' : 'bad');
             const btn = document.createElement('button');
             btn.className = 'btn small';
-            btn.textContent = 'Acknowledge';
+            btn.textContent = 'দেখেছি';
             btn.addEventListener('click', () => acknowledge(e.client_event_id));
             li.appendChild(btn);
             al.appendChild(li);
         }
-        if (!al.children.length) al.appendChild(item('Nothing needs attention', '', 'ok'));
+        if (!al.children.length) al.appendChild(item('নজর দেওয়ার মতো কিছু নেই', '', 'ok'));
         const pl = $('pendingList');
         pl.textContent = '';
         for (const e of pending.slice(0, 200)) {
-            pl.appendChild(item((e.ticket_code || 'Unknown ticket') + ' · ' + e.local_result, fmtTime(e.device_occurred_at) + (e.batch_id ? ' · sending' : ''), e.local_result === 'accepted' ? 'good' : 'used'));
+            pl.appendChild(item((e.ticket_code || 'অচেনা টিকিট') + ' · ' + (LOCAL_RESULT[e.local_result] || e.local_result), fmtTime(e.device_occurred_at) + (e.batch_id ? ' · পাঠানো হচ্ছে' : ''), e.local_result === 'accepted' ? 'good' : 'used'));
         }
-        if (!pl.children.length) pl.appendChild(item('Queue empty', '', 'ok'));
+        if (!pl.children.length) pl.appendChild(item('সিঙ্কের অপেক্ষায় কিছু নেই', '', 'ok'));
     }
     function item(title, sub, cls) {
         const li = document.createElement('li');
@@ -810,24 +1137,24 @@
                 const r = await api('/scanner/events/' + encodeURIComponent(S.cfg.event_id) + '/scans?per_page=50', { device: true });
                 if (r.ok) {
                     list.textContent = '';
-                    $('recentSource').textContent = 'All scans for this event (server).';
+                    $('recentSource').textContent = 'এই ইভেন্টের সব স্ক্যান (সার্ভার থেকে)।';
                     for (const x of r.data.data) {
-                        list.appendChild(item(resultWord(x.result) + ' · ' + (x.ticket_code || 'unknown ticket'), fmtTime(x.scanned_at) + ' · ' + x.gate.name + ' · ' + x.staff.name + ' · ' + x.device.name + ' · ' + x.mode, resultClass(x.result)));
+                        list.appendChild(item(resultWord(x.result) + ' · ' + (x.ticket_code || 'অচেনা টিকিট'), fmtTime(x.scanned_at) + ' · ' + x.gate.name + ' · ' + x.staff.name + ' · ' + x.device.name + ' · ' + (x.mode === 'offline' ? MODE.offline : MODE.online), resultClass(x.result)));
                     }
-                    if (!list.children.length) list.appendChild(item('No scans yet', '', 'ok'));
+                    if (!list.children.length) list.appendChild(item('এখনো কোনো স্ক্যান হয়নি', '', 'ok'));
                     return;
                 }
                 if (handleAuthFailure(r)) return;
             } catch (e) { /* offline */ }
         }
-        $('recentSource').textContent = 'Offline: scans made on this device today.';
+        $('recentSource').textContent = 'অফলাইন: আজ এই ফোনে যে স্ক্যানগুলো হয়েছে।';
         const today = new Date().toDateString();
         const rows = (await all('history')).filter((h) => new Date(h.at).toDateString() === today).reverse();
         list.textContent = '';
-        for (const h of rows) list.appendChild(item(resultWord(h.result) + ' · ' + (h.ticket_code || 'unknown ticket'), fmtTime(h.at) + ' · ' + h.mode, resultClass(h.result)));
-        if (!list.children.length) list.appendChild(item('No scans on this device today', '', 'ok'));
+        for (const h of rows) list.appendChild(item(resultWord(h.result) + ' · ' + (h.ticket_code || 'অচেনা টিকিট'), fmtTime(h.at) + ' · ' + (h.mode === 'offline' ? MODE.offline : MODE.online), resultClass(h.result)));
+        if (!list.children.length) list.appendChild(item('আজ এই ফোনে কোনো স্ক্যান হয়নি', '', 'ok'));
     }
-    const resultWord = (r) => ({ valid: 'ADMIT', already_used: 'ALREADY USED', event_ended: 'EVENT ENDED' })[r] || 'INVALID';
+    const resultWord = (r) => ({ valid: WORD.admit, already_used: WORD.used, event_ended: WORD.ended })[r] || WORD.invalid;
     const resultClass = (r) => ({ valid: 'good', already_used: 'used' })[r] || 'bad';
     async function addHistory(h) {
         h.at = new Date().toISOString();
@@ -842,25 +1169,25 @@
             }
         });
     }
+    /** The optional controls under "More options". */
     function renderSetup() {
-        $('staffBox').textContent = S.token ? 'Signed in as ' + (S.cfg.staff_name || 'staff') : (S.cfg.staff_name ? 'Signed out (last: ' + S.cfg.staff_name + ')' : 'Not signed in');
-        $('loginForm').hidden = !!S.token;
-        $('logoutBtn').hidden = !S.token;
         if (S.cfg.device_id && !$('deviceId').value) $('deviceId').value = S.cfg.device_id;
-        $('deviceTokenHint').textContent = S.deviceToken ? 'Saved token ends with …' + (S.cfg.token_tail || '????') + '. Enter a new one only to replace it.' : 'No device token saved.';
+        $('deviceTokenHint').textContent = S.deviceToken ? 'সেভ করা টোকেনের শেষ চার অক্ষর: …' + (S.cfg.token_tail || '????') + '। বদলাতে চাইলে তবেই নতুন টোকেন লেখো।' : 'কোনো ডিভাইস টোকেন সেভ করা নেই।';
         if (S.cfg.event_id && !$('eventId').value) $('eventId').value = S.cfg.event_id;
         if (S.cfg.gate_id && !$('gateId').value) $('gateId').value = S.cfg.gate_id;
         const box = $('snapBox');
         const problem = snapshotProblem();
         box.textContent = S.snap && !problem
-            ? 'Verified snapshot: ' + S.snap.data.tickets.length + ' tickets · valid until ' + fmtTime(S.snap.data.expires_at)
-            : 'Offline scanning unavailable: ' + (problem || 'no snapshot');
+            ? 'যাচাই করা টিকিট লিস্ট: ' + bn(S.snap.data.tickets.length) + 'টি টিকিট · ' + fmtTime(S.snap.data.expires_at) + ' পর্যন্ত চলবে'
+            : 'অফলাইন স্ক্যান এখন হবে না: ' + (problem || 'টিকিট লিস্ট নেই');
         box.className = 'card ' + (S.snap && !problem ? 'ok' : 'warn');
     }
     function render() {
         renderChips();
         renderCounts();
         renderSetup();
+        renderWizard();
+        syncNotice(false);
         if (!$('view-queue').hidden) renderQueue();
     }
     function show(view) {
@@ -868,14 +1195,15 @@
         document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.view === view));
         if (view === 'queue') renderQueue();
         if (view === 'recent') renderRecent();
-        if (view === 'setup') { renderSetup(); loadAssignments(); }
+        if (view === 'setup') { renderSetup(); renderWizard(); if (S.opened) { loadAssignments(); pollConnect(); } }
         if (view !== 'scan' && looping) stopCamera();
     }
 
     // ------------------------------------------------------------------ boot
     async function boot() {
+        const started = Date.now();
         if (!window.isSecureContext || !window.indexedDB || !crypto.subtle) {
-            banner('This page must be opened over HTTPS in a modern browser.', 'bad', true);
+            banner('এই পেজটা নতুন কোনো ব্রাউজারে HTTPS দিয়ে খুলতে হবে।', 'bad', true);
             return;
         }
         S.cfg = (await kvGet('config')) || {};
@@ -887,26 +1215,42 @@
             if (!S.keys) { S.keys = await C.generateDeviceKeys(); await kvSet('deviceKeys', S.keys); }
             $('pubKey').textContent = await C.exportPublicKeyB64(S.keys.publicKey);
         } else {
-            $('pubKey').textContent = 'Unavailable: this browser cannot create Ed25519 keys. Online scanning still works; offline scanning is disabled.';
+            $('pubKey').textContent = 'পাওয়া যাচ্ছে না: এই ব্রাউজার Ed25519 কি বানাতে পারে না। অনলাইনে স্ক্যান চলবে, অফলাইনে চলবে না।';
         }
         for (const u of await all('used')) S.used.add(u.h);
         await loadActiveSnapshot();
+        // What was known when the app was last open, so the guide is right at once (and offline).
+        const lastList = await kvGet('assignments');
+        S.assignments = lastList && lastList.staff_id === S.cfg.staff_id ? lastList.list : [];
+        const lastConnect = await kvGet('connect');
+        S.connect = lastConnect && lastConnect.staff_id === S.cfg.staff_id ? lastConnect.request : null;
 
-        // Organizer setup link: /scanner?event=<id>&gate=<id> prefills (IDs are not secrets).
+        // Organizer staff link: /scanner?event=<id>[&gate=<id>]. The event id tells the server which organizer this
+        // person's connect request is for; both ids also prefill the manual fields (ids are not secrets).
         const q = new URLSearchParams(location.search);
         if (q.get('event')) $('eventId').value = q.get('event');
         if (q.get('gate')) $('gateId').value = q.get('gate');
+        if (UUID.test(q.get('event') || '')) await kvSet('connectHint', { event: q.get('event'), at: Date.now() });
         if (q.has('event') || q.has('gate')) history.replaceState(null, '', '/scanner');
 
         bind();
         render();
-        loadAssignments();
+        renderAssignments();
         if (S.cfg.revoked) lockRevoked();
-        if (!S.token || !S.cfg.device_id || !S.cfg.event_id) show('setup');
-        if (!S.ed25519) banner('Offline scanning is disabled on this browser (no Ed25519). Online scanning works.', 'warn', true);
-        else if (!CFG.snapshotKey) banner('Server snapshot key is not configured. Offline scanning is disabled.', 'warn', true);
+        if (setupState().light !== 'green') show('setup');
+        if (!S.ed25519) banner('এই ব্রাউজারে অফলাইন স্ক্যান বন্ধ (Ed25519 নেই)। অনলাইনে স্ক্যান চলবে।', 'warn', true);
+        else if (!CFG.snapshotKey) banner('সার্ভারে টিকিট লিস্টের সাইনিং কি সেট করা নেই। অফলাইন স্ক্যান বন্ধ।', 'warn', true);
 
         if ('serviceWorker' in navigator) navigator.serviceWorker.register('/scanner/sw.js', { scope: '/scanner' }).catch(() => {});
+
+        // The first answers from the server, but never longer than the opening card stays up.
+        const fresh = S.token ? Promise.all([loadAssignments(), pollConnect()]).catch(() => {}) : Promise.resolve();
+        await Promise.race([fresh, sleep(Math.max(0, SPLASH_MS - (Date.now() - started)))]);
+        await sleep(Math.max(0, SPLASH_MS - (Date.now() - started)));
+        $('splash').hidden = true;
+        S.opened = true;
+        syncNotice(true); // first thing after the opening card: where the setup is stuck, and what comes next
+
         sync(false);
         maybeRefreshSnapshot();
         setInterval(renderChips, 30000);
@@ -935,18 +1279,31 @@
         $('recentBtn').addEventListener('click', renderRecent);
         $('loginForm').addEventListener('submit', login);
         $('logoutBtn').addEventListener('click', logout);
+        $('connectBtn').addEventListener('click', sendConnect);
+        $('reconnectBtn').addEventListener('click', sendConnect);
+        $('connectCancelBtn').addEventListener('click', cancelConnect);
+        $('goScanBtn').addEventListener('click', () => show('scan'));
+        $('noticeClose').addEventListener('click', hideNotice);
+        $('noticeOpen').addEventListener('click', () => { hideNotice(); show('setup'); });
         $('joinForm').addEventListener('submit', joinGate);
         $('deviceForm').addEventListener('submit', saveDevice);
         $('scopeForm').addEventListener('submit', saveScope);
         $('assignmentSelect').addEventListener('change', pickAssignment);
         $('snapBtn').addEventListener('click', () => downloadSnapshot(false));
-        $('copyKey').addEventListener('click', () => { if (navigator.clipboard) navigator.clipboard.writeText($('pubKey').textContent).then(() => banner('Public key copied.', 'good')); });
+        $('copyKey').addEventListener('click', () => { if (navigator.clipboard) navigator.clipboard.writeText($('pubKey').textContent).then(() => banner('পাবলিক কি কপি হয়েছে।', 'good')); });
         $('installBtn').addEventListener('click', async () => { if (installEvent) { installEvent.prompt(); installEvent = null; $('installBtn').hidden = true; } });
         window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e; $('installBtn').hidden = false; });
-        window.addEventListener('online', () => { setReachable(true); sync(false); maybeRefreshSnapshot(); });
+        window.addEventListener('online', () => { setReachable(true); sync(false); maybeRefreshSnapshot(); pollConnect(); });
         window.addEventListener('offline', () => setReachable(false));
-        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { render(); sync(false); } });
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState !== 'visible') return;
+            render();
+            sync(false);
+            if (S.opened && S.token) { loadAssignments(); pollConnect(); }
+        });
     }
 
-    document.addEventListener('DOMContentLoaded', () => { boot().catch(() => banner('Scanner failed to start. Reload the page.', 'bad', true)); });
+    document.addEventListener('DOMContentLoaded', () => {
+        boot().catch(() => { $('splash').hidden = true; banner('স্ক্যানার চালু হয়নি। পেজটা রিলোড করো।', 'bad', true); });
+    });
 })();

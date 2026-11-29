@@ -17,7 +17,7 @@ final class PublicEventListing
     /**
      * Cached page (OD-028, EventListCache). Callers validate $filters first, so bad input is never cached.
      *
-     * @param  array{q?: string, from?: string, to?: string, per_page?: int}  $filters
+     * @param  array{q?: string, from?: string, to?: string, per_page?: int, category?: string, city?: string}  $filters
      */
     public static function cached(array $filters, int $page): array
     {
@@ -34,6 +34,22 @@ final class PublicEventListing
         if (! empty($data['q'])) {
             $like = '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $data['q']).'%';
             $query->where(fn ($q) => $q->where('title', 'like', $like)->orWhere('venue', 'like', $like));
+        }
+        // OD-046: category is exact; an uncategorised event (NULL) only ever appears unfiltered.
+        if (! empty($data['category'])) {
+            $query->where('category', $data['category']);
+        }
+        // OD-046: city = the venue contains one of the city's spellings (config homepage.cities).
+        if (! empty($data['city'])) {
+            $names = (array) (config('homepage.cities')[$data['city']] ?? []);
+            $query->where(function ($q) use ($names) {
+                foreach ($names as $name) {
+                    $q->orWhere('venue', 'like', '%'.str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], (string) $name).'%');
+                }
+                if ($names === []) {
+                    $q->whereRaw('1 = 0'); // an unknown city matches nothing; it never widens the list
+                }
+            });
         }
         if (! empty($data['from'])) {
             $query->where('starts_at', '>=', Carbon::parse($data['from'])->utc());

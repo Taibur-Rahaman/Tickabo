@@ -125,6 +125,7 @@
         const grid = $('themeGrid');
         grid.textContent = '';
         (d.themes || []).forEach((t) => grid.appendChild(themeCard(t)));
+        renderClasses();
         renderBackground();
         renderHeaderUpload();
         renderDisplay();
@@ -145,8 +146,39 @@
         if ($('backgroundFit')) $('backgroundFit').value = opts.background_fit || 'cover';
         if ($('backgroundPosition')) $('backgroundPosition').value = opts.background_position || 'center';
         if ($('headerPosition')) $('headerPosition').value = opts.header_position || 'center';
+        // Two different colours, two different names: `theme.text_color_resolved` is the body text
+        // (follows the page background); `header_text_color` is text over the header image.
+        const word = (hex) => (hex === '#FFFFFF' ? 'white' : 'black');
+        const body = d.theme && d.theme.text_color_resolved;
         const r = $('resolvedText');
-        if (r) r.textContent = d.text_color_resolved ? 'Body text renders ' + (d.text_color_resolved === '#FFFFFF' ? 'white' : 'black') + ' on this background.' : '';
+        if (r) r.textContent = (body ? 'Body text renders ' + word(body) + ' on this page.' : '') + (d.header_text_color ? ' Text over the header image renders ' + word(d.header_text_color) + '.' : '');
+    }
+
+    // Ticket categories (step 8). The names are the event's own: the five seeded classes, this
+    // event's ticket type names, and anything already saved. Nothing here is fixed in the page.
+    function currentClass() {
+        const typed = $('saveClassCustom') ? $('saveClassCustom').value.trim() : '';
+        return typed || ($('saveClass') ? $('saveClass').value : 'General') || 'General';
+    }
+
+    function renderClasses() {
+        const sel = $('saveClass');
+        if (!sel) return;
+        const keep = sel.value;
+        const names = (S.data.classes && S.data.classes.length) ? S.data.classes : ['General'];
+        const designs = S.data.class_designs || {};
+        const backgrounds = S.data.class_backgrounds || [];
+        sel.textContent = '';
+        names.forEach((name) => {
+            const o = document.createElement('option');
+            o.value = name;
+            const marks = [];
+            if (designs[name]) marks.push('design saved');
+            if (backgrounds.includes(name)) marks.push('own background');
+            o.textContent = name + (marks.length ? ' (' + marks.join(', ') + ')' : '');
+            sel.appendChild(o);
+        });
+        sel.value = names.includes(keep) ? keep : names[0];
     }
 
     async function saveDisplay(ev) {
@@ -170,9 +202,10 @@
         await save(body);
     }
 
-    async function apiFile(path, field, file) {
+    async function apiFile(path, field, file, extra) {
         const form = new FormData();
         form.append(field, file);
+        Object.keys(extra || {}).forEach((k) => form.append(k, extra[k]));
         const res = await fetch(API + path, {
             method: 'POST', headers: { Accept: 'application/json', Authorization: 'Bearer ' + S.token },
             body: form, credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
@@ -201,15 +234,23 @@
             const upBtn = el('button', 'btn', 'Upload custom background');
             upBtn.type = 'button';
             upBtn.addEventListener('click', () => { if (input.files && input.files[0]) uploadBackground(input.files[0]); else banner('Choose an image first.', 'warn'); });
+            // Whole event, or only the category picked at step 8 (its own background wins for it).
+            const scope = document.createElement('select');
+            scope.id = 'backgroundScope'; scope.className = 'input';
+            scope.setAttribute('aria-label', 'Which tickets this background is for');
+            [['event', 'All categories of this event'], ['class', 'Only the category picked at step 8']].forEach(([v, t]) => {
+                const o = document.createElement('option'); o.value = v; o.textContent = t; scope.appendChild(o);
+            });
+            up.appendChild(scope);
             up.appendChild(input);
             up.appendChild(upBtn);
-            if (d.has_background) {
-                const rm = el('button', 'btn', 'Remove background');
-                rm.type = 'button';
-                rm.addEventListener('click', removeBackground);
-                up.appendChild(rm);
-            }
+            const rm = el('button', 'btn', 'Remove background');
+            rm.type = 'button';
+            rm.addEventListener('click', removeBackground);
+            up.appendChild(rm);
             box.appendChild(up);
+            const own = d.class_backgrounds || [];
+            if (own.length) box.appendChild(el('p', 'muted small', 'Categories with their own background: ' + own.join(', ') + '.'));
             const specs = d.asset_specs || {};
             const specText = ['background_a4', 'background_a3', 'background_legal'].map((k) => specs[k] ? specs[k].label + ' ' + specs[k].width + '×' + specs[k].height : null).filter(Boolean).join(' · ');
             if (specText) box.appendChild(el('p', 'muted small', 'Designer specs (300 DPI): ' + specText + '.'));
@@ -222,24 +263,30 @@
         }
     }
 
+    function backgroundClass() {
+        return $('backgroundScope') && $('backgroundScope').value === 'class' ? currentClass() : null;
+    }
+
     async function uploadBackground(file) {
         banner('');
-        const r = await apiFile(base() + '/background', 'background', file);
+        const cls = backgroundClass();
+        const r = await apiFile(base() + '/background', 'background', file, cls ? { class: cls } : {});
         if (handleError(r)) return;
         S.data = r.data.data || {};
         render();
         await loadPreview();
-        banner('Background uploaded.', 'ok');
+        banner(cls ? 'Background uploaded for ' + cls + '.' : 'Background uploaded.', 'ok');
     }
 
     async function removeBackground() {
         banner('');
-        const r = await api(base() + '/background', { method: 'DELETE' });
+        const cls = backgroundClass();
+        const r = await api(base() + '/background', { method: 'DELETE', body: cls ? { class: cls } : undefined });
         if (handleError(r)) return;
         S.data = r.data.data || {};
         render();
         await loadPreview();
-        banner('Background removed.', 'ok');
+        banner(cls ? 'Background removed for ' + cls + '.' : 'Background removed.', 'ok');
     }
 
     // Header image (FINAL A4 TICKET SPEC, step 4): the organizer's own independent top header
@@ -320,7 +367,7 @@
     async function loadPreview() {
         // Per-category preview (OD-042, step 9): the View step shows the saved design for the
         // category picked at step 8; General when nothing is picked yet.
-        const cls = $('saveClass') ? $('saveClass').value : 'General';
+        const cls = currentClass();
         const r = await apiHtml(base() + '/preview?class=' + encodeURIComponent(cls));
         if (r.ok) {
             const box = $('previewBox');
@@ -331,7 +378,7 @@
     // Print (FINAL A4 TICKET SPEC, step 10): a print preview of a sample page at the chosen
     // paper size — the preview HTML carries the @page size, so the printed page IS A4 / Legal / A3.
     async function printPreview() {
-        const cls = $('saveClass') ? $('saveClass').value : 'General';
+        const cls = currentClass();
         const r = await apiHtml(base() + '/preview?class=' + encodeURIComponent(cls));
         if (!r.ok) { banner('Could not load the sample page.', 'warn'); return; }
         const w = window.open('', '_blank');
@@ -353,7 +400,7 @@
             background_fit: $('backgroundFit').value,
             background_position: $('backgroundPosition').value,
             header_position: $('headerPosition').value,
-            class: $('saveClass').value,
+            class: currentClass(),
         };
         if (body.theme === 'custom') {
             body.primary = d.theme.primary;
@@ -361,6 +408,13 @@
             body.layout = d.theme.layout;
         }
         await save(body);
+        if ($('saveClassCustom') && $('saveClassCustom').value.trim()) {
+            // The new name is now in the list the server returned: select it there and clear the box.
+            const typed = $('saveClassCustom').value.trim().toLowerCase();
+            const match = (S.data.classes || []).find((n) => n.toLowerCase() === typed);
+            $('saveClassCustom').value = '';
+            if (match) { $('saveClass').value = match; await loadPreview(); }
+        }
     }
 
     async function load() {
@@ -424,6 +478,7 @@
         $('printBtn').addEventListener('click', printPreview);
         $('saveDesignBtn').addEventListener('click', saveForCategory);
         $('saveClass').addEventListener('change', () => loadPreview());
+        if ($('saveClassCustom')) $('saveClassCustom').addEventListener('change', () => loadPreview());
         $('customForm').addEventListener('submit', (ev) => {
             ev.preventDefault();
             save({

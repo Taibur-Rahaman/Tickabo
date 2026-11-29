@@ -212,8 +212,9 @@ class GuestCheckoutPageTest extends TestCase
         $this->get('/')->assertOk()
             // P1: the home card's buy action opens the event page (it exists now); the page's own
             // buy button opens guest checkout (asserted in EventPageTest).
-            ->assertSee('<a class="btn btn--buy" href="'.url('/events/'.$event->public_code).'">টিকিট কিনুন</a>', false);
-        // The home page itself is unchanged for its own anchors.
-        $this->get('/')->assertSee('href="#events"', false)->assertSee('href="#organizer"', false);
+            // OD-046 (redesign): the design's button wording, "টিকিট কাটুন →"; same destination.
+            ->assertSee('<a class="btn btn-purple btn--buy" href="'.url('/events/'.$event->public_code).'">টিকিট কাটুন →</a>', false);
+        // The home page keeps its sections under the same ids, so /#events and /#organizer from other pages still land.
+        $this->get('/')->assertSee('id="events"', false)->assertSee('id="organizer"', false)->assertSee('href="#events"', false);
     }
 }

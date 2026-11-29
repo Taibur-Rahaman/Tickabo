@@ -109,7 +109,8 @@ class TicketThemeTest extends TestCase
         $html = $this->viewHtml();
         $this->assertStringContainsString('data-theme="purple-stub"', $html);
         // OD-042 (Fix 2): the header is the General-class gradient now, not a solid primary.
-        $this->assertStringContainsString('linear-gradient(135deg, #7C3AED, #A855F7)', $html);
+        $this->assertStringContainsString(TicketThemes::gradientForClass('General', TicketThemes::resolve('purple-stub', null))['css'], $html);
+        $this->assertStringContainsString('linear-gradient(135deg, #7C3AED, ', $html, 'the gradient still starts at the theme primary');
         foreach ([$this->event->title, $this->ticket->public_code, '৳500', $this->holder->name, $this->event->public_code] as $detail) {
             $this->assertStringContainsString(e($detail), $html);
         }
@@ -136,7 +137,10 @@ class TicketThemeTest extends TestCase
         $this->assertStringContainsString('data-theme="custom"', $html);
         $this->assertStringContainsString('data-layout="stub"', $html);
         // OD-042 (Fix 2): the stub is the General-class gradient now, not a solid primary.
-        $this->assertStringContainsString('linear-gradient(135deg, #FFD400, #0A7C3E)', $html);
+        // Its stops are the two custom colours, narrowed only where the label would not read (contrast guard).
+        $custom = TicketThemes::resolve(TicketThemes::CUSTOM, ['primary' => '#FFD400', 'accent' => '#0A7C3E', 'layout' => 'stub']);
+        $this->assertStringContainsString(TicketThemes::gradientForClass('General', $custom)['css'], $html);
+        $this->assertStringContainsString('linear-gradient(135deg, #FFD400, ', $html);
         $this->assertStringContainsString('src="data:image/png;base64,'.base64_encode($bytes).'"', $html);
 
         // Replace, then remove: old files do not pile up.

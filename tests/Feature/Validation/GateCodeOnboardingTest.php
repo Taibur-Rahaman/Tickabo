@@ -325,8 +325,13 @@ class GateCodeOnboardingTest extends TestCase
         $this->assertNotSame(hash('sha256', $normalized), $row->code_hash, 'keyed hash, not a bare SHA-256');
         $this->assertMatchesRegularExpression('/^[a-f0-9]{64}$/', $row->code_hash);
 
-        foreach (DB::connection()->getSchemaBuilder()->getTableListing() as $table) {
-            $table = str_contains($table, '.') ? substr($table, strrpos($table, '.') + 1) : $table;
+        // Scan this connection's own database only. Laravel's unscoped table listing returns every schema on a
+        // MySQL/MariaDB server, so on a shared server it named other databases' tables, which do not exist here.
+        $connection = DB::connection();
+        $schema = in_array($connection->getDriverName(), ['mysql', 'mariadb'], true) ? $connection->getDatabaseName() : null;
+        $tables = $connection->getSchemaBuilder()->getTableListing($schema, false);
+        $this->assertContains('gate_codes', $tables, 'the scan covers this database');
+        foreach ($tables as $table) {
             foreach (DB::table($table)->get() as $r) {
                 $dump = json_encode($r);
                 $this->assertStringNotContainsString($normalized, $dump, $table);

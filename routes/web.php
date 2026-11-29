@@ -27,6 +27,13 @@ use Illuminate\Support\Facades\Route;
 // pointer. Read-only and cookie-free, so no session row or CSRF token per visitor; Phase B signup/checkout pages
 // will need the 'web' middleware. /?preview=demo shows labelled sample events (config tickabo.marketplace).
 Route::get('/', HomePageController::class)->withoutMiddleware('web');
+// OD-046: the redesigned home page's images. Public, read-only, cookie-free, rate limited per IP.
+// /artwork/{code}/{slot}: one published event's own header / footer / promo image (no upload: the site's image).
+// /artwork/site/{slot}: a site image an admin uploaded at /admin/homepage (hero background, default slot images).
+Route::get('/artwork/site/{slot}', [\App\Modules\Marketplace\Http\Controllers\ArtworkController::class, 'site'])
+    ->where('slot', '[a-z_]{1,30}')->withoutMiddleware('web')->middleware('throttle:artwork')->name('artwork.site');
+Route::get('/artwork/{code}/{slot}', [\App\Modules\Marketplace\Http\Controllers\ArtworkController::class, 'event'])
+    ->where(['code' => 'EV-[A-Z0-9]{6}', 'slot' => '[a-z_]{1,30}'])->withoutMiddleware('web')->middleware('throttle:artwork')->name('artwork.event');
 // P1: the full public event list: text search (?q=), one date filter (?date=YYYY-MM-DD), 12 per page (?page=).
 // Read-only and cookie-free like the home page; it takes free text, so it shares GET /api/events' rate limit.
 Route::get('/events', EventListPageController::class)->withoutMiddleware('web')->middleware('throttle:public-read')->name('events.page');
@@ -98,6 +105,9 @@ Route::get('/organizer/events/{event}/approval', [EventApprovalRequestController
 // /refund-requests: no data in the page; sign in through /api/auth/login, then the API with the bearer token in memory only.
 // No session/cookie/CSRF middleware.
 Route::get('/admin/organizer-applications', [OrganizerApplicationQueueController::class, 'page'])->withoutMiddleware('web')->name('admin.organizer-applications.page');
+// OD-046: the home page editor (texts, images, social links, featured events). Same shell pattern: no data in the
+// page; sign in through /api/auth/login, then /api/admin/homepage with the bearer token in memory only.
+Route::get('/admin/homepage', [\App\Modules\Marketplace\Http\Controllers\Admin\HomepageAdminController::class, 'page'])->withoutMiddleware('web')->name('admin.homepage.page');
 Route::get('/organizer-application', [OrganizerApplicationController::class, 'page'])->withoutMiddleware('web')->name('organizer-application.page');
 
 // Task 6: PWA gate scanner. Public shell (no secrets in it); every API call it makes is authenticated.

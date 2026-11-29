@@ -297,7 +297,8 @@ class EventPageTest extends TestCase
 
         $home = $this->get('/')->assertOk();
         $home->assertSee('Linked Event');
-        $this->assertSame(1, preg_match('/<a class="btn btn--buy" href="([^"]+)">টিকিট কিনুন<\/a>/u', $home->getContent(), $m), 'the home card has a buy link');
+        // OD-046 (redesign): the design's button, "টিকিট কাটুন →". It still opens the event page.
+        $this->assertSame(1, preg_match('/<a class="btn btn-purple btn--buy" href="([^"]+)">টিকিট কাটুন →<\/a>/u', $home->getContent(), $m), 'the home card has a buy link');
         $this->assertSame(url('/events/'.$event->public_code), $m[1]);
 
         $this->get($m[1])->assertOk()
@@ -379,13 +380,19 @@ class EventPageTest extends TestCase
             ->assertSee('<a class="skip" href="#event">', false)
             ->assertSee('<main id="event"', false);
 
+        // OD-046 (redesign): the home page has its own header now. Its menu uses the same addresses as every
+        // other page (/#events, /#calendar, /#faq), and "আয়োজক হোন" goes to the live sign-up page.
         $this->get('/')->assertOk()
-            ->assertSee('<body class="page-home">', false)
-            ->assertSee('<a href="#events">', false)
-            ->assertSee('<a href="#calendar">', false)
-            ->assertSee('<a class="bar-host" href="#organizer">', false)
+            ->assertSee('<body class="page-home"', false)
+            ->assertSee('<a href="/#events">', false)
+            ->assertSee('<a href="/#calendar">', false)
+            ->assertSee('<a href="/organizers">', false)
+            ->assertSee('<a href="/#faq">', false)
             ->assertSee('<a class="skip" href="#events">', false)
-            ->assertDontSee('href="/#events"', false);
+            ->assertSee('id="events"', false)
+            ->assertSee('id="calendar"', false)
+            ->assertSee('id="organizer"', false)
+            ->assertSee('id="faq"', false);
     }
 
     public function test_calendar_file_route_still_resolves_beside_the_event_page(): void
