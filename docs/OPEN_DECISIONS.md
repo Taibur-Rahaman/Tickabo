@@ -312,7 +312,7 @@ Decision (PM, Task 21): `POST /api/auth/password/forgot` now emails the reset li
 - **Unchanged guarantees.** Same generic 200 body for an existing, unknown, suspended or throttled email. Suspended accounts: token deleted, no email. Audit row `auth.password_reset_requested` kept. One token per account per 60 s (broker throttle) plus the existing `throttle:password-forgot` route limit, so one email per account per 60 s at most. Token scheme, 60-minute expiry and the reset endpoint are unchanged.
 - **Mail failure.** Caught; logged as `Password reset email could not be sent.` with the user id, exception class and a scrubbed message (no address, no token, no link parameters). The caller still gets the generic 200. No resend command: the user simply asks again after 60 s.
 - **Logs.** The link (with token) is written to the Laravel log in `local`/`testing` only, as before. In every other environment the token appears in no log line. `MAIL_MAILER=log` must not be used in production (it would write the whole email, link included, to the log), same rule as Task 10.
-- **KNOWN GAP (open, follow-up task):** the link points at `PASSWORD_RESET_URL`, default `APP_URL/reset-password`. **No such page exists yet** (web routes are only `/` and `/scanner`), so until it is built the link in the email opens a 404. The page must read `?token=&email=`, ask for the new password and POST them to `/api/auth/password/reset`. Alternatively, set `PASSWORD_RESET_URL` to a front-end page that does this.
+- **Gap closed (Task 23):** the page now exists — `GET /reset-password` (`ResetPasswordPageController`, `public/reset-password-assets/`). It reads `?token=&email=`, asks for the new password and POSTs them to `/api/auth/password/reset`, so the link in the email (via `PASSWORD_RESET_URL`, default `APP_URL/reset-password`) no longer opens a 404.
 
 ## Task 19 / Phase 4 — Bengali in the PDF entry pass (OD-004 / A2 notes, no new decision)
 
@@ -432,20 +432,16 @@ The lookup page is the deliberate fallback: order code + the email typed at chec
 - Guest cancel of a pending order (it expires on its own after 15 minutes), guest order history, "claim this order into an account", an email-typo confirmation step, and refusing ended events for account checkout too.
 - `/events/{code}` (event detail page) so calendar links stop pointing at a 404.
 
-## OD-037 — admin approval for organizers and for events: applicant flow (Phase 3.2) + event fee and approval flow (Phase 3.1)
+## OD-044 — organizer applicant flow: ID proof + review queue (Phase 3.2)
 
-One owner decision (voice call 2026-11-27), built in two phases. This file used to carry two separate
-sections both headed "OD-037", one on each side of OD-040; they are merged here with nothing removed.
-Part A is who may become an organizer. Part B is what a new event needs before it can be published.
-
-Status: **Both parts built.**
-
-### Part A — organizer applicant flow: ID proof + review queue (Phase 3.2)
+One owner decision (voice call 2026-11-27), built in two phases: this section is who may become an
+organizer; OD-037 is what a new event needs before it can be published. This file used to carry both
+phases under one heading, "OD-037"; the applicant flow is retitled OD-044 so each phase has its own
+number. Nothing else changed.
 
 Status: **Applicant flow built.** The event fee + approval flow is not part of this phase: it is
-Part B below and it is built (Phase 3.1), so an organizer-created event needs an approved request
-before it can be published. (This paragraph used to say the fee flow was "a separate later task" and
-that create and publish still worked without approval; that stopped being true when Phase 3.1 landed.)
+OD-037 (Phase 3.1), built, so an organizer-created event needs an approved request before it can
+be published.
 
 - **Flow.** A customer signs up (Task 25 landing, Customer role only), then submits ID proof at
   `GET /organizer-application`: `document_type` (`nid` | `trade_licence` | `other`) + one file
@@ -474,7 +470,7 @@ that create and publish still worked without approval; that stopped being true w
 - **Tests.** `tests/Feature/OrganizerApplicationTest.php` (10 API tests) +
   `tests/Feature/OrganizerApplicationPagesTest.php` (3 page tests).
 
-### Part B — event fee + approval flow (Phase 3.1)
+## OD-037 — event fee + approval flow (Phase 3.1)
 
 Status: **Built (Phase 3.1).** Owner decision (voice call 2026-11-27 ~04:44 +06): every new event needs platform approval AND an admin-set fee. OD-017 is superseded for event creation. Each new event needs its own approval + fee.
 
@@ -485,15 +481,15 @@ Status: **Built (Phase 3.1).** Owner decision (voice call 2026-11-27 ~04:44 +06)
 - **Pages.** `GET /admin/event-approvals` (admin queue shell: list + record-payment / approve / reject) and `GET /organizer/events/{event}/approval` (organizer shell: request form + current request status). Same shell pattern as `/refund-requests`: no data in the page, sign-in through `/api/auth/login`, bearer token in memory only, strict CSP.
 - **Fee visibility.** The fee is shown ONLY to a signed-in organizer (their own requests) and to admins. It never appears on any public page (home, event pages) — a test asserts the absence.
 - **Tests.** `tests/Feature/Events/EventFeeSettingTest.php` + `tests/Feature/Events/EventApprovalRequestTest.php` + `tests/Feature/EventApprovalPagesTest.php`.
-- **Not built in this phase.** No online fee payment. The organizer applicant flow is Part A above (Phase 3.2); the organizer dashboard (Phase 3.3) and payout requests (Task 13) were separate builds.
+- **Not built in this phase.** No online fee payment. The organizer applicant flow is OD-044 (Phase 3.2); the organizer dashboard (Phase 3.3) and payout requests (Task 13) were separate builds.
 
 ## OD-040 — organizer dashboard sample (shell + events list)
 
 Status: **Superseded by Phase 3.3 (full dashboard build, rebased onto main 9136cf42).** The sample files (sample controller, `organizer-dashboard.{js,css}`, sample test + Node harness) were removed when the full build landed; the live pages are the Phase 3.3 shell (`dashboard.{js,css}`) with tests in `tests/Feature/Events/OrganizerDashboardTest.php`. The record below is kept as the sample's history.
 
 - **OD-017 / OD-037 conflict, resolved by the owner (2026-11-27 ~04:44 +06).** OD-037 (owner, voice call 2026-11-27) says opening a new event needs platform approval AND a fee; OD-017 said organizers publish their own events with no approval step in v1. **OD-037 stands. OD-017 is superseded for event creation.** The admin sets the fee (amount not set yet), the organizer requests, the admin settles the payment with the organizer manually and then approves; only then can the organizer run that event. Each event needs its own approval + fee.
-- **OD-037 as briefed for this task** (now has its own entry, OD-037 above): (1) organizer signup is admin-approved, with ID proof checked manually; (2) a new event needs approval + fee, as above; (3) staff get the QR scanner only and never the organizer or admin panel; (4) the admin sign-in lives on the admin sign-in page only, never on a public page and never linked from this dashboard; (5) links exist only inside a role's own area, with no cross-role access and no shared sign-in across roles.
-- **Not built here, on purpose.** No fee field, no approval endpoint, no applicant state, no ID-proof upload, no review queue, no migration, no new API endpoint, no change to the publish flow. **Until the approval + fee build lands, the code still behaves as OD-017:** `POST /api/organizer/events` and `POST …/publish` work for any organizer without approval or fee. That build has now landed as Phase 3.1 (OD-037 Part B, above).
+- **OD-037 / OD-044 as briefed for this task** (now their own entries above: OD-044 for the applicant flow, OD-037 for the event fee): (1) organizer signup is admin-approved, with ID proof checked manually; (2) a new event needs approval + fee, as above; (3) staff get the QR scanner only and never the organizer or admin panel; (4) the admin sign-in lives on the admin sign-in page only, never on a public page and never linked from this dashboard; (5) links exist only inside a role's own area, with no cross-role access and no shared sign-in across roles.
+- **Not built here, on purpose.** No fee field, no approval endpoint, no applicant state, no ID-proof upload, no review queue, no migration, no new API endpoint, no change to the publish flow. **Until the approval + fee build lands, the code still behaves as OD-017:** `POST /api/organizer/events` and `POST …/publish` work for any organizer without approval or fee. That build has now landed as Phase 3.1 (OD-037, above).
 - **The page, `GET /organizer`.** Public shell with no data, served without the `web` middleware (no session, cookie or CSRF), strict CSP, same pattern as `/organizer/history`. Files: `OrganizerDashboardController` (shell only), `organizer-dashboard.blade.php`, `public/organizer-assets/organizer-dashboard.{js,css}`. It holds exactly four things:
   1. its own sign-in form; after sign-in the role is checked with `GET /api/auth/me` and only an account holding the organizer role goes on. Any other account is signed straight back out and sees a 403 view with no data and no links;
   2. the organizer's own events from `GET /api/organizer/events`: title, `EV-XXXXXX` code, date range in the event's timezone, venue, status tag;
@@ -700,3 +696,12 @@ Decision: after sign-in a gate worker taps one button, "আমি স্টা�
 - **Deviations.** Inter is not bundled (same reason as OD-046); Bangla uses the Hind Siliguri files already in `public/marketplace-assets/fonts`, cached by the service worker. People who set "reduce motion" get a steady light. The decline reason is kept for the audit trail and not shown to the staff member.
 - **Found, not changed.** `POST /api/scanner/join` (gate codes) answers 500 on a server with no snapshot signing key, after the join was saved. The new connect route handles that case; the gate-code route was left alone (scope).
 - **Tests.** `tests/Feature/Validation/StaffConnectRequestTest.php`, `tests/Feature/Scanner/ScannerPageTest.php`.
+
+## OD-048 — admin dashboard (Phase 3.4)
+
+Status: **Built (merged as PR #40).** `GET /admin` — one page, same shell pattern as `/admin/payment-gateways` (no data in the page, sign-in through `/api/auth/login`, bearer <redacted> in memory only, strict CSP).
+
+- **Sections.** Approval queues — event approvals + organizer applicants, counted live from their real queue APIs (`GET /api/admin/event-approval-requests`, `GET /api/admin/organizer-applications`) with a link to each queue page; a queue shows Coming Soon ONLY while its flow is not merged yet (its API answers 404). Users & roles — list + change roles via the existing API (`GET /api/admin/users`, `POST /api/admin/users/{user}/roles`). Devices — list + approve/revoke (`GET /api/admin/devices`, `POST …/{device}/approve`, `POST …/{device}/revoke` with a reason). Activity log — recent platform activity (`GET /api/admin/activity`). Staff assignments — list + revoke (`GET /api/admin/staff-assignments`, `POST …/revoke` with a reason). Only the validation override stays Coming Soon: no list of validation events exists yet (only `POST /api/admin/validation-events/{id}/override` by ID), so there is nothing real to show.
+- **Access.** Super Admin sees everything; an Admin sees only the sections their explicit grants allow (a section whose list call answers 403 stays hidden); everyone else is signed straight back out after the `/api/auth/me` role check. All admin actions are audited (existing audit actions).
+- **Look.** The page reuses the shared admin shell CSS (`history-assets/history.css`); the 21st.dev white/minimal look from the prompt was not applied, to keep the admin shells consistent — a restyle is a one-file change if the owner asks for it after approving the sample.
+- **Tests.** `tests/Feature/AdminDashboardTest.php` (6 tests: shell assertions + API-level grant checks; users/devices endpoint behaviour is covered by `tests/Feature/Admin/DeviceAdminTest.php` and `tests/Feature/Admin/RoleManagementTest.php`).
