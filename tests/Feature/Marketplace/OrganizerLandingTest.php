@@ -266,10 +266,18 @@ class OrganizerLandingTest extends TestCase
             'অ্যাডমিনের অনুমোদনের অপেক্ষায়',
             'একজন অ্যাডমিন আয়োজকের ভূমিকা অনুমোদন করবেন',
             'অনুমোদন না হওয়া পর্যন্ত আয়োজকের কোনো সুবিধা চালু থাকবে না',
+            'ড্যাশবোর্ড আপনার অ্যাকাউন্টের পাতায় থাকবে',
         ] as $line) {
             $this->assertStringContainsString($line, $text);
         }
-        $this->assertSame(0, $xp->query('.//a | .//button | .//form', $panel)->length, 'no next step is offered before approval');
+        // Owner rule (2026-11-30, PATCH-14): after sign-up a new page opens and the dashboard lives
+        // on that new page — never embedded mid-sign-up-page. The one next step offered is the
+        // customer dashboard on its own page (/account); no organizer step, no form, no button.
+        $links = $xp->query('.//a', $panel);
+        $this->assertSame(1, $links->length, 'exactly one next step: the account page');
+        $this->assertSame('/account', $links->item(0)->getAttribute('href'));
+        $this->assertStringContainsString('আমার অ্যাকাউন্টে যান', $links->item(0)->textContent);
+        $this->assertSame(0, $xp->query('.//button | .//form', $panel)->length, 'no organizer action is offered before approval');
     }
 
     public function test_a_refused_or_failed_signup_keeps_the_form_and_never_shows_the_approval_message(): void
@@ -361,7 +369,9 @@ class OrganizerLandingTest extends TestCase
         $org = $this->organizer('Dhaka Events');
         [$event, $gate] = $this->publishedEvent($org);
 
-        // 1. The public page offers no way in: its only links are its own sections, its own assets and the home page.
+        // 1. The public page offers no way in: its only links are its own sections, its own assets,
+        // the home page, and the account page (owner rule 2026-11-30, PATCH-14: the done panel
+        // links to /account, the customer's dashboard page — not an organizer step).
         $html = $this->page();
         $xp = $this->dom($html);
         $targets = [];
@@ -374,7 +384,7 @@ class OrganizerLandingTest extends TestCase
         }
         $this->assertNotEmpty($targets);
         foreach ($targets as $target) {
-            $this->assertMatchesRegularExpression('@^(/|#main|#why|#facilities|#signup|/marketplace-assets/[A-Za-z0-9./-]+(\?v=\d+)?)$@', $target, "unexpected link target {$target}");
+            $this->assertMatchesRegularExpression('@^(/|/account|#main|#why|#facilities|#signup|/marketplace-assets/[A-Za-z0-9./-]+(\?v=\d+)?)$@', $target, "unexpected link target {$target}");
         }
         $js = (string) file_get_contents(public_path('marketplace-assets/organizers.js'));
         foreach (['/organizer/', 'api/organizer', '/scanner', 'gate-code', 'ticket-type', 'payout', '/admin'] as $surface) {
@@ -382,7 +392,9 @@ class OrganizerLandingTest extends TestCase
             $this->assertStringNotContainsString($surface, $js, "organizers.js must not point at {$surface}");
         }
         $this->assertSame(1, $xp->query('//form')->length);
-        $this->assertSame(0, $xp->query('//main//a[not(starts-with(@href, "#"))]')->length, 'the facility descriptions carry no links');
+        // Owner rule (2026-11-30, PATCH-14): the done panel's /account link is the post-signup
+        // next step, not a facility description — it is excluded from this count by ancestor.
+        $this->assertSame(0, $xp->query('//main//a[not(starts-with(@href, "#")) and not(ancestor::*[@data-signup-done])]')->length, 'the facility descriptions carry no links');
 
         // 2. A visitor who has just signed up is a Customer: the working endpoints refuse them and nothing is written.
         $res = $this->postJson('/api/auth/register', ['name' => 'Rafi Ahmed', 'email' => 'rafi@example.com', 'password' => self::PASSWORD])->assertCreated();

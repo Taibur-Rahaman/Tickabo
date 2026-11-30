@@ -1191,10 +1191,11 @@
         });
     }
 
+    // Owner rule (2026-11-30): Home goes to the main website, so the brand link is a plain
+    // link now — only "All events" (backLink) is intercepted back into the panel.
     document.addEventListener('DOMContentLoaded', () => {
         $('loginForm').addEventListener('submit', login);
         $('logoutBtn').addEventListener('click', logout);
-        panelLink('homeLink');
         panelLink('backLink');
         window.addEventListener('popstate', () => { banner(''); render(); });
 

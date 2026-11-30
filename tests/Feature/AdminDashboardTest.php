@@ -141,4 +141,15 @@ class AdminDashboardTest extends TestCase
         $this->actingAs($granted, 'sanctum')->getJson('/api/admin/users')->assertOk();
         $this->actingAs($granted, 'sanctum')->getJson('/api/admin/devices')->assertForbidden();
     }
+
+    public function test_home_goes_back_to_the_main_website_not_the_dashboard(): void
+    {
+        // Owner rule (2026-11-30, PATCH-14): after login, Home takes the user back to the main
+        // website (ticket buying). The brand is the Home link and the header carries an explicit
+        // Home link too; neither points into the panel.
+        $html = $this->get('/admin')->assertOk()->getContent();
+        $this->assertStringContainsString('<a class="brand" href="/">Tickabo · Admin dashboard</a>', $html);
+        $this->assertStringContainsString('<a href="/">Home</a>', $html);
+        $this->assertStringNotContainsString('href="/organizer', $html, 'no link into the organizer panel');
+    }
 }

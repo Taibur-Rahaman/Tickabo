@@ -243,6 +243,11 @@
                 <p class="join-status">অ্যাডমিনের অনুমোদনের অপেক্ষায়</p>
                 <p>একজন অ্যাডমিন আয়োজকের ভূমিকা অনুমোদন করবেন। অনুমোদন না হওয়া পর্যন্ত আয়োজকের কোনো সুবিধা চালু থাকবে না।</p>
                 <p>অনুমোদনের পর এই ইমেইল আর পাসওয়ার্ড দিয়েই সাইন ইন করবেন। আবার সাইন আপ করার দরকার নেই।</p>
+                {{-- Owner rule (2026-11-30): after sign-up a new page opens and the dashboard lives
+                     on that new page — never embedded mid-sign-up-page. The dashboard is the account
+                     page: this link opens it (sign in there with the new credentials). --}}
+                <p>ড্যাশবোর্ড আপনার অ্যাকাউন্টের পাতায় থাকবে — ওই পাতায় গিয়ে এই ইমেইল আর পাসওয়ার্ড দিয়ে সাইন ইন করবেন।</p>
+                <p><a class="btn btn--primary" href="/account">আমার অ্যাকাউন্টে যান</a></p>
             </div>
         </div>
     </div>
