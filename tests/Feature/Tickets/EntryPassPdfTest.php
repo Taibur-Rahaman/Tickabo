@@ -176,7 +176,7 @@ final class EntryPassPdfTest extends TestCase
 
     // ---------------------------------------------------------------- OD-039: the five designs
 
-    public function test_stub_theme_renders_the_stub_header_with_a_second_qr_ticket_number_and_admit_one(): void
+    public function test_stub_theme_renders_the_stub_header_with_a_qr_and_admit_one_but_no_ticket_number_under_it(): void
     {
         $owner = User::factory()->create(['name' => 'Rahim Uddin']);
         $order = $this->pendingOrder($owner, ['General' => 1], $this->event(['ticket_theme' => 'purple-stub']));
@@ -193,7 +193,9 @@ final class EntryPassPdfTest extends TestCase
                 QrImageReader::decode(PdfReader::imageAsPng($image)), 'both QRs decode to the account page credential');
         }
         $this->assertStringContainsString('ADMIT ONE', $pages[0]['text']);
-        $this->assertStringContainsString('TICKET NO. '.$ticket->public_code, $pages[0]['text']);
+        // Portal QA #7: no ticket code text under the QR. The code still appears once, in the
+        // detail grid's TICKET ID cell, so the pass stays identifiable without the stub print.
+        $this->assertStringNotContainsString('TICKET NO.', $pages[0]['text']);
         $this->assertStringContainsString('GENERAL - ENTRY PASS - 1 of 1', $pages[0]['text']);
         $this->assertStringContainsString('0.12 0.04 0.22 rg', $pages[0]['content'], 'the dark purple page background');
         $this->assertNoCredentialLeak([$this->accountPageCredential($owner, $ticket->public_code)]);

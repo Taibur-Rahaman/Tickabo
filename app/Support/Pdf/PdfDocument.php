@@ -211,7 +211,7 @@ final class PdfDocument
 
     /**
      * One line of Latin text reading bottom-to-top, starting at ($x, $y) (the bottom end of the text).
-     * Latin only: the stub's vertical labels (ADMIT ONE, TICKET NO., the ticket code) are ASCII.
+     * Latin only: the stub's vertical labels (ADMIT ONE) are ASCII.
      */
     public function textUp(float $x, float $y, string $text, float $size = 11, bool $bold = false, float $grey = 0, ?string $hex = null): void
     {

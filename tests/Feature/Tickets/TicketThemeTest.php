@@ -114,6 +114,9 @@ class TicketThemeTest extends TestCase
         foreach ([$this->event->title, $this->ticket->public_code, '৳500', $this->holder->name, $this->event->public_code] as $detail) {
             $this->assertStringContainsString(e($detail), $html);
         }
+        // Portal QA #7: no ticket code text under the stub QR. The code above is the detail
+        // grid's TICKET ID cell — the only place it is printed now.
+        $this->assertStringNotContainsString('TICKET NO.', $html);
         $this->as($this->holder)->getJson("/api/tickets/{$this->ticket->public_code}")->assertOk()
             ->assertJsonPath('data.theme.key', 'purple-stub')->assertJsonPath('data.theme.primary', '#7C3AED')->assertJsonPath('data.theme.on_primary', '#FFFFFF');
     }

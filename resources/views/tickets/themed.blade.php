@@ -112,8 +112,6 @@
                     @if ($qr)
                     <span style="display:inline-block;background:#FFFFFF;padding:4px;border:1px solid #E5E7EB;">{!! str_replace('width="240" height="240"', 'width="72" height="72"', $qr['markup']) !!}</span>
                     @endif
-                    <div style="font-size:10px;letter-spacing:1px;margin-top:6px;">TICKET NO.</div>
-                    <div style="font-size:11px;font-weight:bold;font-family:'Courier New',monospace;">{{ $ticket['code'] }}</div>
                 </td></tr>
                 <tr><td style="padding:8px 0 10px;background:{{ $t['strip_css'] }};color:{{ $t['strip_fg'] }};text-align:center;">
                     <div style="writing-mode:vertical-rl;font-size:16px;font-weight:bold;letter-spacing:4px;margin:0 auto;">ADMIT ONE</div>

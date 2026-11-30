@@ -273,8 +273,9 @@ class EntryPassPdfRenderer
 
     /**
      * The stub header: the art panel (banner, or the primary band with the title in it when there is no
-     * banner) and, past the dashed perforation, the stub panel — the ticket QR, the ticket number running
-     * down, a barcode drawn from the ticket code, and the ADMIT ONE strip. Returns the header's bottom y.
+     * banner) and, past the dashed perforation, the stub panel — the ticket QR, a barcode drawn from the
+     * ticket code, and the ADMIT ONE strip. No ticket code text is printed under the QR (portal QA #7):
+     * the code already appears once, in the detail grid's TICKET ID cell. Returns the header's bottom y.
      */
     private function stubHeader(PdfDocument $pdf, EntryPass $pass, EntryPassTicket $ticket, string $primary, string $accent, string $onPrimary, string $onAccent): float
     {
@@ -296,9 +297,6 @@ class EntryPassPdfRenderer
         $qr = 68;
         $qrX = $panelX + (146 - $qr) / 2;
         $pdf->png($ticket->qrPng, $qrX, 8, $qr, $qr);
-
-        // Ticket number running down the panel, under the QR.
-        $pdf->textUp($panelX + 33, $h - 4, 'TICKET NO. '.$ticket->code, 7, false, 0, $onPrimary);
 
         // Barcode: black bars on a white card, drawn from the ticket code (decorative — the QR admits).
         $barX = $panelX + 73;
