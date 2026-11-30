@@ -59,6 +59,12 @@ class Event extends Model
         return $this->hasMany(TicketType::class);
     }
 
+    /** Every approval request filed for this event, oldest first (usually one). */
+    public function approvalRequests(): HasMany
+    {
+        return $this->hasMany(EventApprovalRequest::class);
+    }
+
     public function isPublished(): bool
     {
         return $this->status === self::STATUS_PUBLISHED;

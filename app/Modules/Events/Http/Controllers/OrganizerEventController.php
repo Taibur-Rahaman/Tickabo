@@ -4,21 +4,25 @@ namespace App\Modules\Events\Http\Controllers;
 
 use App\Modules\Audit\Services\AuditLogger;
 use App\Modules\Events\Models\Event;
+use App\Modules\Events\Models\EventApprovalRequest;
+use App\Modules\Events\Services\EventApprovalFiling;
+use App\Modules\Identity\Models\Role;
 use App\Modules\Identity\Services\AccessControl;
 use App\Support\Utc;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate as Authz;
 use Illuminate\Validation\Rule;
 
 final class OrganizerEventController
 {
-    public function __construct(private readonly AccessControl $access, private readonly AuditLogger $audit) {}
+    public function __construct(private readonly AccessControl $access, private readonly AuditLogger $audit, private readonly EventApprovalFiling $filing) {}
 
     public function index(Request $request): JsonResponse
     {
         $scope = $this->access->organizerScope($request->user(), 'events.view');
-        $query = Event::query()->latest();
+        $query = Event::query()->with('approvalRequests')->latest();
         if ($scope !== null) {
             $query->whereIn('organizer_id', $scope); // empty scope => empty result, never "all"
         }
@@ -51,18 +55,29 @@ final class OrganizerEventController
         ]);
         Authz::authorize('create', [Event::class, $data['organizer_id']]);
 
-        $event = Event::create([
-            'organizer_id' => $data['organizer_id'],
-            'title' => $data['title'],
-            'venue' => $data['venue'] ?? null,
-            'timezone' => $data['timezone'] ?? 'Asia/Dhaka',
-            'starts_at' => Utc::parse($data['starts_at']),
-            'ends_at' => Utc::parse($data['ends_at']),
-            'validation_grace_minutes' => $data['validation_grace_minutes'] ?? Event::DEFAULT_VALIDATION_GRACE_MINUTES,
-            'category' => $data['category'] ?? null,
-            'status' => Event::STATUS_DRAFT, // publication workflow is OD-017
-            'created_by' => $request->user()->id,
-        ]);
+        // Phase 3.1 (OD-037): creating the event files its approval request at once, so the
+        // admin queue is never empty while a draft waits. Admin-created events are exempt —
+        // the approver does not request approval from themselves (same rule as publish()).
+        $creator = $request->user();
+        $event = DB::transaction(function () use ($data, $creator) {
+            $created = Event::create([
+                'organizer_id' => $data['organizer_id'],
+                'title' => $data['title'],
+                'venue' => $data['venue'] ?? null,
+                'timezone' => $data['timezone'] ?? 'Asia/Dhaka',
+                'starts_at' => Utc::parse($data['starts_at']),
+                'ends_at' => Utc::parse($data['ends_at']),
+                'validation_grace_minutes' => $data['validation_grace_minutes'] ?? Event::DEFAULT_VALIDATION_GRACE_MINUTES,
+                'category' => $data['category'] ?? null,
+                'status' => Event::STATUS_DRAFT, // publication workflow is OD-017
+                'created_by' => $creator->id,
+            ]);
+            if (! $this->access->isSuperAdmin($creator) && ! $this->access->hasRole($creator, Role::ADMIN)) {
+                $this->filing->fileFor($created, $creator);
+            }
+
+            return $created;
+        });
         $this->audit->record('event.created', 'success', $request->user()->id, 'event', $event->id, ['organizer_id' => $event->organizer_id]);
 
         return response()->json(['data' => $this->present($event)], 201);
@@ -83,6 +98,28 @@ final class OrganizerEventController
             'validation_cutoff_at' => $e->validationCutoff()?->toIso8601String(),
             'category' => $e->category,
             'status' => $e->status,
+            // MISMATCH-047: the dashboard decides which publish control to show from this —
+            // the open request when one exists, else the most recent one, else null. No new
+            // endpoint: the organizer reads it from the event list they already load.
+            'approval_request' => $this->approvalRequest($e),
+        ];
+    }
+
+    /** @return array{id: string, status: string, created_at: ?string}|null */
+    private function approvalRequest(Event $e): ?array
+    {
+        /** @var \Illuminate\Database\Eloquent\Collection<int, EventApprovalRequest> $requests */
+        $requests = $e->approvalRequests;
+        $row = $requests->firstWhere('status', EventApprovalRequest::STATUS_PENDING)
+            ?? $requests->sortByDesc('created_at')->first();
+        if ($row === null) {
+            return null;
+        }
+
+        return [
+            'id' => $row->id,
+            'status' => $row->status,
+            'created_at' => $row->created_at?->toIso8601String(),
         ];
     }
 }

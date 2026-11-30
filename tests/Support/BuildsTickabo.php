@@ -65,17 +65,26 @@ trait BuildsTickabo
     }
 
     /**
-     * Phase 3.1 (OD-037): request + approve an event through the real APIs so it can
+     * Phase 3.1 (OD-037): approve an event through the real APIs so it can
      * publish (fee 0 by default, so no record-payment step is needed). One helper instead
      * of duplicating the request/approve flow in every publish test.
+     *
+     * MISMATCH-047: an event created through the API already has its approval request
+     * auto-filed, so the open one is read back here. An event created directly
+     * (factory/seed — no controller, so no auto-file) has none, so one is filed
+     * (a second POST while one is open is 409, so the read comes first).
      */
     protected function requestAndApprove(User $owner, Event $event, ?User $admin = null): void
     {
-        $this->actingAs($owner, 'sanctum')
-            ->postJson("/api/organizer/events/{$event->id}/approval-request")->assertCreated();
+        $latest = $this->actingAs($owner, 'sanctum')
+            ->getJson("/api/organizer/events/{$event->id}/approval-request")->assertOk()->json('data');
+        if (($latest['status'] ?? null) === EventApprovalRequest::STATUS_PENDING) {
+            $id = $latest['id'];
+        } else {
+            $id = $this->actingAs($owner, 'sanctum')
+                ->postJson("/api/organizer/events/{$event->id}/approval-request")->assertCreated()->json('data.id');
+        }
         $admin ??= $this->user(Role::SUPER_ADMIN);
-        $id = EventApprovalRequest::query()->where('event_id', $event->id)
-            ->where('status', EventApprovalRequest::STATUS_PENDING)->firstOrFail()->id;
         $this->actingAs($admin, 'sanctum')
             ->postJson("/api/admin/event-approval-requests/{$id}/approve")->assertOk();
     }
