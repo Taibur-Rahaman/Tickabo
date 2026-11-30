@@ -18,9 +18,14 @@
 </head>
 <body>
 <header class="bar">
-    <div class="brand">Tickabo · Admin dashboard</div>
-    <div id="who" class="muted small"></div>
-    <button id="logoutBtn" class="btn" type="button" hidden>Sign out</button>
+    {{-- Owner rule (2026-11-30): Home takes the user back to the main website (ticket
+         buying). The brand is the Home link, and the header carries an explicit Home link too. --}}
+    <a class="brand" href="/">Tickabo · Admin dashboard</a>
+    <div>
+        <a href="/">Home</a>
+        <span id="who" class="muted small"></span>
+        <button id="logoutBtn" class="btn" type="button" hidden>Sign out</button>
+    </div>
 </header>
 
 <div id="banner" class="banner" hidden></div>

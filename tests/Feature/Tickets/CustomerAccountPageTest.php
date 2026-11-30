@@ -73,6 +73,25 @@ class CustomerAccountPageTest extends TestCase
         $this->assertStringNotContainsString($this->ticketNew->public_code, $html);
     }
 
+    public function test_account_page_carries_the_customer_nav_with_home_to_the_main_website(): void
+    {
+        // Owner rule (2026-11-30, PATCH-14): Home inside a dashboard takes the user back to the
+        // main website. /account had no nav at all (MISMATCH-032); it now carries the customer
+        // nav, hidden until sign-in like the account-ticket page, and the script reveals it.
+        $html = $this->pageHtml($this->holder);
+        $this->assertStringContainsString('id="panelNav"', $html);
+        $this->assertStringContainsString('data-nav-source="page"', $html);
+        $this->assertStringContainsString('href="/account"', $html, 'My account link');
+        $this->assertStringContainsString('href="/"', $html, 'Home link back to the main website');
+        $this->assertStringContainsString('/panel-assets/nav.js', $html);
+        $this->assertStringContainsString('/panel-assets/nav.css', $html);
+        $js = file_get_contents(public_path('account-assets/account.js'));
+        $this->assertStringContainsString('TickaboPanelNav.show', $js);
+        $this->assertStringContainsString('TickaboPanelNav.hide', $js);
+        $this->assertStringNotContainsString('href="/admin', $html, 'no link into the admin panel');
+        $this->assertStringNotContainsString('href="/organizer', $html, 'no link into the organizer panel');
+    }
+
     public function test_signed_in_customer_sees_their_own_orders_newest_first_with_event_ticket_count_total_and_status(): void
     {
         $html = $this->pageHtml($this->holder);

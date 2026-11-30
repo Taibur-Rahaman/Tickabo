@@ -26,8 +26,12 @@
 {{-- The bar and the message strip stay on screen together, so a result is visible wherever the page is scrolled. --}}
 <div class="top">
     <header class="bar">
-        <a class="brand" id="homeLink" href="{{ $panelUrl }}">Tickabo <span class="pill">Organizer</span></a>
+        {{-- Owner rule (2026-11-30): Home takes the user back to the main website (ticket
+             buying). The brand is the Home link, and the header carries an explicit Home link
+             too; dashboard.js must not hijack either back into the panel. --}}
+        <a class="brand" id="homeLink" href="/">Tickabo <span class="pill">Organizer</span></a>
         <div class="bar-right">
+            <a id="homeNavLink" href="/">Home</a>
             <span id="who" class="muted small"></span>
             <button id="logoutBtn" class="btn ghost" type="button" hidden>Sign out</button>
         </div>

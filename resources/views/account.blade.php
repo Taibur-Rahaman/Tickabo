@@ -12,6 +12,8 @@
     <meta name="tickabo-api" content="{{ $apiBase }}">
     <link rel="stylesheet" href="/account-assets/account-ticket.css">
     <link rel="stylesheet" href="/account-assets/account.css">
+    <link rel="stylesheet" href="/panel-assets/nav.css">
+    <script src="/panel-assets/nav.js" defer></script>
     <script src="/account-assets/account.js" defer></script>
 </head>
 <body>
@@ -19,6 +21,12 @@
     <div class="brand">Tickabo · My account</div>
     <button id="logoutBtn" class="btn" type="button" hidden>Sign out</button>
 </header>
+{{-- Owner rule (2026-11-30): Home inside a dashboard takes the user back to the main website.
+     /account had no nav at all (MISMATCH-032); it now carries the customer nav, in the page
+     (hidden until sign-in) like the account-ticket page, because its links are public pages. --}}
+<div id="panelNav" class="panel-nav-slot panel-nav-slot--narrow" data-nav-source="page" hidden>
+    @include('nav.customer')
+</div>
 <div id="banner" class="banner" hidden></div>
 <main>
     <section id="view-login" @if($orders !== null) hidden @endif>

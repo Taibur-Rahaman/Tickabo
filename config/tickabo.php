@@ -93,6 +93,9 @@ return [
             'label' => 'Organizer',
             'links' => [
                 ['label' => 'Dashboard', 'path' => '/organizer'],
+                // Owner rule (2026-11-30): Home inside a dashboard takes the user back to the
+                // main website (ticket buying). '/' is the public site, not another role's area.
+                ['label' => 'Home', 'path' => '/'],
                 ['label' => 'History', 'path' => '/organizer/history'],
                 ['label' => 'Refund requests', 'path' => '/refund-requests'],
             ],
@@ -101,6 +104,9 @@ return [
             'label' => 'Admin',
             'links' => [
                 ['label' => 'Dashboard', 'path' => '/admin'],
+                // Owner rule (2026-11-30): Home inside a dashboard takes the user back to the
+                // main website (ticket buying). '/' is the public site, not another role's area.
+                ['label' => 'Home', 'path' => '/'],
                 ['label' => 'Payment gateways', 'path' => '/admin/payment-gateways'],
                 ['label' => 'Event approvals', 'path' => '/admin/event-approvals'],
                 ['label' => 'Organizer applications', 'path' => '/admin/organizer-applications'],

@@ -19,6 +19,10 @@ use Tests\TestCase;
  * Owner rule: links between panels exist ONLY inside a role's own area. Organizer pages link to organizer pages,
  * admin pages to admin pages, the scanner links nowhere, and nothing links across roles.
  *
+ * Exception (owner rule 2026-11-30, PATCH-14): Home ('/') is the public main website, not another role's area,
+ * so every panel nav links it — Home inside a dashboard takes the user back to the main website. The ban that
+ * remains is on /account (customer area) and on links into another role's panel.
+ *
  * The staff shells are public and data-free, and the bearer token lives in the page's memory. So "signed in on the
  * page" means what the browser does after sign-in: it asks for the same page with the bearer token, and the server
  * answers with the nav of that user's own area. These tests make that request with a real token.
@@ -162,13 +166,15 @@ class PanelNavigationTest extends TestCase
         $this->assertSame('organizer', $this->navArea($html));
         // Rebase note: the original said the organizer dashboard (/organizer) "is not in this base" — it
         // merged just before panel-navigation in the serial (Phase 3.3 dashboard), so its link now renders.
-        $this->assertSame(['Dashboard' => '/organizer', 'History' => '/organizer/history', 'Refund requests' => '/refund-requests'], $this->navLinks($html));
+        // Owner rule (2026-11-30, PATCH-14): Home ('/') is in every panel nav — it takes the user back
+        // to the main website. '/' is the public site, not another role's area, so it is not a
+        // "customer link" here: the ban below is on /account, /admin and /scanner only.
+        $this->assertSame(['Dashboard' => '/organizer', 'Home' => '/', 'History' => '/organizer/history', 'Refund requests' => '/refund-requests'], $this->navLinks($html));
         $this->assertStringContainsString('<a class="panel-nav__link" href="/organizer/history" aria-current="page"', $html, 'the current page is marked');
         $this->assertSame(1, substr_count($html, 'aria-current="page"'));
         $this->assertSame(1, substr_count($html, 'data-nav-signout'), 'one sign-out control in the nav');
 
         $this->assertNoLinksInto(['/admin', '/account', '/scanner'], $html, 'organizer on the history page');
-        $this->assertNotContains('/', $this->anchors($html), 'no customer (home) link in the organizer nav');
 
         // The signed-in variant is private to that user.
         $this->assertStringContainsString('no-store', (string) $res->headers->get('Cache-Control'));
@@ -186,10 +192,11 @@ class PanelNavigationTest extends TestCase
             // listed it first. /admin/event-approvals IS linked now: Phase 3.1 (OD-037) registered the admin
             // queue page, and config already listed it. /admin/organizer-applications IS linked now: Phase 3.2
             // (OD-037) registered the review-queue page, and config already listed it.
-            $this->assertSame(['Dashboard' => '/admin', 'Payment gateways' => '/admin/payment-gateways', 'Event approvals' => '/admin/event-approvals', 'Organizer applications' => '/admin/organizer-applications', 'Home page' => '/admin/homepage', 'Refund requests' => '/refund-requests'], $this->navLinks($html), $label);
+            // Owner rule (2026-11-30, PATCH-14): Home ('/') is in every panel nav — back to the main
+            // website. '/' is the public site, not another role's area.
+            $this->assertSame(['Dashboard' => '/admin', 'Home' => '/', 'Payment gateways' => '/admin/payment-gateways', 'Event approvals' => '/admin/event-approvals', 'Organizer applications' => '/admin/organizer-applications', 'Home page' => '/admin/homepage', 'Refund requests' => '/refund-requests'], $this->navLinks($html), $label);
             $this->assertStringContainsString('<a class="panel-nav__link" href="/admin/payment-gateways" aria-current="page"', $html);
             $this->assertNoLinksInto(['/organizer', '/account', '/scanner'], $html, "{$label} on the gateways page");
-            $this->assertNotContains('/', $this->anchors($html), 'no customer (home) link in the admin nav');
         }
     }
 
@@ -197,10 +204,11 @@ class PanelNavigationTest extends TestCase
     {
         // Rebase note: + 'Dashboard' => '/admin' — the admin dashboard (Phase 3.4) merged after
         // panel-navigation, so the admin nav now links it first (same pattern as the organizer note below).
-        $adminLinks = ['Dashboard' => '/admin', 'Payment gateways' => '/admin/payment-gateways', 'Event approvals' => '/admin/event-approvals', 'Organizer applications' => '/admin/organizer-applications', 'Home page' => '/admin/homepage', 'Refund requests' => '/refund-requests'];
+        // Owner rule (2026-11-30, PATCH-14): + 'Home' => '/' in both navs — back to the main website.
+        $adminLinks = ['Dashboard' => '/admin', 'Home' => '/', 'Payment gateways' => '/admin/payment-gateways', 'Event approvals' => '/admin/event-approvals', 'Organizer applications' => '/admin/organizer-applications', 'Home page' => '/admin/homepage', 'Refund requests' => '/refund-requests'];
         // Rebase note: + 'Dashboard' => '/organizer' — the dashboard merged just before panel-navigation
         // in the serial, so the organizer nav now links it (same as the history-page test above).
-        $organizerLinks = ['Dashboard' => '/organizer', 'History' => '/organizer/history', 'Refund requests' => '/refund-requests'];
+        $organizerLinks = ['Dashboard' => '/organizer', 'Home' => '/', 'History' => '/organizer/history', 'Refund requests' => '/refund-requests'];
 
         foreach ([$this->superAdmin, $this->admin] as $user) {
             $html = $this->page(self::QUEUE, $user)->assertOk()->getContent();
@@ -302,11 +310,12 @@ class PanelNavigationTest extends TestCase
                 $admin = array_filter($paths, fn ($p) => $this->under($p, '/admin'));
                 $organizer = array_filter($paths, fn ($p) => $this->under($p, '/organizer'));
                 $account = array_filter($paths, fn ($p) => $this->under($p, '/account'));
-                $home = array_filter(array_map(fn ($u) => $this->pathOf($u), $this->anchors($html)), fn ($p) => $p === '/');
                 $where = "{$who} on {$shell}";
 
                 $this->assertTrue($admin === [] || $organizer === [], "{$where}: admin and organizer links in one page");
-                $this->assertTrue(($admin === [] && $organizer === []) || ($account === [] && $home === []), "{$where}: staff-area and customer links in one page");
+                // Owner rule (2026-11-30, PATCH-14): '/' is the public main website, allowed on panel
+                // shells — the "customer link" ban here is on /account only, never on Home.
+                $this->assertTrue(($admin === [] && $organizer === []) || ($account === []), "{$where}: staff-area and customer links in one page");
                 if (! in_array($who, ['admin', 'super admin'], true)) {
                     $this->assertSame([], $admin, "{$where}: link into /admin");
                 }
@@ -314,7 +323,7 @@ class PanelNavigationTest extends TestCase
                     $this->assertSame([], $organizer, "{$where}: link into /organizer");
                 }
                 if (in_array($shell, self::GATED_SHELLS, true)) {
-                    $this->assertSame([], array_merge($account, $home), "{$where}: customer link on a staff page");
+                    $this->assertSame([], $account, "{$where}: customer link on a staff page");
                 }
                 $this->assertLessThanOrEqual(1, substr_count($html, 'data-panel-nav='), "{$where}: more than one nav");
                 $checked++;
@@ -428,7 +437,9 @@ class PanelNavigationTest extends TestCase
         // its Dashboard link renders too, first in the admin nav order.
         // OD-046 note: + /admin/homepage — the home page editor is an admin page, listed in the admin
         // nav after the organizer applications (config tickabo.navigation.admin).
-        $this->assertSame(['/organizer', '/organizer/history', '/refund-requests', '/admin', '/admin/payment-gateways', '/admin/event-approvals', '/admin/organizer-applications', '/admin/homepage', '/account', '/'], array_values($rendered));
+        // Owner rule (2026-11-30, PATCH-14): '/' is second now, not last — Home is the second link
+        // in the organizer nav, so it renders before History in the merged set.
+        $this->assertSame(['/organizer', '/', '/organizer/history', '/refund-requests', '/admin', '/admin/payment-gateways', '/admin/event-approvals', '/admin/organizer-applications', '/admin/homepage', '/account'], array_values($rendered));
         foreach ($rendered as $href) {
             $this->page($href)->assertOk();
         }
@@ -439,13 +450,14 @@ class PanelNavigationTest extends TestCase
         Route::get('/account', fn () => 'account')->withoutMiddleware('web');
 
         $this->assertSame(
-            ['Dashboard' => '/organizer', 'History' => '/organizer/history', 'Refund requests' => '/refund-requests'],
+            ['Dashboard' => '/organizer', 'Home' => '/', 'History' => '/organizer/history', 'Refund requests' => '/refund-requests'],
             $this->navLinks($this->page(self::HISTORY, $this->organizer)->getContent())
         );
         $this->assertSame(
             // Rebase note: + 'Dashboard' => '/admin' — the admin dashboard (Phase 3.4) merged after
             // panel-navigation, so its link renders first here too.
-            ['Dashboard' => '/admin', 'Payment gateways' => '/admin/payment-gateways', 'Event approvals' => '/admin/event-approvals', 'Organizer applications' => '/admin/organizer-applications', 'Home page' => '/admin/homepage', 'Refund requests' => '/refund-requests'],
+            // Owner rule (2026-11-30, PATCH-14): + 'Home' => '/' in both navs.
+            ['Dashboard' => '/admin', 'Home' => '/', 'Payment gateways' => '/admin/payment-gateways', 'Event approvals' => '/admin/event-approvals', 'Organizer applications' => '/admin/organizer-applications', 'Home page' => '/admin/homepage', 'Refund requests' => '/refund-requests'],
             $this->navLinks($this->page(self::GATEWAYS, $this->superAdmin)->getContent())
         );
         $this->assertSame(['My account' => '/account', 'Home' => '/'], $this->navLinks($this->page($this->ticketPath())->getContent()));

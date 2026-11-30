@@ -38,6 +38,7 @@
 
     function showLogin(msg) {
         S.token = null;
+        if (window.TickaboPanelNav) window.TickaboPanelNav.hide(); // the nav goes with the sign-in
         $('view-account').hidden = true;
         $('view-login').hidden = false;
         $('logoutBtn').hidden = true;
@@ -67,6 +68,7 @@
         $('view-login').hidden = true;
         $('view-account').hidden = false;
         $('logoutBtn').hidden = false;
+        if (window.TickaboPanelNav) window.TickaboPanelNav.show(S.token, () => showLogin(''));
         banner('');
     }
 

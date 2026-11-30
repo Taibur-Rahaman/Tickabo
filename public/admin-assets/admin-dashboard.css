@@ -1,4 +1,6 @@
 /* Tickabo admin dashboard sample (Phase 3.4). Builds on history-assets/history.css. */
+.bar .brand { text-decoration: none; } /* the brand is the Home link (owner rule 2026-11-30) */
+.bar > div { display: flex; gap: 12px; align-items: center; } /* Home link + who + sign-out, grouped right */
 .banner.ok { border-color: var(--good); }
 .btn.small { padding: 4px 10px; font-size: .85rem; }
 .btn.approve { border-color: var(--good); color: var(--good); }
