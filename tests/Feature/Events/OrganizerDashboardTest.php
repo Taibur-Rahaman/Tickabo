@@ -305,6 +305,7 @@ class OrganizerDashboardTest extends TestCase
             "'/scans?per_page=", "'/validation-stats'",                                              // scans + stats
             "'/organizer/ticket-themes'", "'/ticket-theme'", "'/ticket-theme/banner'", "'/ticket-theme/preview'", // theme
             "'/payment-gateways'",                                                                   // per-event gateways
+            "'/approval-request'", "'/publish'", "'/unpublish'",                                     // MISMATCH-047: publish wiring
         ] as $call) {
             $this->assertStringContainsString($call, $js, "dashboard.js calls {$call}");
         }
@@ -493,28 +494,26 @@ class OrganizerDashboardTest extends TestCase
 
     // ------------------------------------------------------------------ coming-soon items
 
-    public function test_request_a_new_event_card_is_a_disabled_coming_soon_item(): void
+    public function test_event_card_wires_publish_and_approval_instead_of_a_coming_soon_card(): void
     {
-        // Phase 3.1 (OD-037) built the real approval flow, so approval routes exist now — they are
-        // an exception here, like the payout-requests routes: the card itself still links nowhere
-        // (the xpath checks below + the script check at the end of this test carry the
-        // "links nowhere" rule). The payouts card is a real card now (see the test below) — only
-        // this one stays disabled.
-        $uris = collect(Route::getRoutes())->map(fn ($r) => $r->uri());
-        $this->assertFalse($uris->contains(fn ($u) => (bool) preg_match('#event-request|event_request#i', $u)));
+        // MISMATCH-047: the "Request a new event" Coming Soon card is gone — the real approval
+        // flow is wired into the event card and the Manage page instead (see PublishWorkflowTest
+        // for the end-to-end flow). Nothing on this dashboard may promise a flow that is not wired.
+        $html = $this->as($this->hostA)->get('/organizer')->assertOk()->getContent();
+        $x = $this->xpath($html);
+        $this->assertSame(0, $x->query('//*[@id="requestEventCard"]')->length, 'the Coming Soon card is gone');
+        $this->assertStringNotContainsString('Coming soon', $html);
+        $this->assertSame(1, $x->query('//*[@id="approvalCard"]')->length);
 
-        $x = $this->xpath($this->as($this->hostA)->get('/organizer')->assertOk()->getContent());
-        $card = $x->query('//*[@id="requestEventCard"]');
-        $this->assertSame(1, $card->length);
-        $this->assertSame('true', $card->item(0)->getAttribute('aria-disabled'));
-        $this->assertSame('Request a new event', trim($x->query('.//h2', $card->item(0))->item(0)->textContent));
-        $this->assertStringContainsString('Coming soon', $card->item(0)->textContent);
-        $this->assertSame(0, $x->query('.//a | .//form | .//input', $card->item(0))->length, 'requestEventCard links nowhere and submits nothing');
-        $buttons = $x->query('.//button', $card->item(0));
-        $this->assertSame(1, $buttons->length);
-        $this->assertTrue($buttons->item(0)->hasAttribute('disabled'), 'requestEventCard button is disabled');
-        // The script has no approval call either.
-        $this->assertDoesNotMatchRegularExpression('#approval#i', $this->asset('organizer-assets/dashboard.js'));
+        $js = $this->asset('organizer-assets/dashboard.js');
+        foreach (["'/approval-request'", "'/publish'", "'/unpublish'"] as $call) {
+            $this->assertStringContainsString($call, $js, "dashboard.js calls {$call}");
+        }
+        // The Manage page carries the Publishing card with its status + actions slots.
+        $page = $this->as($this->hostA)->get($this->eventPage($this->eventA))->assertOk()->getContent();
+        foreach (['publishCard', 'publishStatus', 'publishActions'] as $id) {
+            $this->assertStringContainsString('id="'.$id.'"', $page, "Manage page carries #{$id}");
+        }
     }
 
     public function test_payouts_card_is_a_real_card_wired_to_the_payout_requests_api(): void

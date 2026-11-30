@@ -326,13 +326,18 @@
         S.events.forEach((e) => {
             const href = PANEL + '/events/' + e.public_code;
             const manage = el('a', { class: 'btn', href, text: 'Manage', 'aria-label': 'Manage ' + e.title, on: { click: (ev) => { ev.preventDefault(); go(href); } } });
+            // MISMATCH-047: the publish controls live on the card, next to Manage, and call the
+            // existing publish / approval-request endpoints (no new endpoint). Every control
+            // shown here is wired; a draft with no request offers the submit control.
+            const actions = el('div', { class: 'event-actions actions' }, publishButtons(e, loadEvents));
+            actions.appendChild(manage);
             list.appendChild(el('li', { class: 'event' }, [
                 el('div', { class: 'event-main' }, [
                     el('h2', { class: 'event-title', text: e.title }),
                     el('div', { class: 'tags' }, [pill(e.public_code, 'mono')].concat(statusTags(e))),
                     el('p', { class: 'event-meta muted small', text: range(e.starts_at, e.ends_at) + (e.venue ? ', ' + e.venue : '') }),
                 ]),
-                manage,
+                actions,
             ]));
         });
         $('eventsEmpty').hidden = S.events.length > 0;
@@ -357,8 +362,68 @@
             } });
             if (fail(r)) return;
             $('createForm').reset();
-            if (await loadEvents()) banner('Draft created: ' + r.data.data.public_code + '. Open it to add ticket types and gates.', 'ok');
+            if (await loadEvents()) {
+                // MISMATCH-047: creating the draft files its approval request automatically,
+                // so the banner says so (the create response carries the filed request).
+                const filed = r.data.data.approval_request && r.data.data.approval_request.status === 'pending';
+                banner('Draft created: ' + r.data.data.public_code + '. '
+                    + (filed ? 'An approval request was filed automatically. ' : '')
+                    + 'Open it to add ticket types and gates.', 'ok');
+            }
         });
+    }
+
+    // ------------------------------------------------------------------ publishing (MISMATCH-047)
+
+    /** The latest approval request status of an event, from the event list's own data. */
+    function approvalStatus(e) { return (e.approval_request && e.approval_request.status) || null; }
+
+    /**
+     * The publish controls for one event's state. Draft + approved -> Publish; draft +
+     * pending -> a status pill + a link to the approval page; draft + rejected (or no
+     * request yet, e.g. a draft from before auto-filing) -> Submit for approval; published
+     * -> Unpublish; cancelled -> nothing. `onDone` re-reads the list or the event page.
+     */
+    function publishButtons(e, onDone) {
+        const buttons = [];
+        if (e.status === 'cancelled') return buttons;
+        if (e.status === 'published') {
+            buttons.push(el('button', { class: 'btn', type: 'button', text: 'Unpublish', on: { click: () => unpublishEvent(e, onDone) } }));
+            return buttons;
+        }
+        const approval = approvalStatus(e);
+        if (approval === 'approved') {
+            buttons.push(el('button', { class: 'btn primary', type: 'button', text: 'Publish', on: { click: () => publishEvent(e, onDone) } }));
+        } else if (approval === 'pending') {
+            buttons.push(el('span', { class: 'pill', text: 'Approval pending' }));
+            buttons.push(el('a', { class: 'btn', href: '/organizer/events/' + e.id + '/approval', text: 'View approval' }));
+        } else {
+            if (approval === 'rejected') buttons.push(el('span', { class: 'pill', text: 'Approval rejected' }));
+            buttons.push(el('button', { class: 'btn', type: 'button', text: 'Submit for approval', on: { click: () => submitApproval(e, onDone) } }));
+        }
+        return buttons;
+    }
+
+    async function submitApproval(e, onDone) {
+        const r = await api('/organizer/events/' + e.id + '/approval-request', { method: 'POST', body: {} });
+        if (r.status === 409) { banner('This event already has an open approval request.', 'warn'); if (onDone) await onDone(); return; }
+        if (fail(r)) return;
+        banner('Approval requested. It will appear in the admin queue.', 'ok');
+        if (onDone) await onDone();
+    }
+
+    async function publishEvent(e, onDone) {
+        const r = await api('/organizer/events/' + e.id + '/publish', { method: 'POST', body: {} });
+        if (fail(r)) return;
+        banner('Published: ' + e.title + '. It now appears on the public home page.', 'ok');
+        if (onDone) await onDone();
+    }
+
+    async function unpublishEvent(e, onDone) {
+        const r = await api('/organizer/events/' + e.id + '/unpublish', { method: 'POST', body: {} });
+        if (fail(r)) return;
+        banner('Unpublished: ' + e.title + '. It no longer appears on the public home page.', 'ok');
+        if (onDone) await onDone();
     }
 
     // ------------------------------------------------------------------ payouts
@@ -437,7 +502,43 @@
         status.hidden = false;
         $('evMeta').textContent = range(e.starts_at, e.ends_at) + (e.venue ? ', ' + e.venue : '');
         $('evCategory').value = e.category || '';
+        renderPublishCard();
         await selectTab(S.tab);
+    }
+
+    /** Re-reads the open event (status + approval request) and re-renders its header + publish card. */
+    async function refreshEvent() {
+        if (!S.ev) return false;
+        const r = await api(eventApi());
+        if (fail(r)) return false;
+        const e = S.ev.data = r.data.data;
+        $('evTitle').textContent = e.title;
+        const tags = statusTags(e);
+        const status = $('evStatus');
+        status.textContent = tags[0].textContent;
+        status.className = tags[0].className;
+        status.hidden = false;
+        $('evMeta').textContent = range(e.starts_at, e.ends_at) + (e.venue ? ', ' + e.venue : '');
+        $('evCategory').value = e.category || '';
+        renderPublishCard();
+        return true;
+    }
+
+    /** The Manage page's Publishing card: one line of status + the same controls as the event card. */
+    function renderPublishCard() {
+        const e = S.ev && S.ev.data;
+        const status = $('publishStatus');
+        const actions = $('publishActions');
+        actions.textContent = '';
+        if (!e) { status.textContent = ''; return; }
+        const approval = approvalStatus(e);
+        if (e.status === 'published') status.textContent = 'Published — buyers can see this event on the public home page.';
+        else if (e.status === 'cancelled') status.textContent = 'Cancelled — this event can never be published again.';
+        else if (approval === 'approved') status.textContent = 'Approved — publish it when the ticket types and gates are ready.';
+        else if (approval === 'pending') status.textContent = 'Approval requested — the platform team reviews it before this event can go on sale.';
+        else if (approval === 'rejected') status.textContent = 'Approval was rejected — check the approval page, then submit it again.';
+        else status.textContent = 'No approval request yet — submit one to start the review.';
+        publishButtons(e, refreshEvent).forEach((b) => actions.appendChild(b));
     }
 
     /** OD-046: the event's home page category, through the existing event update endpoint. */

@@ -3,6 +3,7 @@
 namespace Tests\Feature\Events;
 
 use App\Modules\Events\Models\Event;
+use App\Modules\Events\Models\EventApprovalRequest;
 use App\Modules\Events\Models\PlatformSetting;
 use App\Modules\Identity\Models\Role;
 use App\Modules\Identity\Models\User;
@@ -33,6 +34,14 @@ class EventApprovalRequestTest extends TestCase
 
     private function requestApproval(User $owner, Event $event): string
     {
+        // MISMATCH-047: creating the event already files its approval request, so read
+        // the open one back. After a rejection there is no open request, so file again.
+        $latest = $this->actingAs($owner, 'sanctum')
+            ->getJson("/api/organizer/events/{$event->id}/approval-request")->assertOk()->json('data');
+        if (($latest['status'] ?? null) === EventApprovalRequest::STATUS_PENDING) {
+            return $latest['id'];
+        }
+
         return $this->actingAs($owner, 'sanctum')
             ->postJson("/api/organizer/events/{$event->id}/approval-request")
             ->assertCreated()->json('data.id');
@@ -87,10 +96,12 @@ class EventApprovalRequestTest extends TestCase
         $this->actingAs($super, 'sanctum')
             ->putJson('/api/admin/platform-settings', ['event_opening_fee_bdt' => 5000])->assertOk();
 
+        // MISMATCH-047: creating the draft files its approval request automatically, and
+        // the fee is snapshotted from the platform setting at creation time.
         [$owner, $event] = $this->draftEvent();
         $id = $this->actingAs($owner, 'sanctum')
-            ->postJson("/api/organizer/events/{$event->id}/approval-request")
-            ->assertCreated()
+            ->getJson("/api/organizer/events/{$event->id}/approval-request")
+            ->assertOk()
             ->assertJsonPath('data.status', 'pending')
             ->assertJsonPath('data.fee_amount_bdt', 5000)
             ->json('data.id');
@@ -103,7 +114,9 @@ class EventApprovalRequestTest extends TestCase
             'resource_type' => 'event', 'resource_id' => $event->id, 'result' => 'success',
         ]);
 
-        // Own latest request is readable back; fee 0 is the default when no amount is set.
+        // A second request while one is open is 409; the open request is readable back.
+        $this->actingAs($owner, 'sanctum')
+            ->postJson("/api/organizer/events/{$event->id}/approval-request")->assertStatus(409);
         $this->actingAs($owner, 'sanctum')
             ->getJson("/api/organizer/events/{$event->id}/approval-request")
             ->assertOk()->assertJsonPath('data.id', $id);
@@ -171,9 +184,12 @@ class EventApprovalRequestTest extends TestCase
             ->assertStatus(422);
 
         // Fee 0: approve directly, no record-payment needed.
-        [$owner2, $event2] = $this->draftEvent();
+        // Re-base note: the fee is snapshotted when the event is created (auto-filed
+        // request, MISMATCH-047), so the fee must be 0 BEFORE the event is created —
+        // setting it after creation would leave the auto-filed request at 2000.
         $this->actingAs($super, 'sanctum')
             ->putJson('/api/admin/platform-settings', ['event_opening_fee_bdt' => 0])->assertOk();
+        [$owner2, $event2] = $this->draftEvent();
         $id2 = $this->requestApproval($owner2, $event2);
         $this->actingAs($super, 'sanctum')
             ->postJson("/api/admin/event-approval-requests/{$id2}/approve")

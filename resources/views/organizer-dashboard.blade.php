@@ -62,7 +62,7 @@
             <aside class="stack">
                 <form id="createForm" class="card stack" autocomplete="off">
                     <h2>Create an event</h2>
-                    <p class="muted small">Saved as a draft. Nobody can see or buy it yet.</p>
+                    <p class="muted small">Saved as a draft. Nobody can see or buy it yet. An approval request is filed automatically when the draft is created.</p>
                     <label id="createOrgRow" hidden>Organizer <select id="createOrg" class="input"></select></label>
                     <label>Title <input id="createTitle" class="input" type="text" maxlength="200" required></label>
                     <label>Venue <input id="createVenue" class="input" type="text" maxlength="200"></label>
@@ -81,13 +81,9 @@
                     <button class="btn primary" type="submit">Create draft</button>
                 </form>
 
-                <div class="card soon" id="requestEventCard" aria-disabled="true">
-                    <div class="row">
-                        <h2>Request a new event</h2>
-                        <span class="pill">Coming soon</span>
-                    </div>
-                    <p class="muted small">Send a new event to the Tickabo team for approval before it goes on sale.</p>
-                    <button class="btn" type="button" disabled>Request a new event</button>
+                <div class="card" id="approvalCard">
+                    <h2>Approval, then publish</h2>
+                    <p class="muted small">Creating an event files an approval request automatically. Once it is approved, publish the event from the event list below — it then appears on the public home page for ticket buyers.</p>
                 </div>
 
                 <div class="card" id="payoutCard">
@@ -117,6 +113,14 @@
             <span id="evStatus" class="pill"></span>
         </p>
         <p id="evMeta" class="lead muted"></p>
+        {{-- MISMATCH-047: publishing lives here, wired to the existing publish / approval-request
+             endpoints by dashboard.js (renderPublishCard). No button here is ever dead: every
+             control shown is backed by an API that exists and is called. --}}
+        <div class="card" id="publishCard">
+            <h2>Publishing</h2>
+            <p id="publishStatus" class="muted small"></p>
+            <div id="publishActions" class="actions"></div>
+        </div>
         {{-- OD-046: the event's home page category. Saved through the existing PATCH /api/organizer/events/{event}. --}}
         <form id="categoryForm" class="card inline" autocomplete="off">
             <label>Home page category

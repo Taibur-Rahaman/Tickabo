@@ -2,16 +2,12 @@
 
 namespace App\Modules\Events\Http\Controllers;
 
-use App\Modules\Audit\Services\AuditLogger;
-use App\Modules\Events\Models\Event;
 use App\Modules\Events\Models\EventApprovalRequest;
-use App\Modules\Events\Models\PlatformSetting;
+use App\Modules\Events\Services\EventApprovalFiling;
 use App\Modules\Events\Services\OrganizerEventAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
 
 /**
  * Phase 3.1 (OD-037): the organizer's side of the event-approval flow. The organizer
@@ -30,7 +26,7 @@ final class EventApprovalRequestController
 
     public function __construct(
         private readonly OrganizerEventAccess $access,
-        private readonly AuditLogger $audit,
+        private readonly EventApprovalFiling $filing,
     ) {}
 
     /** One small shell: request-approval form + the current request status. No data in the page. */
@@ -51,33 +47,13 @@ final class EventApprovalRequestController
     public function store(Request $request, string $event): JsonResponse
     {
         $model = $this->access->event($request->user(), $event, 'events.update', 'event.approval.request');
-        if ($model->status !== Event::STATUS_DRAFT) {
-            throw ValidationException::withMessages(['event' => 'Only a draft event can request approval.']);
-        }
-        $existing = EventApprovalRequest::query()
-            ->where('event_id', $model->id)
-            ->where('status', EventApprovalRequest::STATUS_PENDING)
-            ->first();
-        if ($existing !== null) {
+        // MISMATCH-047: creating the event already files a request, so this endpoint is now
+        // the re-request path (after a rejection). The filing itself lives in the shared
+        // EventApprovalFiling service; a still-open request answers 409 here, as before.
+        ['request' => $created, 'created' => $wasCreated] = $this->filing->fileFor($model, $request->user());
+        if (! $wasCreated) {
             return response()->json(['message' => 'This event already has an open approval request.'], 409);
         }
-
-        $created = DB::transaction(function () use ($model) {
-            return EventApprovalRequest::create([
-                'event_id' => $model->id,
-                'organizer_id' => $model->organizer_id,
-                'status' => EventApprovalRequest::STATUS_PENDING,
-                'fee_amount_bdt' => PlatformSetting::feeBdt(),
-            ]);
-        }, attempts: 3);
-
-        // Literal action string: ActivityHistoryTest requires every APPROVAL_ACTIONS entry
-        // to appear as record('action' in app/ source. Resource is the event so the decision
-        // shows in the organizer history feed (approvals group).
-        $this->audit->record('event.approval.requested', 'success', $request->user()->id, 'event', $model->id, [
-            'approval_request_id' => $created->id,
-            'fee_amount_bdt' => $created->fee_amount_bdt,
-        ]);
 
         return response()->json(['data' => $this->row($created)], 201);
     }
