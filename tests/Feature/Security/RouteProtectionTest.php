@@ -34,6 +34,7 @@ class RouteProtectionTest extends TestCase
         'guest.orders.store',            // Task 28: guest checkout; same order rules as orders.store, limited per buyer email + IP and per IP
         'guest.orders.lookup',           // Task 28: order code + buyer email in the body, same 404 for either mismatch, limited per code + IP and per IP
         'guest.tickets.pdf',             // Task 28: guest tickets only, APP_KEY-signed expiring URL checked in the controller, rate limited
+        'orders.tickets.pdf.signed',     // Portal QA #10: account order PDF, APP_KEY-signed expiring URL checked in the controller, rate limited
         'newsletter.subscribe',          // OD-046: home page footer form; stores one validated email, sends nothing, rate limited per IP
     ];
 

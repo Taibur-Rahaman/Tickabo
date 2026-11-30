@@ -43,7 +43,9 @@
                         </div>
                         <p class="muted">{{ $orderTickets ? $orderTickets[0]['event']['title'] : '—' }} · {{ count($orderTickets) }} ticket(s) · {{ number_format($order['total_minor'] / 100, 2) }} {{ $order['currency'] }}</p>
                         <p class="small muted">{{ $order['created_at'] }}</p>
-                        <p><a href="{{ $apiBase }}/orders/{{ $order['public_code'] }}/tickets.pdf">Download tickets (PDF)</a></p>
+                        @if(!empty($order['pdf_url']))
+                        <p><a href="{{ $order['pdf_url'] }}">Download tickets (PDF)</a></p>
+                        @endif
                         <ul>
                             @foreach($orderTickets as $ticket)
                                 <li><a href="/account/tickets/{{ $ticket['code'] }}">{{ $ticket['code'] }}</a> — {{ $ticket['ticket_type'] }} — {{ $ticket['status'] }}</li>

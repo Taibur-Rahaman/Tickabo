@@ -156,7 +156,7 @@ class GuestCheckoutTest extends TestCase
         $res = $this->actingAs($customer, 'sanctum')->postJson('/api/orders', ['buyer' => ['phone' => '01712345678'], 'items' => [['ticket_type_id' => $type->id, 'quantity' => 1]]])
             ->assertCreated()
             ->assertJsonStructure(['data' => ['public_code', 'status', 'total_minor', 'currency', 'payment' => ['provider', 'reference', 'status', 'redirect_url'], 'created_at']]);
-        $this->assertSame(['public_code', 'status', 'total_minor', 'currency', 'payment', 'created_at'], array_keys($res->json('data')));
+        $this->assertSame(['public_code', 'status', 'total_minor', 'currency', 'payment', 'pdf_url', 'created_at'], array_keys($res->json('data')));
 
         $order = $this->orderOf($res);
         $this->assertSame($customer->id, $order->user_id);

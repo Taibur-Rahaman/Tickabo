@@ -12,6 +12,7 @@ use App\Modules\Orders\Services\OrderIdempotency;
 use Closure;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\URL;
 
 /**
  * Task 28 (OD-035): the HTTP side of creating an order, shared by POST /api/orders (account) and
@@ -105,6 +106,12 @@ trait PlacesOrders
             'total_minor' => $o->total_minor,
             'currency' => $o->currency,
             'payment' => $payment ? ['provider' => $payment->provider, 'reference' => $payment->provider_payment_ref, 'status' => $payment->status] : null,
+            // Portal QA #10: a short-lived signed PDF link for a paid account order, so the plain
+            // anchor on /account downloads (the browser sends no bearer token). Guest orders get
+            // null here — their pass comes from the guest signed route, never this one.
+            'pdf_url' => ($o->status === Order::STATUS_PAID && $o->user_id !== null)
+                ? url(URL::temporarySignedRoute('orders.tickets.pdf.signed', now()->addHours(2), ['code' => $o->public_code], absolute: false))
+                : null,
             'created_at' => $o->created_at?->toIso8601String(),
         ];
     }

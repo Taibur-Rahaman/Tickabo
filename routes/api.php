@@ -32,6 +32,7 @@ use App\Modules\Orders\Http\Controllers\PaymentReturnController;
 use App\Modules\Orders\Http\Controllers\PayoutRequestController;
 use App\Modules\Orders\Http\Controllers\RefundRequestController;
 use App\Modules\Orders\Http\Controllers\RefundRequestQueueController;
+use App\Modules\Tickets\Http\Controllers\AccountOrderPdfController;
 use App\Modules\Tickets\Http\Controllers\CustomerTicketController;
 use App\Modules\Tickets\Http\Controllers\GuestTicketPdfController;
 use App\Modules\Tickets\Http\Controllers\OrderTicketPdfController;
@@ -80,6 +81,10 @@ Route::post('guest/orders', [GuestOrderController::class, 'store'])->middleware(
 Route::post('guest/orders/lookup', [GuestOrderController::class, 'lookup'])->middleware('throttle:guest-lookup')->name('guest.orders.lookup');
 // A guest ticket's PDF entry pass. Only a signed, expiring URL from a successful lookup opens it (checked in the controller).
 Route::get('guest/tickets/{code}/pdf', GuestTicketPdfController::class)->middleware('throttle:30,1')->name('guest.tickets.pdf');
+// Portal QA #10: an account order's PDF behind a short-lived signed URL, so the plain anchor on
+// /account downloads (a browser sends no bearer token). Issued only inside the owner's own
+// authenticated order list and server-rendered /account page; checked in the controller.
+Route::get('orders/{code}/tickets.pdf/signed', AccountOrderPdfController::class)->middleware('throttle:30,1')->name('orders.tickets.pdf.signed');
 
 // OD-046: the home page footer's "new event updates" form. Stores the email once; sends nothing. Public, rate limited per IP.
 Route::post('newsletter/subscribe', [\App\Modules\Marketplace\Http\Controllers\NewsletterController::class, 'subscribe'])->middleware('throttle:newsletter')->name('newsletter.subscribe');
