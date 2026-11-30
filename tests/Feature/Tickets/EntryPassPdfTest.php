@@ -116,6 +116,62 @@ final class EntryPassPdfTest extends TestCase
         $this->assertNoCredentialLeak($credentials);
     }
 
+    // ---------------------------------------------------------------- Portal QA #10: signed PDF download
+
+    public function test_signed_pdf_link_downloads_for_the_owner_with_no_bearer_token(): void
+    {
+        $owner = User::factory()->create();
+        $order = $this->pendingOrder($owner, ['General' => 1]);
+        $this->assertSame('paid', $this->pay($order));
+
+        // The link as the owner's own order list hands it out: signed, expiring, relative.
+        Sanctum::actingAs($owner);
+        $pdfUrl = $this->getJson('/api/orders')->assertOk()->json('data.0.pdf_url');
+        $this->assertNotNull($pdfUrl);
+        $this->assertStringContainsString('/api/orders/'.$order->public_code.'/tickets.pdf/signed?expires=', $pdfUrl);
+        $this->assertStringContainsString('signature=', $pdfUrl);
+
+        // No bearer token at all on the download itself — a plain anchor click, like /account.
+        $this->app['auth']->forgetGuards();
+        $this->get($pdfUrl)->assertOk()
+            ->assertHeader('Content-Type', 'application/pdf')
+            ->assertHeader('Content-Disposition', 'attachment; filename="'.EntryPass::filename($order->public_code).'"');
+        // And the PDF is the same one the bearer-token download returns.
+        Sanctum::actingAs($owner);
+        $this->assertSame($this->get('/api/orders/'.$order->public_code.'/tickets.pdf')->assertOk()->getContent(), $this->get($pdfUrl)->getContent());
+    }
+
+    public function test_signed_pdf_link_needs_a_valid_signature_and_never_opens_a_guest_order(): void
+    {
+        $owner = User::factory()->create();
+        $order = $this->pendingOrder($owner, ['General' => 1]);
+        $this->assertSame('paid', $this->pay($order));
+
+        // No signature at all.
+        $this->get('/api/orders/'.$order->public_code.'/tickets.pdf/signed')->assertForbidden();
+        // A signature for another order code does not open this one.
+        $other = $this->pendingOrder($owner, ['General' => 1]);
+        $wrong = \Illuminate\Support\Facades\URL::temporarySignedRoute('orders.tickets.pdf.signed', now()->addHours(2), ['code' => $other->public_code], absolute: false);
+        $this->get(str_replace($other->public_code, $order->public_code, $wrong))->assertForbidden();
+
+        // A guest order answers 404 on the account signed route whatever the signature says.
+        $guest = $this->postJson('/api/guest/orders', [
+            'items' => [['ticket_type_id' => TicketType::query()->where('event_id', $order->event_id)->where('name', 'General')->firstOrFail()->id, 'quantity' => 1]],
+            'buyer' => ['name' => 'Guest Buyer', 'email' => 'guest@example.com', 'phone' => '+880 1712-345678'],
+        ])->assertCreated()->json('data');
+        $guestUrl = \Illuminate\Support\Facades\URL::temporarySignedRoute('orders.tickets.pdf.signed', now()->addHours(2), ['code' => $guest['public_code']], absolute: false);
+        $this->get($guestUrl)->assertNotFound();
+    }
+
+    public function test_order_list_carries_no_pdf_url_for_an_unpaid_order(): void
+    {
+        $owner = User::factory()->create();
+        $this->pendingOrder($owner, ['General' => 1]);
+
+        Sanctum::actingAs($owner);
+        $this->getJson('/api/orders')->assertOk()->assertJsonPath('data.0.pdf_url', null);
+    }
+
     public function test_download_is_owner_only_404_for_another_customer_and_401_for_a_guest(): void
     {
         $owner = User::factory()->create();

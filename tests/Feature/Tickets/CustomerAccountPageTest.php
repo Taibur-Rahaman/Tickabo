@@ -106,6 +106,10 @@ class CustomerAccountPageTest extends TestCase
         $this->assertStringContainsString('href="/account/tickets/'.$this->ticketNew->public_code.'"', $html);
         $this->assertStringContainsString('/api/orders/'.$this->orderOld->public_code.'/tickets.pdf', $html);
         $this->assertStringContainsString('/api/orders/'.$this->orderNew->public_code.'/tickets.pdf', $html);
+        // Portal QA #10: the link is the short-lived signed download, not the bearer-token
+        // endpoint — a plain anchor carries no Authorization header, so the old link 401d.
+        $this->assertStringContainsString('/api/orders/'.$this->orderOld->public_code.'/tickets.pdf/signed?expires=', $html);
+        $this->assertStringContainsString('signature=', $html);
     }
 
     public function test_no_qr_credential_and_no_commission_or_fee_text_anywhere_on_the_page(): void

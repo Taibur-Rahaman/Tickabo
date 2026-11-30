@@ -7,6 +7,7 @@ use App\Modules\Tickets\Models\Ticket;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\URL;
 
 /**
  * P1 (minimal): the customer's own orders + tickets list (GET /account).
@@ -53,7 +54,8 @@ final class CustomerAccountPageController
 
     /**
      * Same fields as GET /api/orders (PlacesOrders::presentOrder), minus the payment block — the
-     * list needs code, status, total and date only.
+     * list needs code, status, total and date only — plus the same signed PDF link, so the plain
+     * anchor on this page downloads (portal QA #10: the browser sends no bearer token).
      */
     private function ordersFor(string $userId): array
     {
@@ -63,6 +65,9 @@ final class CustomerAccountPageController
                 'status' => $o->status,
                 'total_minor' => $o->total_minor,
                 'currency' => $o->currency,
+                'pdf_url' => $o->status === Order::STATUS_PAID
+                    ? url(URL::temporarySignedRoute('orders.tickets.pdf.signed', now()->addHours(2), ['code' => $o->public_code], absolute: false))
+                    : null,
                 'created_at' => $o->created_at?->toIso8601String(),
             ])->all();
     }

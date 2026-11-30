@@ -58,7 +58,9 @@
                     + '<div class="order-head"><strong>' + esc(o.public_code) + '</strong> <span class="tag">' + esc(o.status) + '</span></div>'
                     + '<p class="muted">' + esc(eventTitle) + ' · ' + ts.length + ' ticket(s) · ' + esc(money(o.total_minor, o.currency)) + '</p>'
                     + '<p class="small muted">' + esc(o.created_at || '') + '</p>'
-                    + '<p><a href="' + esc(API) + '/orders/' + esc(o.public_code) + '/tickets.pdf">Download tickets (PDF)</a></p>'
+                    // Portal QA #10: the signed PDF link from GET /api/orders. A plain anchor to the
+                    // bearer-token endpoint 401s — the browser sends no Authorization header.
+                    + (o.pdf_url ? '<p><a href="' + esc(o.pdf_url) + '">Download tickets (PDF)</a></p>' : '')
                     + '<ul>' + items + '</ul></article>';
             }).join('');
         }
