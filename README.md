@@ -314,14 +314,15 @@ Every new event needs platform approval AND an admin-set fee (owner decision 202
 - Pages: `GET /admin/event-approvals` (queue) + `GET /organizer/events/{event}/approval` (request form + status). Same shell pattern as `/refund-requests`.
 - The fee never appears on any public page (home, event pages) — a test asserts the absence.
 - Tests: `tests/Feature/Events/EventFeeSettingTest.php` + `tests/Feature/Events/EventApprovalRequestTest.php` + `tests/Feature/EventApprovalPagesTest.php`.
+- The organizer applicant flow is Phase 3.2 (OD-044).
 
-## Phase 3.2 — organizer applicant flow (OD-037)
+## Phase 3.2 — organizer applicant flow (OD-044)
 
 A stranger who wants to sell on Tickabo applies with ID proof; the platform owner checks it by hand and approves. Only then can the organizer work. No new API for the landing page itself — this builds on Task 25 (signup as Customer).
 
 - `GET /organizer-application`: the applicant's own latest application (status, document type, review note) + an upload form (document type `nid` | `trade_licence` | `other`, image/PDF up to 10 MB). One pending application per user; a rejected one may be re-submitted.
 - `GET /admin/organizer-applications`: the review queue (pending first). An admin with the `organizer.applications.review` grant downloads the ID proof, approves (creates the organizer, grants the organizer role) or rejects with a reason. Approving also needs the roles grant — a review-only admin is refused at approve time.
-- The ID file lives on the local disk only and is never reachable by a public URL. No email is sent; the admin contacts the applicant manually. What counts as ID proof is TBD by the owner. The event fee + approval flow is built: it is Phase 3.1, the section above.
+- The ID file lives on the local disk only and is never reachable by a public URL. No email is sent; the admin contacts the applicant manually. What counts as ID proof is TBD by the owner. The event fee + approval flow is built: it is Phase 3.1 (OD-037), the section above.
 - Tests: `tests/Feature/OrganizerApplicationTest.php` + `tests/Feature/OrganizerApplicationPagesTest.php`.
 
 ## Phase 3.3 — organizer dashboard
@@ -372,6 +373,7 @@ Owner direction: sample first, owner approves, then the rest. `GET /admin` — o
 - Access: Super Admin sees everything; an Admin sees only the sections their explicit grants allow (a section whose list call answers 403 stays hidden); everyone else is signed straight back out after the `/api/auth/me` role check. All admin actions are audited (existing audit actions).
 - Look: the page reuses the shared admin shell CSS (`history-assets/history.css`); the 21st.dev white/minimal look from the prompt was not applied, to keep the admin shells consistent — a restyle is a one-file change if the owner asks for it after approving the sample.
 - Tests: `tests/Feature/AdminDashboardTest.php` (shell assertions + API-level grant checks; users/devices endpoint behaviour is covered by `tests/Feature/Admin/DeviceAdminTest.php` and `tests/Feature/Admin/RoleManagementTest.php`).
+- Details: `docs/OPEN_DECISIONS.md` (OD-048).
 
 ## Fix 2 — theme-select picker + per-class gradients (OD-042)
 
