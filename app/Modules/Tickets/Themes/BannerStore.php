@@ -12,9 +12,10 @@ use Illuminate\Validation\ValidationException;
 /**
  * OD-031: the custom theme's banner/logo image. The client's filename and MIME type are ignored: the
  * file must be a real PNG, JPEG or WebP by its own header, within size and pixel limits, and it is
- * decoded and RE-ENCODED with GD (PNG stays PNG for transparency, the rest become JPEG). Only the
- * re-encoded copy is stored, under a random name on a private disk, so metadata, scripts or polyglot
- * payloads never survive. Images are embedded into the rendered ticket, never served from a URL.
+ * decoded and RE-ENCODED with GD (PNG stays PNG for transparency, the rest become WebP when GD
+ * supports it, JPEG otherwise). Only the re-encoded copy is stored, under a random name on a private
+ * disk, so metadata, scripts or polyglot payloads never survive. Images are embedded into the
+ * rendered ticket, never served from a URL.
  */
 final class BannerStore
 {
@@ -104,7 +105,7 @@ final class BannerStore
 
     private static function dataUriFor(?string $path, string $prefix): ?string
     {
-        if (! $path || ! preg_match('#^'.preg_quote($prefix, '#').'/[0-9a-f-]{36}/[A-Za-z0-9]{32}\.(png|jpg)$#', $path)) {
+        if (! $path || ! preg_match('#^'.preg_quote($prefix, '#').'/[0-9a-f-]{36}/[A-Za-z0-9]{32}\.(png|jpg|webp)$#', $path)) {
             return null;
         }
         $disk = Storage::disk(config('ticket_themes.banner.disk'));
@@ -112,7 +113,9 @@ final class BannerStore
             return null;
         }
 
-        return 'data:image/'.(str_ends_with($path, '.png') ? 'png' : 'jpeg').';base64,'.base64_encode((string) $disk->get($path));
+        $mime = str_ends_with($path, '.webp') ? 'webp' : (str_ends_with($path, '.png') ? 'png' : 'jpeg');
+
+        return 'data:image/'.$mime.';base64,'.base64_encode((string) $disk->get($path));
     }
 
     public function store(Event $event, UploadedFile $file): string
@@ -174,13 +177,22 @@ final class BannerStore
             imagefill($out, 0, 0, imagecolorallocate($out, 255, 255, 255));
         }
         imagecopyresampled($out, $src, 0, 0, 0, 0, $targetW, $targetH, $w, $h);
+        // WebP when GD supports it (same quality 85 as the JPEG it replaces); PNG keeps
+        // transparency, so it stays PNG. A GD without WebP falls back to JPEG.
+        $webp = function_exists('imagewebp');
         ob_start();
-        $png ? imagepng($out, null, 9) : imagejpeg($out, null, 85);
+        if ($png) {
+            imagepng($out, null, 9);
+        } elseif ($webp) {
+            imagewebp($out, null, 85);
+        } else {
+            imagejpeg($out, null, 85);
+        }
         $bytes = (string) ob_get_clean();
         imagedestroy($src);
         imagedestroy($out);
 
-        $name = $prefix.'/'.$event->id.'/'.Str::random(32).($png ? '.png' : '.jpg');
+        $name = $prefix.'/'.$event->id.'/'.Str::random(32).($png ? '.png' : ($webp ? '.webp' : '.jpg'));
         Storage::disk($cfg['disk'])->put($name, $bytes);
 
         return $name;

@@ -20,10 +20,10 @@ use InvalidArgumentException;
  * Modelled on the ticket BannerStore (OD-031), with the same file discipline: the client's filename and
  * MIME type are ignored; the bytes must be a real PNG, JPEG or WebP by their own header, within the size
  * limit (config homepage.artwork.max_kb) and the banner's pixel limits (config/ticket_themes.php); the
- * image is decoded and RE-ENCODED with GD (PNG stays PNG, the rest become JPEG) and only that copy is
- * kept, under a random name:
- *   event-artwork/{event-uuid}/{slot}/{random32}.png|jpg
- *   site-artwork/{slot}/{random32}.png|jpg
+ * image is decoded and RE-ENCODED with GD (PNG stays PNG for transparency, the rest become WebP when
+ * GD supports it, JPEG otherwise) and only that copy is kept, under a random name:
+ *   event-artwork/{event-uuid}/{slot}/{random32}.png|jpg|webp
+ *   site-artwork/{slot}/{random32}.png|jpg|webp
  *
  * Unlike the ticket banner this artwork is public: GET /artwork/{code}/{slot} serves it for published
  * events and GET /artwork/site/{slot} serves the site images. The recommended slot sizes are advice
@@ -58,7 +58,7 @@ final class ArtworkStore
     public static function isValidPath(Event $event, string $slot, ?string $path): bool
     {
         return $path !== null && in_array($slot, self::SLOTS, true)
-            && preg_match('#^event-artwork/([0-9a-f-]{36})/(header|footer|promo)/[A-Za-z0-9]{32}\.(png|jpg)$#', $path, $m) === 1
+            && preg_match('#^event-artwork/([0-9a-f-]{36})/(header|footer|promo)/[A-Za-z0-9]{32}\.(png|jpg|webp)$#', $path, $m) === 1
             && hash_equals((string) $event->id, $m[1]) && $m[2] === $slot;
     }
 
@@ -66,7 +66,7 @@ final class ArtworkStore
     public static function isValidSitePath(string $slot, ?string $path): bool
     {
         return $path !== null && in_array($slot, self::SITE_SLOTS, true)
-            && preg_match('#^site-artwork/(hero_background|header|footer|promo)/[A-Za-z0-9]{32}\.(png|jpg)$#', $path, $m) === 1
+            && preg_match('#^site-artwork/(hero_background|header|footer|promo)/[A-Za-z0-9]{32}\.(png|jpg|webp)$#', $path, $m) === 1
             && $m[1] === $slot;
     }
 
@@ -124,7 +124,7 @@ final class ArtworkStore
     /**
      * Validates the upload from its bytes and returns the re-encoded image.
      *
-     * @return array{0: string, 1: string} [bytes, extension png|jpg]
+     * @return array{0: string, 1: string} [bytes, extension png|webp|jpg]
      */
     private function encode(UploadedFile $file, int $storeMaxWidth): array
     {
@@ -173,13 +173,22 @@ final class ArtworkStore
             imagefill($out, 0, 0, imagecolorallocate($out, 255, 255, 255));
         }
         imagecopyresampled($out, $src, 0, 0, 0, 0, $targetW, $targetH, $w, $h);
+        // WebP when GD supports it (same quality 85 as the JPEG it replaces); PNG keeps
+        // transparency, so it stays PNG. A GD without WebP falls back to JPEG.
+        $webp = function_exists('imagewebp');
         ob_start();
-        $png ? imagepng($out, null, 9) : imagejpeg($out, null, 85);
+        if ($png) {
+            imagepng($out, null, 9);
+        } elseif ($webp) {
+            imagewebp($out, null, 85);
+        } else {
+            imagejpeg($out, null, 85);
+        }
         $bytes = (string) ob_get_clean();
         imagedestroy($src);
         imagedestroy($out);
 
-        return [$bytes, $png ? 'png' : 'jpg'];
+        return [$bytes, $png ? 'png' : ($webp ? 'webp' : 'jpg')];
     }
 
     /** Public URL of an event's artwork for a slot, versioned by the stored name (a new upload busts caches); null if none. */
