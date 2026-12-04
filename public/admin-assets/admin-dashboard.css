@@ -16,3 +16,16 @@
 .soon-card { padding: 12px; border: 1px solid var(--line); border-radius: 8px; display: grid; gap: 6px; }
 .soon-card b { font-size: 1rem; }
 .tag { display: inline-block; padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; font-size: .8rem; color: var(--muted); width: fit-content; }
+
+/* Skeleton loading placeholders (audit #1): grey pulsing blocks matching the queue-card
+   and table-row shapes, shown until the first fetch resolves. Each table loader clears
+   its tbody (tbody.textContent = '') when real rows arrive, and loadQueue hides the
+   queue skeleton cards on every exit path — no separate removal step. */
+.skel { display: block; border-radius: 6px; background: var(--line); animation: skel-pulse 1.2s ease-in-out infinite; }
+.skel-line { height: 14px; margin: 8px 0; }
+.skel-w40 { width: 40%; }
+.skel-w60 { width: 60%; }
+.skel-w80 { width: 80%; }
+.skel-card { padding: 12px; border: 1px solid var(--line); border-radius: 8px; display: grid; gap: 6px; }
+@keyframes skel-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .skel { animation: none; } }

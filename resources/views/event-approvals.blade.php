@@ -56,7 +56,15 @@
                 <thead><tr>
                     <th>Requested</th><th>Event</th><th>Organizer</th><th class="num">Fee (BDT)</th><th>Fee paid</th><th>Payment note</th><th>Status</th><th>Review reason</th><th>Actions</th>
                 </tr></thead>
-                <tbody id="queueBody"></tbody>
+                <tbody id="queueBody">
+                    {{-- Skeleton loading placeholders (audit #1): grey pulsing blocks matching
+                         the queue-row shape, shown until the first fetch resolves. The queue
+                         view is unhidden before loadQueue runs, and loadQueue clears this body
+                         (body.textContent = '') when real rows arrive. --}}
+                    <tr class="skel-row" aria-hidden="true"><td colspan="9"><div class="skel skel-line"></div></td></tr>
+                    <tr class="skel-row" aria-hidden="true"><td colspan="9"><div class="skel skel-line"></div></td></tr>
+                    <tr class="skel-row" aria-hidden="true"><td colspan="9"><div class="skel skel-line"></div></td></tr>
+                </tbody>
             </table>
         </div>
         <div class="pager">

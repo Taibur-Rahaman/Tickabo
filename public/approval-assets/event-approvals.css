@@ -11,3 +11,11 @@
 .card { padding: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; display: grid; gap: 6px; max-width: 640px; }
 .card .row { display: flex; gap: 8px; }
 .card .row b { min-width: 140px; }
+
+/* Skeleton loading placeholders (audit #1): grey pulsing blocks matching the queue
+   table-row shape, shown until the first fetch resolves. loadQueue clears #queueBody
+   (body.textContent = '') when real rows arrive, which removes them. */
+.skel { display: block; border-radius: 6px; background: var(--line); animation: skel-pulse 1.2s ease-in-out infinite; }
+.skel-line { height: 14px; margin: 8px 0; }
+@keyframes skel-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .skel { animation: none; } }
