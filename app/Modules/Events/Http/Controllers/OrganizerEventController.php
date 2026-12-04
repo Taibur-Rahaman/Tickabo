@@ -5,6 +5,7 @@ namespace App\Modules\Events\Http\Controllers;
 use App\Modules\Audit\Services\AuditLogger;
 use App\Modules\Events\Models\Event;
 use App\Modules\Events\Models\EventApprovalRequest;
+use App\Modules\Events\Services\EventAdminCreated;
 use App\Modules\Events\Services\EventApprovalFiling;
 use App\Modules\Identity\Models\Role;
 use App\Modules\Identity\Services\AccessControl;
@@ -17,7 +18,7 @@ use Illuminate\Validation\Rule;
 
 final class OrganizerEventController
 {
-    public function __construct(private readonly AccessControl $access, private readonly AuditLogger $audit, private readonly EventApprovalFiling $filing) {}
+    public function __construct(private readonly AccessControl $access, private readonly AuditLogger $audit, private readonly EventApprovalFiling $filing, private readonly EventAdminCreated $adminCreated) {}
 
     public function index(Request $request): JsonResponse
     {
@@ -101,7 +102,10 @@ final class OrganizerEventController
             // MISMATCH-047: the dashboard decides which publish control to show from this —
             // the open request when one exists, else the most recent one, else null. No new
             // endpoint: the organizer reads it from the event list they already load.
+            // admin_created uses the same rule as the publish gate, so the dashboard can
+            // offer Publish for admin-created drafts, which never file a request.
             'approval_request' => $this->approvalRequest($e),
+            'admin_created' => $this->adminCreated->isAdminCreated($e),
         ];
     }
 

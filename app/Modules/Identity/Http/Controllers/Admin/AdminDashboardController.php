@@ -19,6 +19,7 @@ final class AdminDashboardController
     {
         return response()->view('admin-dashboard', [
             'apiBase' => rtrim(url('/api'), '/'),
+            'assetVersion' => self::assetVersion(),
         ])->withHeaders([
             'Content-Security-Policy' => self::CSP,
             'X-Content-Type-Options' => 'nosniff',
@@ -26,5 +27,13 @@ final class AdminDashboardController
             'Referrer-Policy' => 'no-referrer',
             'Cache-Control' => 'no-cache, no-store',
         ]);
+    }
+
+    /** Cache-busting stamp for admin-dashboard.css / admin-dashboard.js. */
+    private static function assetVersion(): string
+    {
+        $mtimes = array_map(fn ($f) => is_file($p = public_path('admin-assets/'.$f)) ? filemtime($p) : 0, ['admin-dashboard.css', 'admin-dashboard.js']);
+
+        return (string) max($mtimes);
     }
 }

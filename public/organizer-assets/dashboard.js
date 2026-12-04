@@ -379,7 +379,7 @@
     function approvalStatus(e) { return (e.approval_request && e.approval_request.status) || null; }
 
     /**
-     * The publish controls for one event's state. Draft + approved -> Publish; draft +
+     * The publish controls for one event's state. Draft + approved, or draft + admin-created -> Publish; draft +
      * pending -> a status pill + a link to the approval page; draft + rejected (or no
      * request yet, e.g. a draft from before auto-filing) -> Submit for approval; published
      * -> Unpublish; cancelled -> nothing. `onDone` re-reads the list or the event page.
@@ -392,7 +392,7 @@
             return buttons;
         }
         const approval = approvalStatus(e);
-        if (approval === 'approved') {
+        if (approval === 'approved' || e.admin_created) {
             buttons.push(el('button', { class: 'btn primary', type: 'button', text: 'Publish', on: { click: () => publishEvent(e, onDone) } }));
         } else if (approval === 'pending') {
             buttons.push(el('span', { class: 'pill', text: 'Approval pending' }));
@@ -534,6 +534,7 @@
         const approval = approvalStatus(e);
         if (e.status === 'published') status.textContent = 'Published — buyers can see this event on the public home page.';
         else if (e.status === 'cancelled') status.textContent = 'Cancelled — this event can never be published again.';
+        else if (e.admin_created) status.textContent = 'Admin-created — no approval needed.';
         else if (approval === 'approved') status.textContent = 'Approved — publish it when the ticket types and gates are ready.';
         else if (approval === 'pending') status.textContent = 'Approval requested — the platform team reviews it before this event can go on sale.';
         else if (approval === 'rejected') status.textContent = 'Approval was rejected — check the approval page, then submit it again.';
