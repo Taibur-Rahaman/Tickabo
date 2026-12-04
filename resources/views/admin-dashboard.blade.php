@@ -14,7 +14,7 @@
     <meta name="tickabo-api" content="{{ $apiBase }}">
     <link rel="stylesheet" href="/history-assets/history.css">
     <link rel="stylesheet" href="/admin-assets/admin-dashboard.css">
-    <script src="/admin-assets/admin-dashboard.js" defer></script>
+    <script src="/admin-assets/admin-dashboard.js?v={{ $assetVersion }}" defer></script>
 </head>
 <body>
 <header class="bar">

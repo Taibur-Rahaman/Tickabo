@@ -5,9 +5,7 @@ namespace App\Modules\Events\Services;
 use App\Modules\Audit\Services\AuditLogger;
 use App\Modules\Events\Models\Event;
 use App\Modules\Events\Models\EventApprovalRequest;
-use App\Modules\Identity\Models\Role;
 use App\Modules\Identity\Models\User;
-use App\Modules\Identity\Services\AccessControl;
 use App\Modules\Inventory\Models\TicketType;
 use App\Modules\Orders\Models\Order;
 use App\Support\Utc;
@@ -25,7 +23,7 @@ use Illuminate\Validation\ValidationException;
  */
 final class EventLifecycleService
 {
-    public function __construct(private readonly AuditLogger $audit, private readonly AccessControl $access) {}
+    public function __construct(private readonly AuditLogger $audit, private readonly EventAdminCreated $adminCreated) {}
 
     /** @param  array<string,mixed>  $changes  validated subset of title, venue, timezone, starts_at, ends_at, validation_grace_minutes, category */
     public function update(Event $event, User $actor, array $changes): Event
@@ -95,7 +93,7 @@ final class EventLifecycleService
             // request before it can publish. Placed AFTER the sellable + gateway checks so
             // the existing error keys for those failures are unchanged. Admin-created events
             // are exempt — the approver does not request approval from themselves.
-            if (! $this->isAdminCreated($event)) {
+            if (! $this->adminCreated->isAdminCreated($event)) {
                 $approved = EventApprovalRequest::query()->where('event_id', $event->id)
                     ->where('status', EventApprovalRequest::STATUS_APPROVED)->exists();
                 if (! $approved) {
@@ -107,25 +105,6 @@ final class EventLifecycleService
 
             return $event;
         }, attempts: 3);
-    }
-
-    /**
-     * Phase 3.1 (OD-037): an event is admin-created when the user who created it holds a
-     * Super Admin or Admin assignment at publish time. There is no separate admin
-     * event-create endpoint — an admin creates through the same organizer endpoint, so
-     * created_by is the discriminator. A missing creator is never exempt.
-     */
-    private function isAdminCreated(Event $event): bool
-    {
-        if ($event->created_by === null) {
-            return false;
-        }
-        $creator = User::query()->find($event->created_by);
-        if ($creator === null) {
-            return false;
-        }
-
-        return $this->access->isSuperAdmin($creator) || $this->access->hasRole($creator, Role::ADMIN);
     }
 
     public function unpublish(Event $event, User $actor): Event

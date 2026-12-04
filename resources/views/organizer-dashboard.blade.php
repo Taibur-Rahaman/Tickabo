@@ -20,7 +20,7 @@
         <meta name="tickabo-event-id" content="{{ $eventId }}">
     @endif
     <link rel="stylesheet" href="/organizer-assets/dashboard.css">
-    <script src="/organizer-assets/dashboard.js" defer></script>
+    <script src="/organizer-assets/dashboard.js?v={{ $assetVersion }}" defer></script>
 </head>
 <body>
 {{-- The bar and the message strip stay on screen together, so a result is visible wherever the page is scrolled. --}}

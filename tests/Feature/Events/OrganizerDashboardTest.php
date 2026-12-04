@@ -155,7 +155,7 @@ class OrganizerDashboardTest extends TestCase
     {
         $html = $this->guest()->get('/organizer')->getContent();
         $this->assertStringContainsString('<link rel="stylesheet" href="/organizer-assets/dashboard.css">', $html);
-        $this->assertStringContainsString('<script src="/organizer-assets/dashboard.js" defer></script>', $html);
+        $this->assertMatchesRegularExpression('#<script src="/organizer-assets/dashboard\.js\?v=\d+" defer></script>#', $html);
         foreach (self::ASSETS as $file) {
             $this->assertFileExists(public_path($file));
         }
