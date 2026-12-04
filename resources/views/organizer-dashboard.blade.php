@@ -59,7 +59,15 @@
 
         <div class="layout">
             <div>
-                <ul id="eventList" class="event-list" aria-label="Your events"></ul>
+                {{-- Skeleton loading placeholders (audit #1): grey pulsing blocks matching the
+                     event-card shape, shown until the first fetch resolves. The dashboard view
+                     is shown before loadEvents runs, and loadEvents clears this list
+                     (list.textContent = '') when real events arrive. --}}
+                <ul id="eventList" class="event-list" aria-label="Your events">
+                    <li class="skel-event" aria-hidden="true"><div class="skel skel-line skel-w40"></div><div class="skel skel-line skel-w80"></div></li>
+                    <li class="skel-event" aria-hidden="true"><div class="skel skel-line skel-w40"></div><div class="skel skel-line skel-w80"></div></li>
+                    <li class="skel-event" aria-hidden="true"><div class="skel skel-line skel-w40"></div><div class="skel skel-line skel-w80"></div></li>
+                </ul>
                 <p id="eventsEmpty" class="empty" hidden>No events yet. Create your first draft with the form on this page.</p>
             </div>
 
@@ -101,7 +109,12 @@
                         <button class="btn primary" type="submit">Request a payout</button>
                     </form>
                     <p class="muted small">Requests are paid by hand — this records the request only.</p>
-                    <ul id="payoutList" class="payout-list" aria-label="Past payout requests"></ul>
+                    {{-- Skeleton loading placeholders (audit #1): grey pulsing blocks matching the
+                         payout-row shape; loadPayouts clears this list when real rows arrive. --}}
+                    <ul id="payoutList" class="payout-list" aria-label="Past payout requests">
+                        <li class="skel-payout" aria-hidden="true"><div class="skel skel-line skel-w60"></div><div class="skel skel-line skel-w80"></div></li>
+                        <li class="skel-payout" aria-hidden="true"><div class="skel skel-line skel-w60"></div><div class="skel skel-line skel-w80"></div></li>
+                    </ul>
                     <p id="payoutsEmpty" class="empty" hidden>No payout requests yet.</p>
                 </div>
             </aside>
@@ -291,7 +304,14 @@
             <div class="scroll">
                 <table class="table">
                     <thead><tr><th>Order</th><th>Status</th><th class="num">Total</th><th>Customer</th><th>Placed</th><th>Paid</th></tr></thead>
-                    <tbody id="ordersBody"></tbody>
+                    <tbody id="ordersBody">
+                        {{-- Skeleton rows (audit #1): grey pulsing blocks matching the order-row
+                             shape. The panel is unhidden before its loader runs, and rows() clears
+                             this body when real rows arrive. --}}
+                        <tr class="skel-row" aria-hidden="true"><td colspan="6"><div class="skel skel-line"></div></td></tr>
+                        <tr class="skel-row" aria-hidden="true"><td colspan="6"><div class="skel skel-line"></div></td></tr>
+                        <tr class="skel-row" aria-hidden="true"><td colspan="6"><div class="skel skel-line"></div></td></tr>
+                    </tbody>
                 </table>
             </div>
             <div class="pager"><button id="ordersPrev" class="btn" type="button">Newer</button><button id="ordersNext" class="btn" type="button">Older</button></div>
@@ -301,7 +321,13 @@
             <div class="scroll">
                 <table class="table">
                     <thead><tr><th>Ticket</th><th>Type</th><th>Holder</th><th>Status</th><th>Order</th><th>Issued</th><th>Used</th></tr></thead>
-                    <tbody id="ticketsBody"></tbody>
+                    <tbody id="ticketsBody">
+                        {{-- Skeleton rows (audit #1): grey pulsing blocks matching the ticket-row
+                             shape; cleared by rows() when real rows arrive. --}}
+                        <tr class="skel-row" aria-hidden="true"><td colspan="7"><div class="skel skel-line"></div></td></tr>
+                        <tr class="skel-row" aria-hidden="true"><td colspan="7"><div class="skel skel-line"></div></td></tr>
+                        <tr class="skel-row" aria-hidden="true"><td colspan="7"><div class="skel skel-line"></div></td></tr>
+                    </tbody>
                 </table>
             </div>
             <div class="pager"><button id="ticketsPrev" class="btn" type="button">Earlier</button><button id="ticketsNext" class="btn" type="button">Later</button></div>

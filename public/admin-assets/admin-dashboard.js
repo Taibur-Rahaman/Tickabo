@@ -65,15 +65,18 @@
     }
 
     async function loadUsers() {
+        const body = $('usersBody');
+        // Skeleton (audit #1): unhide the section BEFORE the fetch so the placeholder
+        // rows in the shell are visible while it resolves. A 403 re-hides it (below);
+        // any other error clears the placeholders so they never sit there stuck.
+        $('section-users').hidden = false;
         const p = new URLSearchParams();
         if ($('qUser').value.trim()) p.set('q', $('qUser').value.trim());
         p.set('page', String(S.usersPage));
         p.set('per_page', '25');
         const r = await api('/admin/users?' + p.toString());
         if (r.status === 403) { $('section-users').hidden = true; return; }
-        if (handleError(r)) return;
-        $('section-users').hidden = false;
-        const body = $('usersBody');
+        if (handleError(r)) { body.textContent = ''; return; }
         body.textContent = '';
         const rows = r.data.data || [];
         S.usersLast = (r.data.meta && r.data.meta.last_page) || 1;
@@ -160,15 +163,16 @@
     // ---------------------------------------------------------------- devices
 
     async function loadDevices() {
+        const body = $('devicesBody');
+        // Skeleton (audit #1): unhide the section BEFORE the fetch; see loadUsers.
+        $('section-devices').hidden = false;
         const p = new URLSearchParams();
         if ($('fDeviceStatus').value) p.set('status', $('fDeviceStatus').value);
         p.set('page', String(S.devicesPage));
         p.set('per_page', '25');
         const r = await api('/admin/devices?' + p.toString());
         if (r.status === 403) { $('section-devices').hidden = true; return; }
-        if (handleError(r)) return;
-        $('section-devices').hidden = false;
-        const body = $('devicesBody');
+        if (handleError(r)) { body.textContent = ''; return; }
         body.textContent = '';
         const rows = r.data.data || [];
         S.devicesLast = (r.data.meta && r.data.meta.last_page) || 1;
@@ -258,33 +262,40 @@
     // Real queue APIs with a Coming Soon fallback: 200 -> live count + link to the queue page;
     // 404 -> the flow is not merged yet, so the Coming Soon card stays; 403 -> no grant, hide both.
 
-    async function loadQueue(liveId, soonId, countId, path, label) {
+    async function loadQueue(liveId, soonId, countId, path, label, skelId) {
+        // Skeleton (audit #1): show the placeholder card and hide the Coming Soon card
+        // while the first fetch resolves, so "Coming soon" is never shown as a loading
+        // state. Every exit path below hides the skeleton again.
+        $(skelId).hidden = false;
+        $(soonId).hidden = true;
         const r = await api(path + '?status=pending&per_page=1');
-        if (r.status === 404) { $(liveId).hidden = true; $(soonId).hidden = false; return; }
-        if (r.status === 403) { $(liveId).hidden = true; $(soonId).hidden = true; return; }
-        if (handleError(r)) { $(liveId).hidden = true; $(soonId).hidden = true; return; }
+        if (r.status === 404) { $(liveId).hidden = true; $(skelId).hidden = true; $(soonId).hidden = false; return; }
+        if (r.status === 403) { $(liveId).hidden = true; $(skelId).hidden = true; $(soonId).hidden = true; return; }
+        if (handleError(r)) { $(liveId).hidden = true; $(skelId).hidden = true; $(soonId).hidden = true; return; }
         const total = (r.data.meta && r.data.meta.total) || 0;
         $(countId).textContent = total === 1 ? '1 pending' : total + ' pending';
         $(liveId).hidden = false;
+        $(skelId).hidden = true;
         $(soonId).hidden = true;
     }
 
     async function loadQueues() {
-        await loadQueue('queueApprovalsLive', 'queueApprovalsSoon', 'approvalsCount', '/admin/event-approval-requests', 'approvals');
-        await loadQueue('queueApplicantsLive', 'queueApplicantsSoon', 'applicantsCount', '/admin/organizer-applications', 'applicants');
+        await loadQueue('queueApprovalsLive', 'queueApprovalsSoon', 'approvalsCount', '/admin/event-approval-requests', 'approvals', 'queueApprovalsSkel');
+        await loadQueue('queueApplicantsLive', 'queueApplicantsSoon', 'applicantsCount', '/admin/organizer-applications', 'applicants', 'queueApplicantsSkel');
     }
 
     // ------------------------------------------------------------------ activity (Fix 3: real, was Soon)
 
     async function loadActivity() {
+        const body = $('activityBody');
+        // Skeleton (audit #1): unhide the section BEFORE the fetch; see loadUsers.
+        $('section-activity').hidden = false;
         const p = new URLSearchParams();
         p.set('page', String(S.activityPage));
         p.set('per_page', '25');
         const r = await api('/admin/activity?' + p.toString());
         if (r.status === 403) { $('section-activity').hidden = true; return; }
-        if (handleError(r)) return;
-        $('section-activity').hidden = false;
-        const body = $('activityBody');
+        if (handleError(r)) { body.textContent = ''; return; }
         body.textContent = '';
         const rows = r.data.data || [];
         S.activityLast = (r.data.meta && r.data.meta.last_page) || 1;
@@ -316,11 +327,12 @@
     }
 
     async function loadConnect() {
+        const body = $('connectBody');
+        // Skeleton (audit #1): unhide the section BEFORE the fetch; see loadUsers.
+        $('section-connect').hidden = false;
         const r = await api('/admin/staff-connect-requests?per_page=25&page=' + S.connectPage);
         if (r.status === 403) { $('section-connect').hidden = true; return; }
-        if (handleError(r)) return;
-        $('section-connect').hidden = false;
-        const body = $('connectBody');
+        if (handleError(r)) { body.textContent = ''; return; }
         body.textContent = '';
         const rows = r.data.data || [];
         S.connectLast = (r.data.meta && r.data.meta.last_page) || 1;
@@ -439,14 +451,15 @@
     // ------------------------------------------------------------------ staff (Fix 3: real, was Soon)
 
     async function loadStaff() {
+        const body = $('staffBody');
+        // Skeleton (audit #1): unhide the section BEFORE the fetch; see loadUsers.
+        $('section-staff').hidden = false;
         const p = new URLSearchParams();
         p.set('page', String(S.staffPage));
         p.set('per_page', '25');
         const r = await api('/admin/staff-assignments?' + p.toString());
         if (r.status === 403) { $('section-staff').hidden = true; return; }
-        if (handleError(r)) return;
-        $('section-staff').hidden = false;
-        const body = $('staffBody');
+        if (handleError(r)) { body.textContent = ''; return; }
         body.textContent = '';
         const rows = r.data.data || [];
         S.staffLast = (r.data.meta && r.data.meta.last_page) || 1;

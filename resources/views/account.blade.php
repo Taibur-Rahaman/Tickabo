@@ -64,6 +64,15 @@
                     <p class="muted">No orders yet.</p>
                 @endforelse
             @endif
+            @if($orders === null)
+                {{-- Skeleton loading placeholders (audit #1): grey pulsing blocks matching the
+                     order-card shape. Only rendered when the server did not already render real
+                     orders; account.js shows this section on sign-in, and render() replaces
+                     #orderList wholesale once the first fetch resolves. --}}
+                <div class="skel-card" aria-hidden="true"><div class="skel skel-line skel-w40"></div><div class="skel skel-line skel-w80"></div><div class="skel skel-line skel-w60"></div></div>
+                <div class="skel-card" aria-hidden="true"><div class="skel skel-line skel-w40"></div><div class="skel skel-line skel-w80"></div><div class="skel skel-line skel-w60"></div></div>
+                <div class="skel-card" aria-hidden="true"><div class="skel skel-line skel-w40"></div><div class="skel skel-line skel-w80"></div><div class="skel skel-line skel-w60"></div></div>
+            @endif
         </div>
     </section>
 </main>

@@ -4,3 +4,15 @@
 .tag { font-size: .8rem; font-weight: 700; border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; }
 .card ul { margin: 8px 0 0; padding-left: 18px; }
 .card a { color: #7aa7ff; }
+
+/* Skeleton loading placeholders (audit #1): grey pulsing blocks matching the order-card
+   shape, shown until the first fetch resolves. account.js shows them on sign-in and
+   render() replaces #orderList wholesale, which removes them. */
+.skel { display: block; border-radius: 6px; background: var(--line); animation: skel-pulse 1.2s ease-in-out infinite; }
+.skel-line { height: 14px; margin: 8px 0; }
+.skel-w40 { width: 40%; }
+.skel-w60 { width: 60%; }
+.skel-w80 { width: 80%; }
+.skel-card { border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin: 12px 0; background: var(--panel); }
+@keyframes skel-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+@media (prefers-reduced-motion: reduce) { .skel { animation: none; } }

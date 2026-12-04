@@ -77,7 +77,15 @@
             const [ordersRes, ticketsRes] = await Promise.all([api('/orders'), api('/tickets')]);
             render(ordersRes.data || [], ticketsRes.data || []);
         } catch (err) {
-            if (err.message !== 'unauthorized') banner('Could not load your orders. Check your connection and try again.', 'bad');
+            if (err.message !== 'unauthorized') {
+                banner('Could not load your orders. Check your connection and try again.', 'bad');
+                // The skeleton cards were shown on sign-in (see the login handler); hide
+                // them again so the sign-in form — not a stuck loading state — is what
+                // the customer sees. The token stays in memory, so signing in again retries.
+                $('view-account').hidden = true;
+                $('view-login').hidden = false;
+                $('logoutBtn').hidden = true;
+            }
         }
     }
 
@@ -100,6 +108,11 @@
         try { data = await res.json(); } catch (err) { /* empty */ }
         if (!res.ok || !data.token) { banner('Invalid credentials.', 'bad'); return; }
         S.token = data.token;
+        // Skeleton (audit #1): show the placeholder cards already in #orderList while the
+        // first fetch resolves; render() replaces #orderList wholesale, which removes them.
+        $('view-login').hidden = true;
+        $('view-account').hidden = false;
+        $('logoutBtn').hidden = false;
         await loadAccount();
     });
 

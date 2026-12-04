@@ -54,6 +54,12 @@
                 <div id="queueApprovalsSoon" class="soon-card"><b>Event approvals</b><span class="tag">Coming soon</span><p class="muted small">Requests to open an event, with the admin-set fee — Phase 3.1, not merged yet.</p></div>
                 <div id="queueApplicantsLive" class="queue-card" hidden><b>Organizer applicants</b><p class="muted small"><span id="applicantsCount"></span> · <a href="/admin/organizer-applications">Open the queue</a></p></div>
                 <div id="queueApplicantsSoon" class="soon-card"><b>Organizer applicants</b><span class="tag">Coming soon</span><p class="muted small">Organizer signups with ID proof — Phase 3.2, not merged yet.</p></div>
+                {{-- Skeleton loading placeholders (audit #1): grey pulsing blocks matching the
+                     queue-card shape. loadQueues shows one per queue while its first fetch
+                     resolves and hides it on every exit path (live, Coming Soon, or no grant),
+                     so the Coming Soon card is never shown as a loading state. --}}
+                <div id="queueApprovalsSkel" class="skel-card" aria-hidden="true" hidden><div class="skel skel-line skel-w60"></div><div class="skel skel-line skel-w80"></div></div>
+                <div id="queueApplicantsSkel" class="skel-card" aria-hidden="true" hidden><div class="skel skel-line skel-w60"></div><div class="skel skel-line skel-w80"></div></div>
             </div>
         </section>
 
@@ -78,7 +84,14 @@
             <div class="scroll">
                 <table class="table" id="usersTable">
                     <thead><tr><th>Name</th><th>Email</th><th>Status</th><th>Roles</th><th>Joined</th><th>Change role</th></tr></thead>
-                    <tbody id="usersBody"></tbody>
+                    <tbody id="usersBody">
+                        {{-- Skeleton rows (audit #1): shown until the first fetch resolves; the
+                             loader unhides this section before fetching and clears the body
+                             when real rows arrive. --}}
+                        <tr class="skel-row" aria-hidden="true"><td colspan="6"><div class="skel skel-line"></div></td></tr>
+                        <tr class="skel-row" aria-hidden="true"><td colspan="6"><div class="skel skel-line"></div></td></tr>
+                        <tr class="skel-row" aria-hidden="true"><td colspan="6"><div class="skel skel-line"></div></td></tr>
+                    </tbody>
                 </table>
             </div>
             <div class="pager">
@@ -104,7 +117,12 @@
             <div class="scroll">
                 <table class="table" id="devicesTable">
                     <thead><tr><th>Name</th><th>Organizer</th><th>Status</th><th>Public key</th><th>Approved</th><th>Last seen</th><th>Actions</th></tr></thead>
-                    <tbody id="devicesBody"></tbody>
+                    <tbody id="devicesBody">
+                        {{-- Skeleton rows (audit #1): shown until the first fetch resolves; see usersBody. --}}
+                        <tr class="skel-row" aria-hidden="true"><td colspan="7"><div class="skel skel-line"></div></td></tr>
+                        <tr class="skel-row" aria-hidden="true"><td colspan="7"><div class="skel skel-line"></div></td></tr>
+                        <tr class="skel-row" aria-hidden="true"><td colspan="7"><div class="skel skel-line"></div></td></tr>
+                    </tbody>
                 </table>
             </div>
             <div class="pager">
@@ -119,7 +137,12 @@
             <div class="scroll">
                 <table class="table" id="activityTable">
                     <thead><tr><th>When</th><th>Action</th><th>Result</th><th>Actor</th><th>Resource</th></tr></thead>
-                    <tbody id="activityBody"></tbody>
+                    <tbody id="activityBody">
+                        {{-- Skeleton rows (audit #1): shown until the first fetch resolves; see usersBody. --}}
+                        <tr class="skel-row" aria-hidden="true"><td colspan="5"><div class="skel skel-line"></div></td></tr>
+                        <tr class="skel-row" aria-hidden="true"><td colspan="5"><div class="skel skel-line"></div></td></tr>
+                        <tr class="skel-row" aria-hidden="true"><td colspan="5"><div class="skel skel-line"></div></td></tr>
+                    </tbody>
                 </table>
             </div>
             <div class="pager">
@@ -137,7 +160,12 @@
             <div class="scroll">
                 <table class="table" id="connectTable">
                     <thead><tr><th>Person</th><th>Phone</th><th>Code</th><th>Asked for</th><th>Status</th><th>Actions</th></tr></thead>
-                    <tbody id="connectBody"></tbody>
+                    <tbody id="connectBody">
+                        {{-- Skeleton rows (audit #1): shown until the first fetch resolves; see usersBody. --}}
+                        <tr class="skel-row" aria-hidden="true"><td colspan="6"><div class="skel skel-line"></div></td></tr>
+                        <tr class="skel-row" aria-hidden="true"><td colspan="6"><div class="skel skel-line"></div></td></tr>
+                        <tr class="skel-row" aria-hidden="true"><td colspan="6"><div class="skel skel-line"></div></td></tr>
+                    </tbody>
                 </table>
             </div>
             <div class="pager">
@@ -152,7 +180,12 @@
             <div class="scroll">
                 <table class="table" id="staffTable">
                     <thead><tr><th>Staff</th><th>Event</th><th>Gate</th><th>Device</th><th>Status</th><th>Actions</th></tr></thead>
-                    <tbody id="staffBody"></tbody>
+                    <tbody id="staffBody">
+                        {{-- Skeleton rows (audit #1): shown until the first fetch resolves; see usersBody. --}}
+                        <tr class="skel-row" aria-hidden="true"><td colspan="6"><div class="skel skel-line"></div></td></tr>
+                        <tr class="skel-row" aria-hidden="true"><td colspan="6"><div class="skel skel-line"></div></td></tr>
+                        <tr class="skel-row" aria-hidden="true"><td colspan="6"><div class="skel skel-line"></div></td></tr>
+                    </tbody>
                 </table>
             </div>
             <div class="pager">
