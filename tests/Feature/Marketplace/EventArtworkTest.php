@@ -155,7 +155,7 @@ class EventArtworkTest extends TestCase
 
         $this->upload($super, $this->adminUrl(slot: 'promo'), $this->image(1600, 1000, 'jpg'))->assertCreated()
             ->assertJsonPath('data.slots.promo.has_upload', true);
-        $this->assertMatchesRegularExpression('#^event-artwork/'.$this->event->id.'/promo/[A-Za-z0-9]{32}\.jpg$#', $this->event->fresh()->artwork_promo_path);
+        $this->assertMatchesRegularExpression('#^event-artwork/'.$this->event->id.'/promo/[A-Za-z0-9]{32}\.webp$#', $this->event->fresh()->artwork_promo_path);
         // The code is accepted in any letter case; the event id works too.
         $this->upload($granted, '/api/admin/events/'.strtolower($this->event->public_code).'/artwork/footer', $this->image(1400, 100))->assertCreated();
         $this->as($granted)->getJson('/api/admin/events/'.$this->event->id.'/artwork')->assertOk()
@@ -217,7 +217,7 @@ class EventArtworkTest extends TestCase
     {
         $this->upload($this->host, $this->organizerUrl(slot: 'header'), $this->image(900, 900, 'jpg'))->assertCreated();
         $path = $this->event->fresh()->artwork_header_path;
-        $this->assertStringEndsWith('.jpg', $path);
+        $this->assertStringEndsWith('.webp', $path);
         $this->assertSame([900, 900], array_slice(getimagesizefromstring(Storage::disk(ArtworkStore::disk())->get($path)), 0, 2));
 
         // Wider than the stored maximum: scaled down, never rejected.
@@ -225,17 +225,17 @@ class EventArtworkTest extends TestCase
         $this->assertSame([1600, 1000], array_slice(getimagesizefromstring(Storage::disk(ArtworkStore::disk())->get($this->event->fresh()->artwork_promo_path)), 0, 2));
     }
 
-    public function test_webp_is_re_encoded_to_jpeg(): void
+    public function test_webp_is_re_encoded_to_webp(): void
     {
         if (! function_exists('imagewebp') || ! function_exists('imagecreatefromwebp')) {
             $this->markTestSkipped('This PHP build has no WebP support in GD.');
         }
         $this->upload($this->host, $this->organizerUrl(slot: 'footer'), $this->image(1400, 100, 'webp'))->assertCreated();
         $path = $this->event->fresh()->artwork_footer_path;
-        $this->assertStringEndsWith('.jpg', $path);
-        $this->assertSame(IMAGETYPE_JPEG, getimagesizefromstring(Storage::disk(ArtworkStore::disk())->get($path))[2]);
+        $this->assertStringEndsWith('.webp', $path);
+        $this->assertSame(IMAGETYPE_WEBP, getimagesizefromstring(Storage::disk(ArtworkStore::disk())->get($path))[2]);
         $this->app['auth']->forgetGuards();
-        $this->get('/artwork/'.$this->event->public_code.'/footer')->assertOk()->assertHeader('Content-Type', 'image/jpeg');
+        $this->get('/artwork/'.$this->event->public_code.'/footer')->assertOk()->assertHeader('Content-Type', 'image/webp');
     }
 
     public function test_uploads_are_refused_cleanly_when_gd_is_missing(): void
@@ -357,7 +357,7 @@ class EventArtworkTest extends TestCase
             ->assertJsonPath('data.artwork.hero_background.recommended', ['width' => 1920, 'height' => 720])
             ->assertJsonPath('data.artwork.header.has_upload', false);
         $path = HomepageContent::siteArtworkPath('hero_background');
-        $this->assertMatchesRegularExpression('#^site-artwork/hero_background/[A-Za-z0-9]{32}\.jpg$#', $path);
+        $this->assertMatchesRegularExpression('#^site-artwork/hero_background/[A-Za-z0-9]{32}\.webp$#', $path);
         $this->assertStringNotContainsString('<?php', $disk->get($path));
 
         $this->app['auth']->forgetGuards();
@@ -365,7 +365,7 @@ class EventArtworkTest extends TestCase
         $html = $this->get('/')->assertOk()->getContent();
         $this->assertStringContainsString('<img class="hero-bg" src="'.$url.'" alt="" data-art-slot="hero_background">', $html);
         $this->assertStringContainsString('hero--bg', $html);
-        $this->get('/artwork/site/hero_background')->assertOk()->assertHeader('Content-Type', 'image/jpeg');
+        $this->get('/artwork/site/hero_background')->assertOk()->assertHeader('Content-Type', 'image/webp');
 
         // A site default for the header slot: used by the page while the featured event has no header of its own.
         $this->upload($super, '/api/admin/homepage/artwork/header', $this->image(1400, 560))->assertCreated();

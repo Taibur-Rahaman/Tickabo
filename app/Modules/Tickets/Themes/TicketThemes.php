@@ -146,7 +146,7 @@ final class TicketThemes
 
     public static function isBackgroundPath(string $path): bool
     {
-        return (bool) preg_match('#^ticket-backgrounds/[0-9a-f-]{36}/[A-Za-z0-9]{32}\.(png|jpg)$#', $path);
+        return (bool) preg_match('#^ticket-backgrounds/[0-9a-f-]{36}/[A-Za-z0-9]{32}\.(png|jpg|webp)$#', $path);
     }
 
     /**
@@ -405,7 +405,7 @@ final class TicketThemes
     /** Average relative luminance of the stored banner image (0 = black, 1 = white), or null. */
     private static function bannerLuminance(string $path): ?float
     {
-        if (! function_exists('imagecreatefromstring') || ! preg_match('#^ticket-banners/[0-9a-f-]{36}/[A-Za-z0-9]{32}\.(png|jpg)$#', $path)) {
+        if (! function_exists('imagecreatefromstring') || ! preg_match('#^ticket-banners/[0-9a-f-]{36}/[A-Za-z0-9]{32}\.(png|jpg|webp)$#', $path)) {
             return null;
         }
         $disk = \Illuminate\Support\Facades\Storage::disk(config('ticket_themes.banner.disk'));

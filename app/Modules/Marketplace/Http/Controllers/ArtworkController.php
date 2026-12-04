@@ -63,7 +63,7 @@ final class ArtworkController
     private static function image(string $path): Response
     {
         return response((string) Storage::disk(ArtworkStore::disk())->get($path), 200, [
-            'Content-Type' => str_ends_with($path, '.png') ? 'image/png' : 'image/jpeg',
+            'Content-Type' => str_ends_with($path, '.webp') ? 'image/webp' : (str_ends_with($path, '.png') ? 'image/png' : 'image/jpeg'),
             // The page links each image with ?v=<hash of the stored name>, so a new upload is a new URL.
             'Cache-Control' => 'public, max-age=600',
             'X-Content-Type-Options' => 'nosniff',
