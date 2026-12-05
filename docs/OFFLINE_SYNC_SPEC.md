@@ -112,3 +112,18 @@ Additive only; `v` stays 1.
 - Snapshot payload adds `event_ends_at`, `validation_grace_minutes` and `validation_cutoff_at` (ISO-8601 UTC, or null when the event has no end time).
 - The scanner refuses a scan when its clock is after `validation_cutoff_at`, and queues it with `local_result: "event_ended"` (now accepted by `/api/scanner/sync` next to `accepted`, `already_used`, `invalid`). Such an event comes back as outcome `recorded`, result `event_ended`.
 - On sync the server re-checks any `accepted` event against the event's current cutoff. Past it: outcome `rejected`, result `event_ended`, reason `offline_accepted_after_cutoff`, kept for review. A snapshot without `validation_cutoff_at` keeps the previous rules.
+
+### 10.2 Category–gate map seam — OD-049 (Phase 3B note; the map itself is owned by OD-049, not this patch)
+
+Additive only; `v` stays 1. No payload change is needed for the map to ride along:
+- The snapshot payload is one signed JSON object; the client verifies the signature over the whole
+  bytes and then reads only the keys it knows (`core.js verifySnapshot` ignores unknown keys), and the
+  server decodes the whole payload and reads keys individually (`SnapshotService::verify`). A new key
+  therefore travels inside the existing signed payload without a version bump, and a snapshot without
+  the key keeps the old rules.
+- OD-049's map rides this way: `gate_map` (`ticket_type_id` => gate ids, only types that have bindings)
+  plus each ticket entry's `type_id`. The scanner refuses a wrong-gate scan while offline; the server
+  re-checks the binding on sync and its answer is the one that counts — exactly the OD-032 pattern above.
+- This patch (Phase 3B ticket loading + offline sync) adds no category–gate check itself: no `gate_map`
+  key, no `type_id`, no client or server gate decision. If OD-049 lands first, this patch still applies
+  (it touches neither `SnapshotService`, `core.js` nor `OfflineSyncService`).

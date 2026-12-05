@@ -150,6 +150,67 @@ class OfflineSyncTest extends TestCase
         $this->sync($staffB, $devB, $snapB, [$eB])->assertJsonPath('results.0.outcome', 'conflict');
     }
 
+    /**
+     * Phase 3B: the same device scans the same ticket offline twice with local_result 'accepted'
+     * both times — e.g. its local-used mark was lost when the snapshot refreshed before the first
+     * scan synced. The server must still admit the ticket exactly once: the second event is a
+     * conflict (already_used), never a second entry. (The device-side repeat — local_result
+     * 'already_used' — is already covered by PwaWireContractTest step 5.)
+     */
+    public function test_same_device_repeat_offline_accept_is_a_conflict_not_a_second_entry(): void
+    {
+        [$event, $gate, , $ticket, $cred, $staff, $dev] = $this->world();
+        $snap = $this->snapshotFor($staff, $dev, $event, $gate);
+        $first = $this->offlineEvent($dev, $snap, $staff, $event, $gate, $cred);
+        $repeat = $this->offlineEvent($dev, $snap, $staff, $event, $gate, $cred, at: now()->addSeconds(10)->toIso8601ZuluString('millisecond'));
+
+        $firstScanId = $this->sync($staff, $dev, $snap, [$first])->assertJsonPath('results.0.outcome', 'accepted')->json('results.0.scan_id');
+        $this->sync($staff, $dev, $snap, [$repeat])->assertJsonPath('results.0.outcome', 'conflict')->assertJsonPath('results.0.result', 'already_used');
+
+        $rows = ValidationEvent::query()->where('ticket_id', $ticket->id)->get();
+        $this->assertCount(2, $rows, 'both offline events are retained');
+        $this->assertSame(1, $rows->whereNotNull('authoritative_ticket_id')->count(), 'exactly one entry counts');
+        $this->assertSame($firstScanId, $ticket->fresh()->consumed_validation_event_id);
+        $this->assertSame(Ticket::STATUS_CONSUMED, $ticket->fresh()->status);
+        $conflict = $rows->firstWhere('client_event_id', $repeat['client_event_id']);
+        $this->assertSame('conflict', $conflict->reconciliation_status);
+        $this->assertTrue($conflict->needs_review);
+    }
+
+    /**
+     * Phase 3B (OD-007): first consumption RECORDED CENTRALLY stays authoritative — device clocks
+     * never overturn the winner. The later-occurring scan syncs FIRST and wins; the earlier-occurring
+     * scan syncs second and is a conflict, even though its device time is earlier (its evidence
+     * records device_claims_earlier, informational only). Together with
+     * test_offline_duplicate_entry_is_kept_as_conflict_flagged_and_audited_never_deleted (earlier
+     * scan synced first wins) this pins both sync orders to one entry.
+     */
+    public function test_later_scan_synced_first_wins_earlier_scan_synced_second_is_a_conflict(): void
+    {
+        [$event, $gateA, $gateB, $ticket, $cred, $staffA, $devA] = $this->world();
+        $staffB = $this->user(Role::STAFF);
+        $devB = $this->device();
+        $this->assign($staffB, $event, $gateB, $devB['device']);
+        $snapA = $this->snapshotFor($staffA, $devA, $event, $gateA);
+        $snapB = $this->snapshotFor($staffB, $devB, $event, $gateB);
+
+        $earlier = $this->offlineEvent($devA, $snapA, $staffA, $event, $gateA, $cred, at: now()->toIso8601ZuluString('millisecond'));
+        $later = $this->offlineEvent($devB, $snapB, $staffB, $event, $gateB, $cred, at: now()->addSeconds(40)->toIso8601ZuluString('millisecond'));
+
+        $winnerScanId = $this->sync($staffB, $devB, $snapB, [$later])->assertJsonPath('results.0.outcome', 'accepted')->json('results.0.scan_id');
+        $this->sync($staffA, $devA, $snapA, [$earlier])->assertJsonPath('results.0.outcome', 'conflict')->assertJsonPath('results.0.result', 'already_used');
+
+        $rows = ValidationEvent::query()->where('ticket_id', $ticket->id)->get();
+        $this->assertCount(2, $rows, 'both offline events are retained');
+        $this->assertSame(1, $rows->whereNotNull('authoritative_ticket_id')->count(), 'exactly one entry counts');
+        $this->assertSame($winnerScanId, $ticket->fresh()->consumed_validation_event_id);
+        $loser = $rows->firstWhere('client_event_id', $earlier['client_event_id']);
+        $this->assertSame('conflict', $loser->reconciliation_status);
+        $this->assertTrue($loser->needs_review);
+        $this->assertTrue($loser->evidence['device_claims_earlier'], 'the earlier device time is recorded, not acted on');
+        $this->assertDatabaseHas('audit_logs', ['action' => 'validation.offline_conflict', 'resource_id' => $ticket->id]);
+    }
+
     public function test_tampered_event_or_forged_snapshot_cannot_consume(): void
     {
         [$event, $gate, , $ticket, $cred, $staff, $dev] = $this->world();

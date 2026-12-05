@@ -142,7 +142,12 @@ class CustomerAccountPageTest extends TestCase
 
         $this->assertStringNotContainsString($this->rawCredential, $html);
         $this->assertStringNotContainsString('commission', $html);
-        $this->assertStringNotContainsString('fee', $html);
+        // P3B-2 fix: 'fee' as a bare substring also matches the hex HMAC in the signed
+        // PDF URLs (e.g. signature=...89fee5... — ~1.4% of signatures contain 'fee'),
+        // a time-dependent flake, not fee copy. Match the word itself, like
+        // EventListPageTest's FORBIDDEN_PATTERNS (/\bfees?\b/iu): real copy such as
+        // "platform fee" / "service fee" still fails, hex inside a signature does not.
+        $this->assertDoesNotMatchRegularExpression('/\bfees?\b/i', $html);
     }
 
     public function test_sign_out_revokes_the_server_token(): void
