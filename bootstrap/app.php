@@ -2,6 +2,7 @@
 
 use App\Modules\Identity\Http\Middleware\AuthenticateDevice;
 use App\Modules\Identity\Http\Middleware\EnsureActiveUser;
+use App\Modules\Identity\Http\Middleware\PanelShell;
 use App\Modules\Identity\Http\Middleware\SetLocale;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -23,6 +24,8 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'active' => EnsureActiveUser::class,
             'device' => AuthenticateDevice::class,
+            // PATCH-13: panel pages answer the login shell to anonymous visitors, the panel to a bearer token.
+            'panel.shell' => PanelShell::class,
         ]);
         // Bearer-token API: no redirect to a login page for unauthenticated API calls.
         $middleware->redirectGuestsTo(fn (Request $request) => $request->is('api/*') ? null : '/');

@@ -13,8 +13,9 @@ use Illuminate\Http\Response;
  * role with GET /api/auth/me, and goes to the ?next= destination — allow-listed to /admin/*
  * paths only, default config('tickabo.admin.login_default_destination'). The shell itself
  * grants nothing: the admin APIs enforce Super Admin / Admin-with-grant on every call, so a
- * customer signing in here still gets 403 from them. The bearer token lives in memory only
- * (never Web Storage, never a URL), so leaving this page asks to sign in again.
+ * customer signing in here still gets 403 from them. PATCH-13: an admin's token joins the shared panel session
+ * (/panel-assets/session.js, encrypted in IndexedDB, never Web Storage, never a URL), so the ?next= page opens
+ * already signed in.
  *
  * No existing admin shell was rewired to it: /refund-requests serves organizers too (they must
  * never use the admin-only shell) and /payout-requests would loop — with an in-memory-only

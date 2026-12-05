@@ -571,8 +571,13 @@ class PayoutRequestTest extends TestCase
 
         $res = $this->guest()->get('/payout-requests')->assertOk();
         $html = $res->getContent();
-        $this->assertStringContainsString('id="payoutTable"', $html);
         $this->assertStringContainsString('id="loginForm"', $html);
+        // PATCH-13: an anonymous visitor gets the login shell only; the table comes with an admin's bearer token.
+        $this->assertStringNotContainsString('id="payoutTable"', $html, 'no panel markup in the anonymous shell');
+        $signedIn = $this->panelPage('/payout-requests', $this->user(Role::SUPER_ADMIN))->assertOk()->getContent();
+        $this->assertStringContainsString('id="payoutTable"', $signedIn);
+        $this->assertStringNotContainsString('Dhaka Live', $signedIn, 'the panel markup holds no data either: it comes from the API');
+        $this->assertStringNotContainsString('01711', $signedIn);
         $this->assertStringContainsString('/payout-assets/payout-requests.js', $html);
         $this->assertStringContainsString('/payout-assets/payout-requests.css', $html);
         $this->assertStringContainsString('Forgot your password?', $html);

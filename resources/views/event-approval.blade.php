@@ -8,6 +8,7 @@
     {{-- Organizer event-approval page (Phase 3.1, OD-037). Non-secret runtime config only. --}}
     {{-- All data comes from the authenticated API after sign-in; the page itself holds nothing. --}}
     <meta name="tickabo-api" content="{{ $apiBase }}">
+    @include('panel.session')
     <meta name="tickabo-event" content="{{ $eventId }}">
     <link rel="stylesheet" href="/history-assets/history.css">
     <link rel="stylesheet" href="/approval-assets/event-approvals.css">
@@ -34,7 +35,7 @@
         <p class="muted small"><a href="/reset-password">Forgot your password?</a></p>
     </section>
 
-    <section id="view-status" hidden>
+    <section id="view-status" data-panel-part hidden>@if($signedIn)
         <h2>Event approval</h2>
         <p class="muted small">Every new event needs platform approval before it can be published. Request approval below; the platform owner contacts you manually about the fee, then approves.</p>
         <div id="statusCard" class="card"></div>
@@ -42,6 +43,7 @@
             <p class="muted">No open request for this event yet.</p>
             <button class="btn primary" type="submit">Request approval</button>
         </form>
+    @endif
     </section>
 </main>
 </body>

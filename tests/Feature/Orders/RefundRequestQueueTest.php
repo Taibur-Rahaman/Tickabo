@@ -245,6 +245,10 @@ class RefundRequestQueueTest extends TestCase
     public function test_the_page_renders_the_queue_shell(): void
     {
         $html = $this->get('/refund-requests')->assertOk()->getContent();
+        // PATCH-13: an anonymous visitor gets the login shell only; the queue comes with a bearer token.
+        $this->assertStringContainsString('id="loginForm"', $html);
+        $this->assertStringNotContainsString('id="queueTable"', $html, 'no panel markup in the anonymous shell');
+        $html = $this->panelPage('/refund-requests', $this->user(Role::SUPER_ADMIN))->assertOk()->getContent();
         $this->assertStringContainsString('id="queueTable"', $html);
         $this->assertStringContainsString('/refund-assets/refund-queue.js', $html);
         $this->assertStringContainsString('/refund-assets/refund-queue.css', $html);

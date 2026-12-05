@@ -1,5 +1,7 @@
 /* Tickabo theme-select picker (OD-042, Fix 2). Vanilla JS, no build step.
- * The bearer token lives in memory only (never Web Storage, never a URL): reloading the page asks to sign in again.
+ * PATCH-13: the sign-in is the shared panel session (/panel-assets/session.js): one sign-in survives reloads, other
+ * panels and tabs (token AES-GCM encrypted in IndexedDB, never Web Storage, never a URL). This page is a login
+ * shell until session.js mounts its signed-in markup with the token.
  * One theme per event: the organizer picks their own event's theme; an admin changes any event's theme from this
  * same page — the role check after sign-in picks the organizer or the admin API. All data comes from the API.
  * Gradients are server-provided (hex only); they are applied through the CSSOM, never as markup.
@@ -22,6 +24,12 @@
     function show(id) {
         ['view-login', 'view-picker'].forEach((v) => { $(v).hidden = v !== id; });
         $('logoutBtn').hidden = id !== 'view-picker';
+    }
+
+    // PATCH-13: the server answered 401, so this token is dead everywhere: drop it from the shared session too.
+    function expiredOut() {
+        TickaboSession.expired(S.token);
+        signedOut(TickaboSession.refusal(401));
     }
 
     function signedOut(msg) {
@@ -55,7 +63,7 @@
     }
 
     function handleError(r) {
-        if (r.status === 401) { signedOut('Your sign-in expired. Please sign in again.'); return true; }
+        if (r.status === 401) { expiredOut(); return true; }
         if (r.status === 403) { banner('This account cannot change this event\u2019s theme.', 'bad'); return true; }
         if (r.status === 422) { banner((r.data && r.data.message) || 'Check the colours (hex #RRGGBB).', 'warn'); return true; }
         if (r.status === 429) { banner('Too many requests. Wait a minute.', 'warn'); return true; }
@@ -444,7 +452,15 @@
             S.token = null;
             const r = await api('/auth/login', { method: 'POST', body: { email, password, token_name: 'event-theme' } });
             if (r.status !== 200 || !r.data.token) return banner(r.status === 429 ? 'Too many attempts. Wait a minute.' : 'Sign-in failed.', 'bad');
-            S.token = r.data.token;
+            const s = await TickaboSession.adopt(r.data);
+            if (s.status !== 200) return signedOut(TickaboSession.refusal(s.status));
+            await enter(s.token);
+        } catch (e) { banner('No connection.', 'warn'); }
+    }
+
+    async function enter(token) {
+        S.token = token;
+        try {
             const me = await api('/auth/me');
             if (handleError(me)) return;
             const profile = me.data.data || {};
@@ -452,7 +468,8 @@
             S.isAdmin = roles.includes('super_admin') || roles.includes('admin');
             const isOrganizer = roles.includes('organizer');
             if (!S.isAdmin && !isOrganizer) {
-                await api('/auth/logout', { method: 'POST' }).catch(() => {});
+                // PATCH-13: refuse the page, keep the browser's sign-in (it is shared with the other pages; revoking
+                // it here would sign this account out of /account too). The API refuses this account anyway.
                 return signedOut('This page is for organizers and admins only.');
             }
             $('who').textContent = profile.name || '';
@@ -467,13 +484,13 @@
     }
 
     async function logout() {
-        try { if (S.token) await api('/auth/logout', { method: 'POST' }); } catch (e) { /* offline */ }
+        S.token = null;
+        await TickaboSession.signOut(); // revokes the token on the server, forgets it, signs out the other tabs
         signedOut();
     }
 
-    document.addEventListener('DOMContentLoaded', () => {
-        $('loginForm').addEventListener('submit', login);
-        $('logoutBtn').addEventListener('click', logout);
+    // The panel's elements arrive with the mount (they are not in the login shell): wire them each time.
+    TickaboSession.onMount(() => {
         $('displayForm').addEventListener('submit', saveDisplay);
         $('printBtn').addEventListener('click', printPreview);
         $('saveDesignBtn').addEventListener('click', saveForCategory);
@@ -488,5 +505,11 @@
                 layout: $('customLayout').value,
             });
         });
+    });
+
+    document.addEventListener('DOMContentLoaded', () => {
+        $('loginForm').addEventListener('submit', login);
+        $('logoutBtn').addEventListener('click', logout);
+        TickaboSession.start(enter, signedOut);
     });
 })();

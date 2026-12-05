@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\URL;
  * P1 (minimal): the customer's own orders + tickets list (GET /account).
  *
  * Same shell pattern as Task 24 (GET /account/tickets/{code}): no session/cookie/CSRF, the bearer
- * token lives in memory only, and the sign-in form is inline. A visitor without a bearer token gets
+ * token lives in the shared panel session (PATCH-13: /panel-assets/session.js), and the sign-in form is inline. A visitor without a bearer token gets
  * the sign-in shell and sees no order or ticket data at all. A signed-in customer gets the list
  * rendered server-side (the same fields GET /api/orders and GET /api/tickets return — no new
  * endpoint, no API change); after an in-page sign-in the JS fetches those two endpoints and

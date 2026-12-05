@@ -9,7 +9,11 @@
          /api/organizer/* endpoints. The two "signed-in" metas are only present on the response to a request that
          carried an organizer's bearer token (see OrganizerDashboardController). --}}
     <meta name="tickabo-api" content="{{ $apiBase }}">
+    @include('panel.session')
     <meta name="tickabo-panel" content="{{ $panelUrl }}">
+    {{-- PATCH-13: both URLs share one markup, so session.js always mounts from /organizer (an event page that is
+         someone else's answers 403, which must not stop the dashboard itself from mounting). --}}
+    <meta name="tickabo-mount" content="{{ $panelUrl }}">
     @if ($eventCode)
         <meta name="tickabo-event-code" content="{{ $eventCode }}">
     @endif
@@ -57,11 +61,11 @@
             <label>Password <input id="loginPassword" class="input" type="password" autocomplete="current-password" required></label>
             <button class="btn primary" type="submit">Sign in</button>
         </form>
-        <p class="muted small">You stay signed in until you close or reload this page.</p>
+        <p class="muted small">You stay signed in on this browser until you sign out (or the sign-in expires).</p>
     </section>
 
     {{-- ---------------------------------------------------------------- dashboard --}}
-    <section id="view-dashboard" hidden>
+    <section id="view-dashboard" data-panel-part hidden>@if($signedIn)
         <h1>Your events</h1>
         <p id="eventsInfo" class="lead muted"></p>
 
@@ -162,10 +166,11 @@
                 </div>
             </aside>
         </div>
+    @endif
     </section>
 
     {{-- ---------------------------------------------------------------- one event --}}
-    <section id="view-event" hidden>
+    <section id="view-event" data-panel-part hidden>@if($signedIn)
         <p><a id="backLink" class="back" href="{{ $panelUrl }}">All events</a></p>
         <h1 id="evTitle"></h1>
         <p class="tags">
@@ -452,11 +457,12 @@
                 <div class="actions"><button id="gatewaysSave" class="btn primary" type="submit">Save payment gateways</button></div>
             </form>
         </div>
+    @endif
     </section>
 </main>
 
 {{-- One shared dialog for every action that needs a written reason (revoking a Gate Code or a staff member, declining a connect request). --}}
-<dialog id="reasonDialog" class="dialog">
+<dialog id="reasonDialog" data-panel-part class="dialog">@if($signedIn)
     <form id="reasonForm" method="dialog" class="stack">
         <h2 id="reasonTitle"></h2>
         <p id="reasonText" class="muted small"></p>
@@ -466,6 +472,7 @@
             <button id="reasonCancel" class="btn ghost" type="button">Cancel</button>
         </div>
     </form>
+@endif
 </dialog>
 </body>
 </html>

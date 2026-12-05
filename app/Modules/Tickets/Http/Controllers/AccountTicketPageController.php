@@ -17,6 +17,10 @@ use Illuminate\Http\Response;
  * rendering as GET /api/tickets/{code}/view, from the same TicketRenderer and the same QR helpers;
  * another user's ticket and an unknown code both answer 404 with no hint either way.
  *
+ * PATCH-13: the same holder's bearer request marked "X-Tickabo-Panel: mount" (sent only by /panel-assets/session.js)
+ * gets this page's signed-in shell instead (customer nav + the empty ticket frame), so the persisted sign-in can be
+ * mounted here like on every other panel page; the ticket itself still comes from GET /api/tickets/{code}/view.
+ *
  * The raw QR credential is never in the HTML as text — only the rendered QR image carries it.
  * A consumed/refunded ticket shows its real status (TicketRenderer's notice) and no QR.
  */
@@ -33,9 +37,14 @@ final class AccountTicketPageController
         if ($user !== null && $user->isActive() && PublicCode::isValid('TK', 10, $code)) {
             $ticket = Ticket::query()->where('public_code', $code)->where('holder_user_id', $user->id)->first();
             if ($ticket !== null) {
-                return CustomerTicketController::htmlResponse($this->renderer->render($ticket));
+                // PATCH-13: session.js mounting the signed-in page into the login shell asks for the page itself
+                // (nav + the ticket frame, still no ticket data in it); any other bearer request gets the ticket.
+                if ($request->header('X-Tickabo-Panel') !== 'mount') {
+                    return CustomerTicketController::htmlResponse($this->renderer->render($ticket));
+                }
+            } else {
+                abort(404);
             }
-            abort(404);
         }
 
         return response()->view('account-ticket', [

@@ -8,6 +8,7 @@
     {{-- Task 27 (OD-034). Non-secret runtime config only. Every value comes from the Super Admin API after sign-in;
          the API returns booleans about credentials, never a password or a full merchant id. --}}
     <meta name="tickabo-api" content="{{ $apiBase }}">
+    @include('panel.session')
     <link rel="stylesheet" href="/history-assets/history.css">
     <link rel="stylesheet" href="/admin-assets/payment-gateways.css">
     <link rel="stylesheet" href="/panel-assets/nav.css">
@@ -23,8 +24,9 @@
 
 {{-- Phase 3.6 (OD-037): admin nav. Empty for visitors; the server fills it only for a signed-in Super Admin or
      Admin (nav.js asks for it with the bearer token after sign-in). Admin links only, never another role's. --}}
-<div id="panelNav" class="panel-nav-slot" data-nav-source="server" {{ $navArea === 'admin' ? '' : 'hidden' }}>
+<div id="panelNav" data-panel-part class="panel-nav-slot" data-nav-source="server" {{ $navArea === 'admin' ? '' : 'hidden' }}>@if($signedIn)
     @includeWhen($navArea === 'admin', 'nav.admin')
+@endif
 </div>
 
 <div id="banner" class="banner" hidden></div>
@@ -41,7 +43,7 @@
         <p class="muted small"><a href="/reset-password">Forgot your password?</a></p>
     </section>
 
-    <section id="view-list" hidden>
+    <section id="view-list" data-panel-part hidden>@if($signedIn)
         <h2>Gateways</h2>
         <p class="muted small">Sandbox first. A gateway can go live only after a passing sandbox test and with its live
             credentials re-entered. Events choose their own gateways from the enabled ones.</p>
@@ -51,9 +53,10 @@
                 <tbody id="listBody"></tbody>
             </table>
         </div>
+    @endif
     </section>
 
-    <section id="view-edit" hidden>
+    <section id="view-edit" data-panel-part hidden>@if($signedIn)
         <h2 id="editTitle">Gateway</h2>
         <p id="editNote" class="muted small"></p>
         <form id="editForm" class="grid" autocomplete="off">
@@ -88,6 +91,7 @@
             </div>
             <p id="testResult" class="muted small"></p>
         </form>
+    @endif
     </section>
 </main>
 </body>

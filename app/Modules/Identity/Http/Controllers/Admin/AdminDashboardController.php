@@ -9,7 +9,7 @@ use Illuminate\Http\Response;
 /**
  * Phase 3.4 — admin dashboard sample (owner: sample first, approve, then the rest).
  * Shell only: no data in the page, no session/cookie, sign-in through /api/auth/login,
- * bearer token in memory only. The three working sections (approval queues, users/roles,
+ * bearer token in the shared panel session (PATCH-13: the panel markup comes only with a valid token). The three working sections (approval queues, users/roles,
  * devices) are driven by the existing admin APIs from the shipped script.
  *
  * Phase 4 (shared nav): the dashboard renders the shared admin nav (nav.admin) from the

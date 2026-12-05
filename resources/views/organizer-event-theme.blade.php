@@ -8,6 +8,7 @@
     {{-- Theme-select picker (OD-042, Fix 2). Non-secret runtime config only. --}}
     {{-- All data comes from the authenticated API after sign-in; the page itself holds nothing. --}}
     <meta name="tickabo-api" content="{{ $apiBase }}">
+    @include('panel.session')
     <meta name="tickabo-event" content="{{ $eventId }}">
     <link rel="stylesheet" href="/history-assets/history.css">
     <link rel="stylesheet" href="/organizer-assets/event-theme.css">
@@ -34,7 +35,7 @@
         <p class="muted small"><a href="/reset-password">Forgot your password?</a></p>
     </section>
 
-    <section id="view-picker" hidden>
+    <section id="view-picker" data-panel-part hidden>@if($signedIn)
         <h2>Ticket theme</h2>
         <p class="muted small">Build the ticket in order below — a design is saved per ticket category, so each class of buyer sees its own design.</p>
         <p class="muted small"><a id="backLink" href="/organizer">← Back to the organizer dashboard</a></p>
@@ -141,6 +142,7 @@
         <h3>11 · Save template</h3>
         <p class="muted small">A design is saved per ticket category — save for VIP and VIP buyers see that design; save another for Premium and Premium buyers see theirs. Categories without a saved design use the event theme from step 2.</p>
         <button id="saveDesignBtn" class="btn primary" type="button">Save template for this category</button>
+    @endif
     </section>
 </main>
 </body>

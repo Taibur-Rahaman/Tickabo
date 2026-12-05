@@ -80,12 +80,16 @@ class PanelNavigationTest extends TestCase
     // ------------------------------------------------------------------ helpers
 
     /** GET a page as a browser would: anonymous, or with a real bearer token (never a session). */
-    private function page(string $path, ?User $as = null, ?string $token = null): TestResponse
+    /** $mount: the request /panel-assets/session.js makes to mount the signed-in page (PATCH-13). */
+    private function page(string $path, ?User $as = null, ?string $token = null, bool $mount = false): TestResponse
     {
         $this->app['auth']->forgetGuards();
         $this->flushHeaders();
         if ($as !== null || $token !== null) {
             $this->withToken($token ?? $as->createToken('nav-test')->plainTextToken);
+        }
+        if ($mount) {
+            $this->withHeader('X-Tickabo-Panel', 'mount');
         }
 
         return $this->get($path);
@@ -276,8 +280,12 @@ class PanelNavigationTest extends TestCase
 
     public function test_a_customer_on_the_account_ticket_page_sees_customer_links_only(): void
     {
-        // The page a customer's browser loads (sign-in happens in the page) carries the customer nav, hidden.
-        $html = $this->page($this->ticketPath())->assertOk()->getContent();
+        // PATCH-13: the page a visitor's browser loads is the login shell only: no nav, not even a hidden one.
+        $anonymous = $this->page($this->ticketPath())->assertOk()->getContent();
+        $this->assertNoNav($anonymous, 'anonymous on the account ticket page');
+        $this->assertSame(['/reset-password'], $this->anchors($anonymous), 'the shell links only to the reset page');
+        // The holder's signed-in page (what session.js mounts) carries the customer nav, hidden until shown.
+        $html = $this->page($this->ticketPath(), $this->holder, null, true)->assertOk()->getContent();
         $this->assertSame('customer', $this->navArea($html));
         // Rebase note: the original said the customer account page (/account) "is not in this base" — it
         // merged as PR #28 (customer account), so its link now renders.
@@ -463,9 +471,15 @@ class PanelNavigationTest extends TestCase
                 '/function '.$backToSignIn.'\(\w*\) \{\s*(?:stopSyncPoll\(\);\s*)?S\.token = null;[^}]*view-login\'\)\.hidden = false;[^}]*TickaboPanelNav\.hide\(\);/s', $js, $file
             );
             // logout() revokes the token on the server (best effort) and then goes back to the sign-in form.
-            $this->assertMatchesRegularExpression('/async function logout\(\) \{.*?\/auth\/logout.*?'.$backToSignIn.'\(/s', $js, $file);
+            // PATCH-13: the revoke is the shared session's signOut(), which POSTs /auth/logout (checked below).
+            $this->assertMatchesRegularExpression('/async function logout\(\) \{.*?TickaboSession\.signOut\(\).*?'.$backToSignIn.'\(/s', $js, $file);
             $this->assertDoesNotMatchRegularExpression('/(localStorage|sessionStorage)\s*\./', $js, "{$file}: the token never goes to Web Storage");
         }
+
+        $session = file_get_contents(public_path('panel-assets/session.js'));
+        $this->assertMatchesRegularExpression('/async signOut\(\) \{.*?revoke\(token\)/s', $session, 'signOut() revokes the token');
+        $this->assertMatchesRegularExpression("/async function revoke\(token\) \{.*?'\/auth\/logout'.*?method: 'POST'.*?Authorization: 'Bearer ' \+ token/s", $session, 'the revoke is POST /auth/logout with the token in the header');
+        $this->assertDoesNotMatchRegularExpression('/localStorage|sessionStorage|document\.cookie/', preg_replace('#/\*.*?\*/#s', '', $session), 'session.js never uses Web Storage or cookies');
 
         $nav = file_get_contents(public_path('panel-assets/nav.js'));
         $this->assertDoesNotMatchRegularExpression('/localStorage|sessionStorage|document\.cookie|indexedDB/', preg_replace('#/\*.*?\*/#s', '', $nav), 'nav.js keeps nothing');
@@ -483,7 +497,7 @@ class PanelNavigationTest extends TestCase
         $rendered = array_unique(array_merge(
             array_values($this->navLinks($this->page(self::HISTORY, $this->organizer)->getContent())),
             array_values($this->navLinks($this->page(self::GATEWAYS, $this->superAdmin)->getContent())),
-            array_values($this->navLinks($this->page($this->ticketPath())->getContent())),
+            array_values($this->navLinks($this->page($this->ticketPath(), $this->holder, null, true)->getContent())),
         ));
         // Rebase note: the original list predates two merges — the dashboard (/organizer, Phase 3.3,
         // just before this item in the serial) and the customer account page (/account, PR #28) — so
@@ -516,7 +530,7 @@ class PanelNavigationTest extends TestCase
             ['Dashboard' => '/admin', 'Home' => '/', 'Payment gateways' => '/admin/payment-gateways', 'Event approvals' => '/admin/event-approvals', 'Organizer applications' => '/admin/organizer-applications', 'Home page' => '/admin/homepage', 'Refund requests' => '/refund-requests', 'Payout requests' => '/payout-requests'],
             $this->navLinks($this->page(self::GATEWAYS, $this->superAdmin)->getContent())
         );
-        $this->assertSame(['My account' => '/account', 'Home' => '/'], $this->navLinks($this->page($this->ticketPath())->getContent()));
+        $this->assertSame(['My account' => '/account', 'Home' => '/'], $this->navLinks($this->page($this->ticketPath(), $this->holder, null, true)->getContent()));
     }
 
     public function test_the_payout_requests_page_shows_an_admin_the_admin_nav_with_its_link(): void
@@ -553,7 +567,7 @@ class PanelNavigationTest extends TestCase
         $this->assertSame(['Payment gateways' => '/admin/payment-gateways'], $this->navLinks($this->page(self::GATEWAYS, $this->superAdmin)->getContent()));
 
         config(['tickabo.navigation.customer.links' => [['label' => 'Refund queue', 'path' => '/refund-requests'], ['label' => 'Gateways', 'path' => '/admin/payment-gateways'], ['label' => 'Home', 'path' => '/']]]);
-        $this->assertSame(['Home' => '/'], $this->navLinks($this->page($this->ticketPath())->getContent()));
+        $this->assertSame(['Home' => '/'], $this->navLinks($this->page($this->ticketPath(), $this->holder, null, true)->getContent()));
     }
 
     public function test_the_nav_keeps_every_shell_inside_its_strict_content_security_policy(): void
@@ -565,10 +579,10 @@ class PanelNavigationTest extends TestCase
             // Phase 4 (shared nav): the two main dashboards are shells under the same CSP.
             self::ADMIN_DASHBOARD => [$this->admin, '/admin-assets/admin-dashboard.js'],
             self::ORGANIZER_DASHBOARD => [$this->organizer, '/organizer-assets/dashboard.js'],
-            $this->ticketPath() => [null, '/account-assets/account-ticket.js'],
+            $this->ticketPath() => [$this->holder, '/account-assets/account-ticket.js'],
         ];
         foreach ($views as $shell => [$user, $pageScript]) {
-            $res = $this->page($shell, $user)->assertOk();
+            $res = $this->page($shell, $user, null, true)->assertOk(); // PATCH-13: the signed-in (mounted) page
             $html = $res->getContent();
             $this->assertNotNull($this->navArea($html), $shell);
             $this->assertStringContainsString("script-src 'self'", (string) $res->headers->get('Content-Security-Policy'));

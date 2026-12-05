@@ -30,6 +30,11 @@ class EventApprovalPagesTest extends TestCase
 
         $html = $res->getContent();
         $this->assertStringContainsString('id="loginForm"', $html);
+        // PATCH-13: an anonymous visitor gets the login shell only; the panel markup comes with a bearer token.
+        $this->assertStringContainsString('<meta name="tickabo-session" content="shell">', $html);
+        $this->assertStringNotContainsString('id="queueBody"', $html, 'no panel markup in the anonymous shell');
+        $html = $this->panelPage('/admin/event-approvals', $this->user(Role::SUPER_ADMIN))->assertOk()->getContent();
+        $this->assertStringContainsString('<meta name="tickabo-session" content="signed-in">', $html);
         $this->assertStringContainsString('id="queueBody"', $html);
         $this->assertStringContainsString('/approval-assets/event-approvals.js', $html);
         $this->assertStringContainsString('/approval-assets/event-approvals.css', $html);
@@ -59,6 +64,11 @@ class EventApprovalPagesTest extends TestCase
 
         $html = $res->getContent();
         $this->assertStringContainsString('id="loginForm"', $html);
+        // PATCH-13: an anonymous visitor gets the login shell only; the panel markup comes with a bearer token.
+        $this->assertStringContainsString('<meta name="tickabo-session" content="shell">', $html);
+        $this->assertStringNotContainsString('id="requestForm"', $html, 'no panel markup in the anonymous shell');
+        $html = $this->panelPage("/organizer/events/{$event->id}/approval", $owner)->assertOk()->getContent();
+        $this->assertStringContainsString('<meta name="tickabo-session" content="signed-in">', $html);
         $this->assertStringContainsString('id="requestForm"', $html);
         $this->assertStringContainsString('id="statusCard"', $html);
         $this->assertStringContainsString('name="tickabo-event" content="'.$event->id.'"', $html);

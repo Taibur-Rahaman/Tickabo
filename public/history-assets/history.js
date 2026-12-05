@@ -1,5 +1,7 @@
 /* Tickabo organizer history page (Task 17). Vanilla JS, no build step.
- * The bearer token lives in memory only (never Web Storage, never a URL): reloading the page asks to sign in again.
+ * PATCH-13: the sign-in is the shared panel session (/panel-assets/session.js): one sign-in survives reloads, other
+ * panels and tabs (token AES-GCM encrypted in IndexedDB, never Web Storage, never a URL). This page is a login
+ * shell until session.js mounts its signed-in markup with the token.
  * All data comes from the authenticated API; the page itself holds nothing.
  */
 (function () {
@@ -52,7 +54,7 @@
     }
 
     function handleError(r) {
-        if (r.status === 401) { signedOut('Your sign-in expired. Please sign in again.'); return true; }
+        if (r.status === 401) { expiredOut(); return true; }
         if (r.status === 403) { banner('This account cannot see organizer history.', 'bad'); return true; }
         if (r.status === 422) { banner((r.data && r.data.message) || 'Check the filters.', 'warn'); return true; }
         if (r.status === 429) { banner('Too many requests. Wait a minute.', 'warn'); return true; }
@@ -176,6 +178,12 @@
         } catch (e) { banner('No connection.', 'warn'); }
     }
 
+    // PATCH-13: the server answered 401, so this token is dead everywhere: drop it from the shared session too.
+    function expiredOut() {
+        TickaboSession.expired(S.token);
+        signedOut(TickaboSession.refusal(401));
+    }
+
     function signedOut(msg) {
         S.token = null;
         $('view-login').hidden = false;
@@ -195,7 +203,15 @@
             S.token = null;
             const r = await api('/auth/login', { method: 'POST', body: { email, password, token_name: 'history' } });
             if (r.status !== 200) return banner(r.status === 429 ? 'Too many attempts. Wait a minute.' : 'Sign-in failed.', 'bad');
-            S.token = r.data.token;
+            const s = await TickaboSession.adopt(r.data);
+            if (s.status !== 200) return signedOut(TickaboSession.refusal(s.status));
+            await enter(s.token);
+        } catch (e) { banner('No connection.', 'warn'); }
+    }
+
+    async function enter(token) {
+        S.token = token;
+        try {
             const me = await api('/auth/me');
             $('who').textContent = me.ok ? (me.data.data.name || '') : '';
             $('view-login').hidden = true;
@@ -211,16 +227,22 @@
     }
 
     async function logout() {
-        try { if (S.token) await api('/auth/logout', { method: 'POST' }); } catch (e) { /* offline */ }
+        S.token = null;
+        await TickaboSession.signOut(); // revokes the token on the server, forgets it, signs out the other tabs
         signedOut();
     }
 
-    document.addEventListener('DOMContentLoaded', () => {
-        $('loginForm').addEventListener('submit', login);
-        $('logoutBtn').addEventListener('click', logout);
+    // The panel's elements arrive with the mount (they are not in the login shell): wire them each time.
+    TickaboSession.onMount(() => {
         $('filters').addEventListener('submit', (ev) => { ev.preventDefault(); S.page = 1; renderSummary(); loadHistory(); });
         $('csvBtn').addEventListener('click', downloadCsv);
         $('prevBtn').addEventListener('click', () => { if (S.page > 1) { S.page--; loadHistory(); } });
         $('nextBtn').addEventListener('click', () => { if (S.page < S.lastPage) { S.page++; loadHistory(); } });
+    });
+
+    document.addEventListener('DOMContentLoaded', () => {
+        $('loginForm').addEventListener('submit', login);
+        $('logoutBtn').addEventListener('click', logout);
+        TickaboSession.start(enter, signedOut);
     });
 })();

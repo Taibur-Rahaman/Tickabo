@@ -106,7 +106,10 @@ class EventCategoryTest extends TestCase
 
     public function test_the_organizer_dashboard_offers_the_category_on_create_and_on_the_event(): void
     {
-        $html = $this->get('/organizer')->assertOk()->getContent();
+        // PATCH-13: the selects are panel markup, so they come with an organizer's bearer token (the anonymous
+        // shell has none of them).
+        $this->assertStringNotContainsString('id="createCategory"', $this->get('/organizer')->assertOk()->getContent());
+        $html = $this->panelPage('/organizer', $this->user(Role::ORGANIZER, $this->organizer()->id))->assertOk()->getContent();
         foreach (['createCategory', 'evCategory'] as $id) {
             $this->assertSame(1, preg_match('#<select id="'.$id.'"[^>]*>(.*?)</select>#s', $html, $m), $id);
             preg_match_all('#<option value="([^"]*)"#', $m[1], $values);

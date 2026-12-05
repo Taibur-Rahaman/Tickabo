@@ -154,8 +154,9 @@ class CustomerAccountPageTest extends TestCase
     {
         // Portal QA #14: the account script revokes the token on sign-out (best effort), like the
         // other panel shells — it used to just forget the in-memory token, leaving it usable.
+        // PATCH-13: the revoke is the shared session's signOut() (POST /auth/logout in session.js).
         $js = file_get_contents(public_path('account-assets/account.js'));
-        $this->assertStringContainsString('/auth/logout', $js);
+        $this->assertStringContainsString('TickaboSession.signOut()', $js);
         $this->assertStringContainsString('showLogin', $js);
 
         $token = $this->holder->createToken('account-test')->plainTextToken;

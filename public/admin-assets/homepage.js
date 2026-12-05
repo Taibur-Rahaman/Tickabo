@@ -1,5 +1,7 @@
 /* Tickabo home page editor (OD-046). Vanilla JS, no build step.
- * The bearer token lives in memory only (never Web Storage, never a URL): reloading the page asks to sign in again.
+ * PATCH-13: the sign-in is the shared panel session (/panel-assets/session.js): one sign-in survives reloads, other
+ * panels and tabs (token AES-GCM encrypted in IndexedDB, never Web Storage, never a URL). This page is a login
+ * shell until session.js mounts its signed-in markup with the token.
  * Everything shown here comes from GET /api/admin/homepage after sign-in, and every change goes back through the
  * admin API, which checks the grant, validates the value and writes an audit row. Text is always placed with
  * textContent, never as markup.
@@ -68,7 +70,7 @@
 
     /** True when the response was a failure this function already reported. 422 is left to the caller. */
     function failed(r) {
-        if (r.status === 401) { signedOut('Your sign-in expired. Please sign in again.'); return true; }
+        if (r.status === 401) { expiredOut(); return true; }
         if (r.status === 403) { signedOut('This account cannot edit the home page. It needs a Super Admin, or an admin with the home page grant.'); return true; }
         if (r.status === 429) { banner('Too many requests. Wait a minute.', 'warn'); return true; }
         if (r.status === 422) return false;
@@ -461,6 +463,12 @@
         return true;
     }
 
+    // PATCH-13: the server answered 401, so this token is dead everywhere: drop it from the shared session too.
+    function expiredOut() {
+        TickaboSession.expired(S.token);
+        signedOut(TickaboSession.refusal(401));
+    }
+
     function signedOut(msg) {
         S.token = null; S.data = null; S.dirty = {}; S.errors = {}; S.event = null; S.featured = [];
         $('view-login').hidden = false;
@@ -472,7 +480,8 @@
     }
 
     async function logout() {
-        try { if (S.token) await api('/auth/logout', { method: 'POST' }); } catch (e) { /* offline */ }
+        S.token = null;
+        await TickaboSession.signOut(); // revokes the token on the server, forgets it, signs out the other tabs
         signedOut();
     }
 
@@ -485,7 +494,15 @@
             S.token = null;
             const r = await api('/auth/login', { method: 'POST', body: { email, password, token_name: 'homepage-editor' } });
             if (r.status !== 200 || !r.data.token) { banner(r.status === 429 ? 'Too many attempts. Wait a minute.' : 'Sign-in failed.', 'bad'); return; }
-            S.token = r.data.token;
+            const s = await TickaboSession.adopt(r.data);
+            if (s.status !== 200) return signedOut(TickaboSession.refusal(s.status));
+            await enter(s.token);
+        } catch (e) { banner('No connection.', 'warn'); }
+    }
+
+    async function enter(token) {
+        S.token = token;
+        try {
             const me = await api('/auth/me');
             banner('');
             if (!(await load())) return;
@@ -499,9 +516,8 @@
         }
     }
 
-    document.addEventListener('DOMContentLoaded', () => {
-        $('loginForm').addEventListener('submit', login);
-        $('logoutBtn').addEventListener('click', logout);
+    // The panel's elements arrive with the mount (they are not in the login shell): wire them each time.
+    TickaboSession.onMount(() => {
         document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => showTab(t.dataset.tab)));
         $('previewBtn').addEventListener('click', () => { window.open('/', '_blank', 'noopener'); });
         $('textFilter').addEventListener('input', applyFilter);
@@ -527,6 +543,12 @@
                 });
             });
         });
+    });
+
+    document.addEventListener('DOMContentLoaded', () => {
+        $('loginForm').addEventListener('submit', login);
+        $('logoutBtn').addEventListener('click', logout);
         window.addEventListener('beforeunload', (ev) => { if (dirtyCount() || S.featuredDirty) { ev.preventDefault(); ev.returnValue = ''; } });
+        TickaboSession.start(enter, signedOut);
     });
 })();
