@@ -17,6 +17,14 @@ class HomePageRedesignTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // These tests describe the Bengali page (written when Bengali was the only language);
+        // view it in Bengali. The English default is covered by LocaleSwitchTest.
+        $this->withUnencryptedCookie('tickabo_locale', 'bn');
+    }
+
     private function event(string $title, string $startsIn, array $attrs = [], array $types = [['name' => 'General', 'price_minor' => 50000]]): Event
     {
         $starts = now()->modify($startsIn);

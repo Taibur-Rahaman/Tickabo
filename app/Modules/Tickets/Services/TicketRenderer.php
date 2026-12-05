@@ -28,9 +28,12 @@ final class TicketRenderer
 
         // OD-042 (Fix 2): the ticket's own class gradient (General / VIP / …) rides in the theme.
         // FINAL A4 TICKET SPEC: the full-page background (layer 1) rides with it, embedded.
-        $theme = TicketThemes::forEvent($event, $details['ticket_type']);
+        // Portal QA #6: an issued ticket renders with its sale-time snapshot, not the event's
+        // live theme — a later theme change must not alter it.
+        $frozen = TicketThemes::forTicket($ticket->theme_snapshot, $event, $details['ticket_type']);
+        $theme = $frozen['theme'];
 
-        return $this->html($details, $theme, BannerStore::dataUri($event->ticket_banner_path), BannerStore::backgroundDataUri($theme['background_path'] ?? null), $raw, $qrFormat);
+        return $this->html($details, $theme, BannerStore::dataUri($frozen['banner_path']), BannerStore::backgroundDataUri($theme['background_path'] ?? null), $raw, $qrFormat);
     }
 
     /** Organizer preview with sample data and a QR that is not a credential. */

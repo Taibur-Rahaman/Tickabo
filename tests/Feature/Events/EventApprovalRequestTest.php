@@ -60,6 +60,7 @@ class EventApprovalRequestTest extends TestCase
     {
         [$owner, $event] = $this->draftEvent();
         $this->addFreeType($owner, $event);
+        $this->bindGates($owner, $event); // OD-049: bound first, so the refusal below is the approval error
 
         $this->actingAs($owner, 'sanctum')
             ->postJson("/api/organizer/events/{$event->id}/publish")
@@ -83,6 +84,7 @@ class EventApprovalRequestTest extends TestCase
         ]);
         $owner = $this->user(Role::ORGANIZER, $org->id);
         $this->addFreeType($owner, $event);
+        $this->bindGates($owner, $event); // OD-049: every sellable category needs a gate before publishing
 
         $this->actingAs($admin, 'sanctum')
             ->postJson("/api/organizer/events/{$event->id}/publish")

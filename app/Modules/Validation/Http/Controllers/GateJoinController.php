@@ -9,6 +9,7 @@ use App\Modules\Validation\Services\SnapshotService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
+use RuntimeException;
 
 /**
  * OD-030 (Task 14): POST /api/scanner/join. A signed-in person enters a Gate Code once; the server links
@@ -39,9 +40,18 @@ final class GateJoinController
 
         $snapshot = null;
         if ($r['event']->isPublished()) {
-            $snapshot = $this->snapshots->issue($staff, $r['device'], $r['event'], $r['gate']);
-            $this->audit->record('snapshot.issued', 'success', $staff->id, 'event', $r['event']->id,
-                ['gate_id' => $r['gate']->id, 'expires_at' => $snapshot['expires_at'], 'via' => 'gate_code'], $r['device']->id);
+            // OD-050: the join above is already saved and the device token below exists nowhere else, so a
+            // ticket list that cannot be issued (no signing key on this server) must not turn the answer
+            // into an error — same as StaffConnectController::complete(). The phone is then set up for
+            // online scanning, and fetches a ticket list later like any other phone.
+            try {
+                $snapshot = $this->snapshots->issue($staff, $r['device'], $r['event'], $r['gate']);
+                $this->audit->record('snapshot.issued', 'success', $staff->id, 'event', $r['event']->id,
+                    ['gate_id' => $r['gate']->id, 'expires_at' => $snapshot['expires_at'], 'via' => 'gate_code'], $r['device']->id);
+            } catch (RuntimeException $e) {
+                $this->audit->record('snapshot.issue_failed', 'failure', $staff->id, 'event', $r['event']->id,
+                    ['gate_id' => $r['gate']->id, 'via' => 'gate_code'], $r['device']->id);
+            }
         }
 
         return response()->json(['data' => [

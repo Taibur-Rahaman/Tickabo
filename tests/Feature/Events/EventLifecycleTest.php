@@ -49,6 +49,7 @@ class EventLifecycleTest extends TestCase
 
         $this->addSellableType($owner, $event);
         $this->requestAndApprove($owner, $event);
+        $this->bindGates($owner, $event); // OD-049: every sellable category needs a gate before publishing
         $this->actingAs($owner, 'sanctum')->postJson("/api/organizer/events/{$event->id}/publish")->assertOk()->assertJsonPath('data.status', 'published');
         $this->getJson('/api/events')->assertJsonPath('data.0.public_code', $event->public_code);
         $this->assertDatabaseHas('audit_logs', ['action' => 'event.published', 'resource_id' => $event->id, 'actor_user_id' => $owner->id]);
@@ -59,6 +60,7 @@ class EventLifecycleTest extends TestCase
         [$owner, $event] = $this->draftEvent();
         $type = $this->addSellableType($owner, $event);
         $this->requestAndApprove($owner, $event);
+        $this->bindGates($owner, $event); // OD-049
         $this->actingAs($owner, 'sanctum')->postJson("/api/organizer/events/{$event->id}/publish")->assertOk();
         $this->actingAs($owner, 'sanctum')->postJson("/api/organizer/events/{$event->id}/unpublish")->assertOk()->assertJsonPath('data.status', 'draft');
         $this->assertDatabaseHas('audit_logs', ['action' => 'event.unpublished', 'resource_id' => $event->id]);
@@ -75,6 +77,7 @@ class EventLifecycleTest extends TestCase
         [$owner, $event] = $this->draftEvent();
         $type = $this->addSellableType($owner, $event);
         $this->requestAndApprove($owner, $event);
+        $this->bindGates($owner, $event); // OD-049
         $this->actingAs($owner, 'sanctum')->postJson("/api/organizer/events/{$event->id}/publish")->assertOk();
 
         $this->actingAs($owner, 'sanctum')->postJson("/api/organizer/events/{$event->id}/cancel", ['reason' => 'Venue flooded'])->assertOk()->assertJsonPath('data.status', 'cancelled');
@@ -93,6 +96,7 @@ class EventLifecycleTest extends TestCase
         [$owner, $event] = $this->draftEvent();
         $type = $this->addSellableType($owner, $event);
         $this->requestAndApprove($owner, $event);
+        $this->bindGates($owner, $event); // OD-049
         $this->actingAs($owner, 'sanctum')->postJson("/api/organizer/events/{$event->id}/publish")->assertOk();
 
         $this->order($this->user(Role::CUSTOMER), $type->fresh(), 1); // pending payment
@@ -114,6 +118,7 @@ class EventLifecycleTest extends TestCase
         $this->assertDatabaseHas('audit_logs', ['action' => 'event.updated', 'resource_id' => $event->id]);
 
         $this->requestAndApprove($owner, $event);
+        $this->bindGates($owner, $event); // OD-049
         $this->actingAs($owner, 'sanctum')->postJson("{$url}/publish")->assertOk();
         $this->actingAs($owner, 'sanctum')->patchJson($url, ['starts_at' => now()->subDay()->toIso8601String()])->assertStatus(422); // into the past
 

@@ -37,6 +37,10 @@
             <input id="loginPassword" class="input" type="password" placeholder="Password" aria-label="Password" required>
             <button class="btn primary" type="submit">Sign in</button>
         </form>
+        {{-- Portal QA #14: the sign-in shell had no way back for a forgotten password and no way in
+             for a new customer. /organizers carries the only working sign-up form (it creates a
+             Customer account); there is no dedicated customer sign-up page yet. --}}
+        <p class="muted small"><a href="/reset-password">Forgot your password?</a> · <a href="/organizers">Create an account</a></p>
     </section>
     <section id="view-account" @if($orders === null) hidden @endif>
         <h2>Your orders</h2>

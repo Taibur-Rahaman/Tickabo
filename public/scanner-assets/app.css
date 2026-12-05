@@ -195,6 +195,11 @@ code.mono { display: block; word-break: break-all; font-size: .78rem; line-heigh
 .tab.active { color: var(--accent); background: var(--accent-soft); }
 .badge { display: inline-block; min-width: 16px; padding: 0 4px; border-radius: 999px; background: var(--light-red); color: #fff; font-size: .62rem; line-height: 16px; vertical-align: 1px; }
 
+/* ---- OD-050 sign-in-only shell: one card, centred, nothing else on the page ---- */
+.login-wrap { max-width: 420px; margin: 16vh auto 0; padding: 0 16px; }
+.login-brand { font-size: 1.25rem; font-weight: 700; letter-spacing: -.01em; margin-bottom: 4px; }
+.login-brand .brand-name { margin-right: 6px; }
+
 /* ---- opening card: one second, letters in one by one, then STAFF ---- */
 .splash { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center;
     background: radial-gradient(90% 60% at 50% 35%, rgba(105, 65, 198, .22), transparent 70%), var(--bg);

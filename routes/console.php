@@ -1,9 +1,10 @@
 <?php
 
-use Illuminate\Support\Facades\Schedule;
-
-// Hostinger cron (every minute): php /path/to/artisan schedule:run
-// Synchronous; no queue worker or Redis required.
-Schedule::command('tickabo:expire-reservations')->everyMinute()->withoutOverlapping();
-// Task 18 (OD-033): forget order Idempotency-Keys past their TTL. Same cron, nothing new to set up.
-Schedule::command('tickabo:prune-idempotency-keys')->hourly()->withoutOverlapping();
+// Scheduling now lives in `tickabo:run-due` (app/Console/Commands/RunDueJobs.php):
+// it calls the due jobs' services directly in-process (`OrderService::expireStale()`
+// every minute, `OrderIdempotency::prune()` hourly) — no Artisan::call(), no child
+// process. `schedule:run` is NOT used: it spawns a child process per job via
+// Symfony Process, which needs proc_open, disabled on Hostinger, so schedule:run
+// failed every minute.
+// The Hostinger cron (every minute) calls `php /path/to/artisan tickabo:run-due`.
+// The two job commands stay directly invocable.

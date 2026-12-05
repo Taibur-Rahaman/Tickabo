@@ -151,6 +151,36 @@ class OrganizerDashboardTest extends TestCase
         $this->guest()->get('/organizer/history')->assertOk()->assertSee('Organizer history');
     }
 
+    public function test_dashboard_carries_the_shared_organizer_nav_slot_and_wires_it_after_sign_in(): void
+    {
+        // Phase 4 (shared nav): the organizer dashboard and its event page are on the same shared nav as
+        // the organizer history page. A visitor gets the sign-in shell with an empty, hidden nav slot.
+        $html = $this->guest()->get('/organizer')->assertOk()->getContent();
+        $this->assertStringContainsString('id="panelNav"', $html);
+        $this->assertStringContainsString('data-nav-source="server"', $html);
+        $this->assertStringContainsString('<link rel="stylesheet" href="/panel-assets/nav.css">', $html);
+        $this->assertStringContainsString('<script src="/panel-assets/nav.js" defer></script>', $html);
+        $this->assertStringNotContainsString('data-panel-nav', $html, 'no nav renders for a visitor');
+
+        // A signed-in organizer gets the organizer nav on both the dashboard and the event page — and
+        // no link into the admin panel anywhere.
+        foreach (['/organizer', $this->eventPage($this->eventA)] as $url) {
+            $signedIn = $this->as($this->hostA)->get($url)->assertOk()->getContent();
+            $this->assertStringContainsString('data-panel-nav="organizer"', $signedIn, $url);
+            $this->assertStringContainsString('<a class="panel-nav__link" href="/organizer"', $signedIn, $url);
+            $this->assertStringContainsString('<a class="panel-nav__link" href="/"', $signedIn, $url);
+            $this->assertStringContainsString('<a class="panel-nav__link" href="/organizer/history"', $signedIn, $url);
+            $this->assertStringContainsString('<a class="panel-nav__link" href="/refund-requests"', $signedIn, $url);
+            $this->assertStringNotContainsString('href="/admin', $signedIn, "{$url}: no link into the admin panel");
+            $this->assertStringNotContainsString('href="/account', $signedIn, "{$url}: no link into the customer area");
+        }
+
+        // The script shows the nav once the sign-in survives render() and hides it again on sign-out.
+        $js = $this->asset('organizer-assets/dashboard.js');
+        $this->assertStringContainsString('window.TickaboPanelNav.show(S.token, logout)', $js);
+        $this->assertStringContainsString('window.TickaboPanelNav.hide()', $js);
+    }
+
     public function test_page_assets_exist_and_keep_the_token_out_of_web_storage_and_urls(): void
     {
         $html = $this->guest()->get('/organizer')->getContent();
@@ -175,6 +205,12 @@ class OrganizerDashboardTest extends TestCase
         $this->assertStringContainsString('id="eventList"', $html);
         // Still a shell: the list itself comes from the API below.
         $this->assertStringNotContainsString('Alpha Night', $html);
+        // Phase 4 (D-O10): the Staff Connection Requests inbox lives on this page, read-only — no data in it
+        // either; dashboard.js reads it from the inbox endpoint below.
+        foreach (['inboxCard', 'inboxFind', 'inboxCode', 'inboxRefresh', 'inboxBody', 'inboxInfo'] as $id) {
+            $this->assertStringContainsString('id="'.$id.'"', $html, "inbox element {$id}");
+        }
+        $this->assertStringContainsString("api('/organizer/connect-requests'", $this->asset('organizer-assets/dashboard.js'));
 
         // What dashboard.js reads to draw the list: title, EV code, date range, venue, status.
         $this->assertStringContainsString("api('/organizer/events')", $this->asset('organizer-assets/dashboard.js'));

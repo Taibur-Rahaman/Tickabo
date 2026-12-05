@@ -7,6 +7,7 @@ use App\Modules\Events\Models\Event;
 use App\Modules\Events\Models\Gate;
 use App\Modules\Events\Models\StaffAssignment;
 use App\Modules\Events\Services\OrganizerEventAccess;
+use App\Modules\Inventory\Models\TicketTypeGate;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -80,7 +81,7 @@ final class GateController
         return response()->json(['data' => $this->present($g)]);
     }
 
-    /** Only an unused gate (no staff assignments, no scans) can be deleted. */
+    /** Only an unused gate (no staff assignments, no scans, no category bindings) can be deleted. */
     public function destroy(Request $request, string $event, string $gate): JsonResponse
     {
         $model = $this->access->event($request->user(), $event, 'events.update', 'gate.delete');
@@ -89,7 +90,8 @@ final class GateController
         $deleted = DB::transaction(function () use ($g) {
             $locked = Gate::query()->lockForUpdate()->findOrFail($g->id);
             if (StaffAssignment::query()->where('gate_id', $locked->id)->exists()
-                || DB::table('validation_events')->where('gate_id', $locked->id)->exists()) {
+                || DB::table('validation_events')->where('gate_id', $locked->id)->exists()
+                || TicketTypeGate::query()->where('gate_id', $locked->id)->exists()) {
                 return false;
             }
             $locked->delete();
@@ -97,7 +99,7 @@ final class GateController
             return true;
         });
         if (! $deleted) {
-            return response()->json(['message' => 'This gate has staff assignments or scans and cannot be deleted. Deactivate it instead.'], 422);
+            return response()->json(['message' => 'This gate has staff assignments, scans, or ticket category bindings and cannot be deleted. Deactivate it instead.'], 422);
         }
         $this->audit->record('gate.deleted', 'success', $request->user()->id, 'gate', $g->id, ['event_id' => $model->id, 'name' => $g->name]);
 

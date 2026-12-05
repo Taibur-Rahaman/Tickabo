@@ -96,6 +96,17 @@ trait BuildsTickabo
         }
     }
 
+    /** OD-049: create one gate via the API and bind every ticket type of the event to it. */
+    protected function bindGates(User $owner, Event $event, string $name = 'Gate A'): Gate
+    {
+        $gateId = $this->actingAs($owner, 'sanctum')->postJson("/api/organizer/events/{$event->id}/gates", ['name' => $name])->assertCreated()->json('data.id');
+        $bindings = TicketType::query()->where('event_id', $event->id)->get()
+            ->map(fn (TicketType $t) => ['ticket_type_id' => $t->id, 'gate_ids' => [$gateId]])->all();
+        $this->actingAs($owner, 'sanctum')->putJson("/api/organizer/events/{$event->id}/ticket-type-gates", ['bindings' => $bindings])->assertOk();
+
+        return Gate::findOrFail($gateId);
+    }
+
     /** @return array{device: Device, token: string, sk: string} */
     protected function device(string $status = Device::STATUS_APPROVED, ?string $organizerId = null): array
     {

@@ -315,6 +315,21 @@ final class StaffConnectService
             ->orderByDesc('created_at')->orderByDesc('id');
     }
 
+    /**
+     * Open requests an organizer may see across ALL of their own events — the dashboard inbox (Phase 4, read-only).
+     * The same visibility rule as visibleFor(), applied to the organizer's whole event set instead of one event:
+     * addressed to one of their events, or from someone who worked for them (and did not ask for another
+     * organizer's event), or found with the SC- code. DECISION-1 is still undecided, so a first-timer from plain
+     * /scanner — no event carried, no prior work, no code shown — stays invisible here; only the admin list sees
+     * them. $organizerIds null is the platform-wide grant (same convention as OrganizerEventController::index);
+     * an empty list sees nothing.
+     */
+    public function visibleForOrganizer(?array $organizerIds, ?string $code = null): Builder
+    {
+        return StaffConnectRequest::query()->where(fn (Builder $q) => $this->visibilityScoped($q, $organizerIds, null, $code))
+            ->orderByDesc('created_at')->orderByDesc('id');
+    }
+
     /** One request by id, only if this event's organizer may see it. */
     public function findVisible(Event $event, string $requestId, ?string $code = null): ?StaffConnectRequest
     {
@@ -325,18 +340,38 @@ final class StaffConnectService
 
     private function visibility(Builder $q, Event $event, ?string $code): void
     {
-        $now = now();
-        $ownEvents = DB::table('events')->select('id')->where('organizer_id', $event->organizer_id);
-        $knownPeople = DB::table('staff_assignments as sa')->join('events as se', 'se.id', '=', 'sa.event_id')
-            ->select('sa.user_id')->where('se.organizer_id', $event->organizer_id);
+        $this->visibilityScoped($q, [$event->organizer_id], $event->id, $code);
+    }
 
-        // Waiting, and addressed to this event, or sent by someone who has worked for this organizer (and did not ask for another organizer's event).
+    /**
+     * The one visibility rule, for one event ($eventId set) or for a whole organizer set ($eventId null, in which
+     * case an addressed request counts when it names any of those organizers' events). $organizerIds null is the
+     * platform-wide grant: every event is theirs. Kept as one method so the per-event list, the organizer inbox
+     * and the admin-facing rule cannot drift apart.
+     */
+    private function visibilityScoped(Builder $q, ?array $organizerIds, ?string $eventId, ?string $code): void
+    {
+        $now = now();
+        $ownEvents = DB::table('events')->select('id');
+        if ($organizerIds !== null) {
+            $ownEvents->whereIn('organizer_id', $organizerIds);
+        }
+        $knownPeople = DB::table('staff_assignments as sa')->join('events as se', 'se.id', '=', 'sa.event_id')
+            ->select('sa.user_id');
+        if ($organizerIds !== null) {
+            $knownPeople->whereIn('se.organizer_id', $organizerIds);
+        }
+
+        // Waiting, and addressed to this event (or one of these organizers' events), or sent by someone who has
+        // worked for this organizer (and did not ask for another organizer's event).
         $q->where(fn (Builder $w) => $w->where('status', StaffConnectRequest::STATUS_PENDING)->where('expires_at', '>', $now)
-            ->where(fn (Builder $v) => $v->where('requested_event_id', $event->id)
+            ->where(fn (Builder $v) => $v
+                ->where(fn (Builder $a) => $eventId !== null ? $a->where('requested_event_id', $eventId) : $a->whereIn('requested_event_id', $ownEvents))
                 ->orWhere(fn (Builder $k) => $k->whereIn('user_id', $knownPeople)
                     ->where(fn (Builder $h) => $h->whereNull('requested_event_id')->orWhereIn('requested_event_id', $ownEvents)))));
-        // Approved for this event and not finished by the phone yet.
-        $q->orWhere(fn (Builder $w) => $w->where('status', StaffConnectRequest::STATUS_APPROVED)->where('event_id', $event->id)->where('expires_at', '>', $now));
+        // Approved for this event (or one of these organizers' events) and not finished by the phone yet.
+        $q->orWhere(fn (Builder $w) => $w->where('status', StaffConnectRequest::STATUS_APPROVED)->where('expires_at', '>', $now)
+            ->where(fn (Builder $a) => $eventId !== null ? $a->where('event_id', $eventId) : $a->whereIn('event_id', $ownEvents)));
         // The person showed their phone: the reference code finds a waiting request whoever it was addressed to.
         $normalized = self::normalizeCode($code);
         if ($normalized !== null) {

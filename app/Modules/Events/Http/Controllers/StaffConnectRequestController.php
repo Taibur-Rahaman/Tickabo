@@ -18,6 +18,10 @@ use Illuminate\Support\Str;
  * OD-047: answering staff connect requests.
  *
  * Organizer (own events, staff.manage; same access rule and 403 convention as the staff endpoints):
+ *  GET  /api/organizer/connect-requests[?code=SC-XXXXXX]
+ *       the dashboard inbox: the same visible rows as the per-event list, across ALL of the organizer's own
+ *       events, read-only. DECISION-1 visibility is unchanged — a first-timer with no event and no code stays
+ *       invisible here. Answering still happens from the event's Staff tab (approve/decline below).
  *  GET  /api/organizer/events/{event}/connect-requests[?code=SC-XXXXXX]
  *  POST /api/organizer/events/{event}/connect-requests/{connectRequest}/approve   { gate_id, code? }
  *  POST /api/organizer/events/{event}/connect-requests/{connectRequest}/decline   { reason?, code? }
@@ -39,6 +43,32 @@ final class StaffConnectRequestController
     ) {}
 
     // ---- Organizer: own events only ----
+
+    /** The dashboard inbox (Phase 4, read-only): visible requests across all of the organizer's own events. */
+    public function inbox(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        // The organizer's grant is staff.manage (same permission as the per-event list; 'staff.connect.list'
+        // is only the audit action label there, not a permission the role holds).
+        $scope = $this->access->organizerScope($user, 'staff.manage');
+        if ($scope === []) {
+            $this->audit->record('organizer.access_denied', 'denied', $user->id, 'staff_connect_request', null, ['action' => 'staff.connect.inbox']);
+
+            return response()->json(['message' => 'Forbidden.'], 403);
+        }
+        $data = $request->validate(['code' => ['nullable', 'string', 'max:20']]);
+        $code = $data['code'] ?? null;
+        $rows = $this->connect->visibleForOrganizer($scope, $code)->limit(100)->get();
+        $normalized = StaffConnectService::normalizeCode($code);
+
+        return response()->json([
+            'data' => StaffConnectService::presentMany($rows),
+            'meta' => [
+                // Null when no code was sent; otherwise whether that code found a waiting request.
+                'code_found' => $code === null ? null : ($normalized !== null && $rows->contains('ref_code', $normalized)),
+            ],
+        ]);
+    }
 
     public function index(Request $request, string $event): JsonResponse
     {

@@ -5,6 +5,7 @@ namespace App\Modules\Validation\Services;
 use App\Modules\Audit\Services\AuditLogger;
 use App\Modules\Events\Models\Event;
 use App\Modules\Events\Models\Gate;
+use App\Modules\Events\Services\TicketTypeGateService;
 use App\Modules\Identity\Models\Device;
 use App\Modules\Identity\Models\User;
 use App\Modules\Tickets\Models\Ticket;
@@ -24,6 +25,7 @@ final class ScanService
         private readonly TicketConsumption $consumption,
         private readonly ScanPresenter $presenter,
         private readonly AuditLogger $audit,
+        private readonly TicketTypeGateService $gates,
     ) {}
 
     /** @throws ScopeDenied */
@@ -31,7 +33,7 @@ final class ScanService
     {
         // Idempotent retry: same client_event_id from the same device returns the original outcome.
         if ($existing = ValidationEvent::query()->where('client_event_id', $clientEventId)->first()) {
-            return $this->replay($existing, $device);
+            return $this->replay($existing, $device, $staff);
         }
 
         try {
@@ -78,12 +80,18 @@ final class ScanService
         if ($ticket->status === Ticket::STATUS_CONSUMED) {
             return $this->reject($base, $ticket, $hash, ValidationEvent::RESULT_ALREADY_USED, 'already_consumed');
         }
+        // OD-049: the ticket's category must be bound to this gate. Checked after the status checks
+        // (a consumed/refunded ticket reports its own status, never wrong_gate) and before consume,
+        // so a wrong-gate scan never consumes the ticket. Legacy events with no bindings admit all.
+        if (! $this->gates->allowsGate($ticket, $gate->id)) {
+            return $this->reject($base, $ticket, $hash, ValidationEvent::RESULT_INVALID, 'wrong_gate');
+        }
 
         try {
             $won = $this->consumption->consume($ticket, $base + ['presented_credential_hash' => $hash]);
         } catch (UniqueConstraintViolationException) {
             // Same client_event_id raced in from a retried request: return the stored outcome.
-            return $this->replay(ValidationEvent::query()->where('client_event_id', $clientEventId)->firstOrFail(), $device);
+            return $this->replay(ValidationEvent::query()->where('client_event_id', $clientEventId)->firstOrFail(), $device, $staff);
         }
 
         if (! $won) {
@@ -111,10 +119,13 @@ final class ScanService
         return $this->response($event, $ticket);
     }
 
-    private function replay(ValidationEvent $existing, Device $device): array
+    private function replay(ValidationEvent $existing, Device $device, User $staff): array
     {
         if ($existing->device_id !== $device->id) {
             throw new ScopeDenied('client_event_id_belongs_to_other_device');
+        }
+        if ($existing->staff_user_id !== $staff->id) {
+            throw new ScopeDenied('client_event_id_belongs_to_other_staff');
         }
         $ticket = $existing->ticket_id ? Ticket::query()->find($existing->ticket_id) : null;
 

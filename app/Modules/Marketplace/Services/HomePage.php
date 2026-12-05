@@ -2,7 +2,7 @@
 
 namespace App\Modules\Marketplace\Services;
 
-use App\Modules\Marketplace\Support\Bangla;
+use App\Modules\Marketplace\Support\Display;
 use App\Modules\Marketplace\Support\CalendarLinks;
 use Carbon\CarbonImmutable;
 
@@ -21,7 +21,9 @@ final class HomePage
     public const CALENDAR_MAX_MONTHS = 6;
 
     /** Bangladesh week starts on Saturday. Carbon dayOfWeek: 0 = Sunday … 6 = Saturday. */
-    private const WEEK_HEAD = ['শনি', 'রবি', 'সোম', 'মঙ্গল', 'বুধ', 'বৃহঃ', 'শুক্র'];
+    private const WEEK_HEAD_BN = ['শনি', 'রবি', 'সোম', 'মঙ্গল', 'বুধ', 'বৃহঃ', 'শুক্র'];
+
+    private const WEEK_HEAD_EN = ['Sat', 'Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
 
     /**
      * @param  list<array<string, mixed>>  $cards  from HomeEventCards::fromListing or DemoEvents::cards, soonest first
@@ -44,9 +46,14 @@ final class HomePage
             'tickets' => $tickets,
             'tickets_total' => count($tickets),
             'featured' => array_slice($tickets, 0, self::FEATURED),
+            // Phase 4 language: the hero count is prose, so it follows the locale like the rest.
             'hero_count' => $inTwoWeeks > 0
-                ? 'সামনের ১৪ দিনে '.Bangla::count($inTwoWeeks).' ইভেন্ট'
-                : ($tickets === [] ? null : 'সামনে '.Bangla::count(count($tickets)).' ইভেন্ট'),
+                ? (app()->getLocale() === 'bn'
+                    ? 'সামনের ১৪ দিনে '.Display::count($inTwoWeeks).' ইভেন্ট'
+                    : Display::count($inTwoWeeks).' events in the next 14 days')
+                : ($tickets === [] ? null : (app()->getLocale() === 'bn'
+                    ? 'সামনে '.Display::count(count($tickets)).' ইভেন্ট'
+                    : Display::count(count($tickets)).' events coming up')),
             'calendar' => self::calendar($tickets, $today, $alwaysCalendar),
             // Hero pill: true only when at least one listed event can be bought right now.
             'on_sale_now' => in_array(HomeEventCards::STATE_ON_SALE, array_column($tickets, 'state'), true),
@@ -79,12 +86,21 @@ final class HomePage
         $price = $card['price_from'];
         $sample = (bool) $card['sample'];
 
-        [$stateLabel, $stateClass] = match ($card['state']) {
+        // Phase 4 language: the state labels are prose, so they follow the locale. The production
+        // home page picks its badges from the admin-editable texts instead; these labels serve the
+        // demo view and /events, which both force the Bengali locale until they are translated.
+        [$stateLabel, $stateClass] = app()->getLocale() === 'bn' ? match ($card['state']) {
             HomeEventCards::STATE_ON_SALE => ['টিকিট পাওয়া যাচ্ছে', 'on-sale'],
             HomeEventCards::STATE_SOLD_OUT => ['সব টিকিট শেষ', 'sold-out'],
-            HomeEventCards::STATE_OPENS_LATER => ['বিক্রি শুরু '.Bangla::dayMonth($card['opens_at']), 'later'],
+            HomeEventCards::STATE_OPENS_LATER => ['বিক্রি শুরু '.Display::dayMonth($card['opens_at']), 'later'],
             HomeEventCards::STATE_CLOSED => ['বিক্রি বন্ধ', 'closed'],
             default => ['টিকিট শীঘ্রই', 'closed'],
+        } : match ($card['state']) {
+            HomeEventCards::STATE_ON_SALE => ['Tickets available', 'on-sale'],
+            HomeEventCards::STATE_SOLD_OUT => ['Sold out', 'sold-out'],
+            HomeEventCards::STATE_OPENS_LATER => ['Sale starts '.Display::dayMonth($card['opens_at']), 'later'],
+            HomeEventCards::STATE_CLOSED => ['Sale closed', 'closed'],
+            default => ['Tickets coming soon', 'closed'],
         };
 
         // The link a buyer comes back to from their calendar. Samples point back at the preview itself.
@@ -103,16 +119,16 @@ final class HomePage
             'poster' => 'p'.(abs(crc32((string) $card['title'])) % 6),
             'day_key' => $starts->format('Y-m-d'),
             'datetime' => $starts->toIso8601String(),
-            'weekday' => Bangla::weekday($starts),
-            'weekday_short' => Bangla::weekday($starts, true),
-            'day' => Bangla::digits($starts->day),
-            'month' => Bangla::month($starts),
-            'date_text' => Bangla::dayMonth($starts).', '.Bangla::weekday($starts),
-            'time_text' => Bangla::time($starts),
+            'weekday' => Display::weekday($starts),
+            'weekday_short' => Display::weekday($starts, true),
+            'day' => Display::digits($starts->day),
+            'month' => Display::month($starts),
+            'date_text' => Display::dayMonth($starts).', '.Display::weekday($starts),
+            'time_text' => Display::time($starts),
             'price_text' => match (true) {
                 $price === null => null,
-                $price === 0 => 'ফ্রি টিকিট',
-                default => 'শুরু '.Bangla::taka($price).' থেকে',
+                $price === 0 => app()->getLocale() === 'bn' ? 'ফ্রি টিকিট' : 'Free ticket',
+                default => app()->getLocale() === 'bn' ? 'শুরু '.Display::taka($price).' থেকে' : 'From '.Display::taka($price),
             },
             'state' => $card['state'],
             'state_label' => $stateLabel,
@@ -123,12 +139,12 @@ final class HomePage
             'code' => $sample ? null : ($card['code'] ?? null),
             'category' => $card['category'] ?? null,
             'artwork' => ($card['artwork'] ?? []) + ['header' => null, 'footer' => null, 'promo' => null],
-            'badge_day' => Bangla::digits($starts->day),
-            'badge_month' => Bangla::monthShort($starts),
-            'date_long' => Bangla::dayMonth($starts).' '.Bangla::digits($starts->year),
+            'badge_day' => Display::digits($starts->day),
+            'badge_month' => Display::monthShort($starts),
+            'date_long' => Display::dayMonth($starts).' '.Display::digits($starts->year),
             'is_free' => $price === 0,
-            'price_amount' => $price === null || $price === 0 ? null : Bangla::taka($price),
-            'opens_date' => $card['state'] === HomeEventCards::STATE_OPENS_LATER && isset($card['opens_at']) ? Bangla::dayMonth($card['opens_at']) : null,
+            'price_amount' => $price === null || $price === 0 ? null : Display::taka($price),
+            'opens_date' => $card['state'] === HomeEventCards::STATE_OPENS_LATER && isset($card['opens_at']) ? Display::dayMonth($card['opens_at']) : null,
             'gcal_url' => CalendarLinks::google($calendarTitle, $card['venue'], $starts, $ends, $purchaseUrl),
             'ics_url' => $demo ? '/?preview=demo&ics='.$index : ($sample ? null : url('/events/'.$card['code'].'/calendar.ics')),
         ];
@@ -164,15 +180,15 @@ final class HomePage
                 $n = isset($byDay[$key]) ? count($byDay[$key]) : 0;
                 $cells[] = [
                     'key' => $key,
-                    'day' => Bangla::digits($d),
+                    'day' => Display::digits($d),
                     'count' => $n,
-                    'count_label' => $n > 0 ? Bangla::count($n) : '',
-                    'label' => Bangla::dayMonth($day).', '.Bangla::weekday($day).($n > 0 ? ': '.Bangla::count($n).' ইভেন্ট' : ''),
+                    'count_label' => $n > 0 ? Display::count($n) : '',
+                    'label' => Display::dayMonth($day).', '.Display::weekday($day).($n > 0 ? ': '.Display::countEvents($n) : ''),
                     'is_today' => $key === $today->format('Y-m-d'),
                     'is_past' => $key < $today->format('Y-m-d'),
                 ];
             }
-            $months[] = ['key' => $m->format('Y-m'), 'label' => Bangla::monthYear($m), 'cells' => $cells,
+            $months[] = ['key' => $m->format('Y-m'), 'label' => Display::monthYear($m), 'cells' => $cells,
                 'total' => array_sum(array_map(fn ($c) => $c['count'] ?? 0, array_filter($cells)))];
         }
 
@@ -181,13 +197,13 @@ final class HomePage
             $day = CarbonImmutable::parse($key, self::DISPLAY_TZ);
             $panels[] = [
                 'key' => $key,
-                'label' => Bangla::dayMonth($day).', '.Bangla::weekday($day),
-                'count_label' => Bangla::count(count($byDay[$key])).' ইভেন্ট',
+                'label' => Display::dayMonth($day).', '.Display::weekday($day),
+                'count_label' => Display::countEvents(count($byDay[$key])),
                 'events' => $byDay[$key],
                 'next' => array_map(function ($k) use ($byDay) {
                     $d = CarbonImmutable::parse($k, self::DISPLAY_TZ);
 
-                    return ['key' => $k, 'label' => Bangla::dayMonth($d).', '.Bangla::weekday($d, true), 'count_label' => Bangla::count(count($byDay[$k])).' ইভেন্ট'];
+                    return ['key' => $k, 'label' => Display::dayMonth($d).', '.Display::weekday($d, true), 'count_label' => Display::countEvents(count($byDay[$k]))];
                 }, array_slice($dayKeys, $i + 1, 4)),
             ];
         }
@@ -195,7 +211,7 @@ final class HomePage
         $selected = $dayKeys[0] ?? $today->format('Y-m-d');
 
         return [
-            'week_head' => self::WEEK_HEAD,
+            'week_head' => app()->getLocale() === 'bn' ? self::WEEK_HEAD_BN : self::WEEK_HEAD_EN,
             'months' => $months,
             'panels' => $panels,
             'selected' => $selected,

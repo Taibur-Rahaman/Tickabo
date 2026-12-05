@@ -209,7 +209,7 @@ class GuestCheckoutPageTest extends TestCase
     public function test_home_page_buy_button_opens_the_event_page(): void
     {
         $event = $this->event();
-        $this->get('/')->assertOk()
+        $this->withUnencryptedCookie('tickabo_locale', 'bn')->get('/')->assertOk()
             // P1: the home card's buy action opens the event page (it exists now); the page's own
             // buy button opens guest checkout (asserted in EventPageTest).
             // OD-046 (redesign): the design's button wording, "টিকিট কাটুন →"; same destination.

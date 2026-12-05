@@ -9,6 +9,14 @@ use Illuminate\Http\Response;
  * Serves the PWA gate scanner (Task 6): the page shell, its manifest and its service worker.
  * No build step: plain Blade + vanilla JS in public/scanner-assets/.
  *
+ * OD-050 (Phase 3A staff auth): GET /scanner is a sign-in-only shell. An anonymous visitor gets the
+ * splash + the staff sign-in form and nothing else — no scan view, tabs, setup steps, connect button or
+ * gate-code form. The full app shell is GET /scanner/app, behind auth:sanctum + active, so only a
+ * signed-in account ever receives it; the app fetches it with the bearer token in a header (never a URL)
+ * and caches it encrypted-at-rest in IndexedDB only as a shell (no secrets, no data) so a signed-in
+ * staff member can still open it offline. Signing out drops the cached shell and reloads to the
+ * sign-in-only shell.
+ *
  * The manifest and service worker go through Laravel (not as raw files in public/) so the Content-Type,
  * no-cache and Service-Worker-Allowed headers are guaranteed on any host. Hostinger's LiteSpeed does not
  * reliably map .webmanifest, and a long-cached sw.js would pin users to an old scanner.
@@ -24,12 +32,30 @@ final class ScannerPageController
 
     public function page(SnapshotService $snapshots): Response
     {
-        return response()->view('scanner', [
+        return response()->view('scanner', $this->shellData($snapshots))
+            ->withHeaders($this->securityHeaders() + ['Cache-Control' => 'no-cache']);
+    }
+
+    /**
+     * OD-050: the full scanner app, for a signed-in account only (route middleware: auth:sanctum + active).
+     * A fragment, not a page: the sign-in shell injects it into #app after sign-in (or from its encrypted
+     * IndexedDB copy when offline). It carries no secrets and no data — the same public config the shell
+     * already holds; every API call the app then makes is authenticated separately.
+     */
+    public function app(SnapshotService $snapshots): Response
+    {
+        return response()->view('scanner-app', $this->shellData($snapshots))
+            ->withHeaders($this->securityHeaders() + ['Cache-Control' => 'no-cache, no-store, must-revalidate']);
+    }
+
+    private function shellData(SnapshotService $snapshots): array
+    {
+        return [
             'version' => $this->version(),
             'apiBase' => rtrim(url('/api'), '/'),
             'snapshotPublicKey' => $snapshots->publicKey(),
             'snapshotMaxHours' => (int) config('tickabo.offline.snapshot_ttl_hours'),
-        ])->withHeaders($this->securityHeaders() + ['Cache-Control' => 'no-cache']);
+        ];
     }
 
     public function manifest(): Response
@@ -62,6 +88,7 @@ final class ScannerPageController
             hash_update($hash, is_file($path) ? (string) filemtime($path).':'.filesize($path) : $file);
         }
         hash_update($hash, (string) filemtime(resource_path('views/scanner.blade.php')));
+        hash_update($hash, (string) filemtime(resource_path('views/scanner-app.blade.php')));
         hash_update($hash, (string) filemtime(resource_path('pwa/sw.js')));
 
         return substr(hash_final($hash), 0, 12);

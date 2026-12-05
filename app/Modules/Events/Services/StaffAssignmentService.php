@@ -6,6 +6,7 @@ use App\Modules\Audit\Services\AuditLogger;
 use App\Modules\Events\Models\Event;
 use App\Modules\Events\Models\Gate;
 use App\Modules\Events\Models\StaffAssignment;
+use App\Modules\Events\Models\StaffConnectRequest;
 use App\Modules\Identity\Models\Device;
 use App\Modules\Identity\Models\Role;
 use App\Modules\Identity\Models\User;
@@ -76,21 +77,33 @@ final class StaffAssignmentService
 
     public function revoke(StaffAssignment $assignment, User $actor, string $reason): StaffAssignment
     {
-        $done = DB::transaction(function () use ($assignment) {
+        // The connect requests the revoked assignment came from, if any: a request that produced this assignment
+        // ends with it, so the shared record stops saying "connected" once the person can no longer scan.
+        $revokedRequests = DB::transaction(function () use ($assignment) {
             $locked = StaffAssignment::query()->lockForUpdate()->findOrFail($assignment->id);
             if ($locked->status === StaffAssignment::STATUS_REVOKED) {
-                return false;
+                return null;
             }
             $locked->forceFill(['status' => StaffAssignment::STATUS_REVOKED, 'revoked_at' => now()])->save();
+            $requests = StaffConnectRequest::query()->where('assignment_id', $locked->id)
+                ->where('status', StaffConnectRequest::STATUS_CONNECTED)->lockForUpdate()->get(['id', 'user_id']);
+            foreach ($requests as $request) {
+                $request->forceFill(['status' => StaffConnectRequest::STATUS_REVOKED, 'open_user_id' => null])->save();
+            }
 
-            return true;
+            return $requests;
         });
-        if (! $done) {
+        if ($revokedRequests === null) {
             throw ValidationException::withMessages(['assignment' => 'This assignment is already revoked.']);
         }
         $this->audit->record('staff.revoked', 'success', $actor->id, 'staff_assignment', $assignment->id, [
             'event_id' => $assignment->event_id, 'user_id' => $assignment->user_id, 'reason' => $reason,
         ]);
+        foreach ($revokedRequests as $request) {
+            $this->audit->record('staff.connect_revoked', 'success', $actor->id, 'staff_connect_request', $request->id, [
+                'event_id' => $assignment->event_id, 'user_id' => $request->user_id, 'assignment_id' => $assignment->id, 'reason' => $reason,
+            ]);
+        }
 
         return $assignment->fresh();
     }

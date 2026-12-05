@@ -8,7 +8,21 @@
     const $ = (id) => document.getElementById(id);
     const meta = (n) => (document.querySelector('meta[name="' + n + '"]') || {}).content || '';
     const API = meta('tickabo-api');
-    const S = { token: null, page: 1, lastPage: 1 };
+    const S = { token: null, page: 1, lastPage: 1, pollTimer: null };
+
+    function stopSyncPoll() {
+        if (S.pollTimer !== null) { clearInterval(S.pollTimer); S.pollTimer = null; }
+    }
+
+    // Admin–organizer sync (Phase 4, p4-4; MISMATCH-030): while signed in, the queue re-fetches
+    // every 30 s and whenever this tab becomes visible again, so an organizer's new request
+    // appears without a reload. A tick never runs while a decision row is open.
+    function startSyncPoll() {
+        stopSyncPoll();
+        S.pollTimer = setInterval(() => {
+            if (S.token && !document.hidden && !document.getElementById('decisionRow')) loadQueue();
+        }, 30000);
+    }
 
     function banner(text, kind) {
         const b = $('banner');
@@ -167,6 +181,7 @@
     }
 
     function signedOut(msg) {
+        stopSyncPoll();
         S.token = null;
         $('view-login').hidden = false;
         $('view-queue').hidden = true;
@@ -193,6 +208,7 @@
             banner('');
             S.page = 1;
             await loadQueue();
+            startSyncPoll();
         } catch (e) { banner('No connection.', 'warn'); }
     }
 
@@ -207,5 +223,6 @@
         $('filters').addEventListener('submit', (ev) => { ev.preventDefault(); closeDecision(); S.page = 1; loadQueue(); });
         $('prevBtn').addEventListener('click', () => { if (S.page > 1) { S.page--; loadQueue(); } });
         $('nextBtn').addEventListener('click', () => { if (S.page < S.lastPage) { S.page++; loadQueue(); } });
+        document.addEventListener('visibilitychange', () => { if (!document.hidden && S.token) loadQueue(); });
     });
 })();

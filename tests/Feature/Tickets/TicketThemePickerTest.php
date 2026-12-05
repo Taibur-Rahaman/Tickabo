@@ -197,8 +197,10 @@ class TicketThemePickerTest extends TestCase
             'event_id' => $this->event->id, 'name' => 'VIP', 'price_minor' => 150000, 'currency' => 'BDT',
             'total_quantity' => 20, 'max_per_order' => 2, 'status' => 'on_sale',
         ]);
-        [$vipTicket] = $this->paidTicket($vip);
         $this->as($this->host)->putJson("/api/organizer/events/{$this->event->id}/ticket-theme", ['theme' => 'purple-stub'])->assertOk();
+        // Portal QA #6: the theme is frozen at sale — the VIP ticket must be sold after the
+        // theme is set for the new gradient to be its sale-time theme.
+        [$vipTicket] = $this->paidTicket($vip);
         $expected = TicketThemes::gradientForClass('VIP', TicketThemes::resolve('purple-stub', null))['css'];
         $html = $this->as(User::findOrFail($vipTicket->holder_user_id))->get("/api/tickets/{$vipTicket->public_code}/view")
             ->assertOk()->getContent();
@@ -506,15 +508,20 @@ class TicketThemePickerTest extends TestCase
 
     public function test_stub_theme_renders_admit_one_and_banner_theme_does_not(): void
     {
+        // Portal QA #6: the theme is frozen at sale — each layout is checked on a ticket sold
+        // after that theme was set, not on the ticket sold before either change (setUp).
+        $type = TicketType::query()->where('event_id', $this->event->id)->firstOrFail();
         $this->as($this->host)->putJson("/api/organizer/events/{$this->event->id}/ticket-theme", ['theme' => 'purple-stub'])->assertOk();
-        $stub = $this->as(User::findOrFail($this->ticket->holder_user_id))->get("/api/tickets/{$this->ticket->public_code}/view")->assertOk()->getContent();
+        [$stubTicket] = $this->paidTicket($type);
+        $stub = $this->as(User::findOrFail($stubTicket->holder_user_id))->get("/api/tickets/{$stubTicket->public_code}/view")->assertOk()->getContent();
         $this->assertStringContainsString('ADMIT ONE', $stub);
         $this->assertStringContainsString('data-layout="stub"', $stub);
         $this->assertStringContainsString('Terms &amp; Conditions', $stub);
         $this->assertStringContainsString('Ticketing Partner: <b>Tickabo</b>', $stub);
 
         $this->as($this->host)->putJson("/api/organizer/events/{$this->event->id}/ticket-theme", ['theme' => 'purple-full'])->assertOk();
-        $banner = $this->as(User::findOrFail($this->ticket->holder_user_id))->get("/api/tickets/{$this->ticket->public_code}/view")->assertOk()->getContent();
+        [$bannerTicket] = $this->paidTicket($type);
+        $banner = $this->as(User::findOrFail($bannerTicket->holder_user_id))->get("/api/tickets/{$bannerTicket->public_code}/view")->assertOk()->getContent();
         $this->assertStringNotContainsString('ADMIT ONE', $banner);
         $this->assertStringContainsString('data-layout="banner"', $banner);
         $this->assertStringContainsString('data-theme="purple-full"', $banner);
@@ -825,7 +832,6 @@ class TicketThemePickerTest extends TestCase
             'event_id' => $this->event->id, 'name' => 'Student Pass', 'price_minor' => 20000, 'currency' => 'BDT',
             'total_quantity' => 20, 'max_per_order' => 2, 'status' => 'on_sale',
         ]);
-        [$ticket] = $this->paidTicket($student);
         $url = "/api/organizer/events/{$this->event->id}/ticket-theme";
         // The picker offers the event's own ticket type names next to the seeded ones.
         $this->as($this->host)->getJson($url)->assertOk()
@@ -841,6 +847,9 @@ class TicketThemePickerTest extends TestCase
         $this->assertNull($this->event->fresh()->ticket_theme, 'the event theme itself was not touched');
 
         // Render: the holder of a Student Pass ticket gets the saved design; General keeps the default.
+        // Portal QA #6: the theme is frozen at sale — the Student Pass ticket is sold after the
+        // category design was saved, not before it.
+        [$ticket] = $this->paidTicket($student);
         $html = $this->as(User::findOrFail($ticket->holder_user_id))->get("/api/tickets/{$ticket->public_code}/view")->assertOk()->getContent();
         $this->assertStringContainsString('data-theme="maroon-gold"', $html);
         $this->assertStringContainsString('data-class="Student Pass"', $html);

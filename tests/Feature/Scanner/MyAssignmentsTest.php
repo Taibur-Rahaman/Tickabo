@@ -65,7 +65,8 @@ class MyAssignmentsTest extends TestCase
 
     public function test_scanner_page_has_the_assignment_picker_and_keeps_manual_entry(): void
     {
-        $html = $this->get('/scanner')->assertOk()->getContent();
+        // P3A-2: the picker lives in the signed-in app shell now; GET /scanner is the sign-in shell.
+        $html = $this->actingAs($this->user(Role::STAFF), 'sanctum')->get('/scanner/app')->assertOk()->getContent();
         $this->assertStringContainsString('<select id="assignmentSelect"', $html);
         $this->assertStringContainsString('id="assignmentHint"', $html);
         $this->assertStringContainsString('id="eventId"', $html);   // manual fallback kept

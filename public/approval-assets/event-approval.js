@@ -8,7 +8,19 @@
     const meta = (n) => (document.querySelector('meta[name="' + n + '"]') || {}).content || '';
     const API = meta('tickabo-api');
     const EVENT = meta('tickabo-event');
-    const S = { token: null };
+    const S = { token: null, pollTimer: null };
+
+    function stopSyncPoll() {
+        if (S.pollTimer !== null) { clearInterval(S.pollTimer); S.pollTimer = null; }
+    }
+
+    // Admin–organizer sync (Phase 4, p4-4; MISMATCH-030): while signed in, the approval status
+    // re-fetches every 30 s and whenever this tab becomes visible again, so an admin's decision
+    // appears without a reload.
+    function startSyncPoll() {
+        stopSyncPoll();
+        S.pollTimer = setInterval(() => { if (S.token && !document.hidden) loadStatus(); }, 30000);
+    }
 
     function banner(text, kind) {
         const b = $('banner');
@@ -89,6 +101,7 @@
     }
 
     function signedOut(msg) {
+        stopSyncPoll();
         S.token = null;
         $('view-login').hidden = false;
         $('view-status').hidden = true;
@@ -114,6 +127,7 @@
             $('logoutBtn').hidden = false;
             banner('');
             await loadStatus();
+            startSyncPoll();
         } catch (e) { banner('No connection.', 'warn'); }
     }
 
@@ -126,5 +140,6 @@
         $('loginForm').addEventListener('submit', login);
         $('logoutBtn').addEventListener('click', logout);
         $('requestForm').addEventListener('submit', requestApproval);
+        document.addEventListener('visibilitychange', () => { if (!document.hidden && S.token) loadStatus(); });
     });
 })();

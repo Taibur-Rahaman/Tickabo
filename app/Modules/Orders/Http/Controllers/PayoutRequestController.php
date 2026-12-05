@@ -8,6 +8,7 @@ use App\Modules\Identity\Models\Organizer;
 use App\Modules\Identity\Models\Role;
 use App\Modules\Identity\Models\User;
 use App\Modules\Identity\Services\AccessControl;
+use App\Modules\Identity\Services\PanelNavigation;
 use App\Modules\Orders\Models\PayoutRequest;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
@@ -53,18 +54,26 @@ final class PayoutRequestController
     public function __construct(
         private readonly AccessControl $access,
         private readonly AuditLogger $audit,
+        private readonly PanelNavigation $nav,
     ) {}
 
-    public function page(): Response
+    public function page(Request $request): Response
     {
+        // Portal QA #14: this page had no nav at all, so the admin nav could never link here.
+        // Same pattern as the refund queue: the nav follows the signed-in user's own area (admin
+        // only — the page script calls the admin list), and stays hidden for everyone else.
+        $navArea = $this->nav->areaFor($request->user('sanctum'), [PanelNavigation::ADMIN]);
+
         return response()->view('payout-requests', [
             'apiBase' => rtrim(url('/api'), '/'),
+            'navArea' => $navArea,
         ])->withHeaders([
             'Content-Security-Policy' => self::CSP,
             'X-Content-Type-Options' => 'nosniff',
             'X-Frame-Options' => 'DENY',
             'Referrer-Policy' => 'no-referrer',
-            'Cache-Control' => 'no-cache, no-store',
+            'Cache-Control' => $navArea === null ? 'no-cache, no-store' : 'no-store, private',
+            'Vary' => 'Authorization',
         ]);
     }
 

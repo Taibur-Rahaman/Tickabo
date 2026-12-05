@@ -9,7 +9,21 @@
     const $ = (id) => document.getElementById(id);
     const meta = (n) => (document.querySelector('meta[name="' + n + '"]') || {}).content || '';
     const API = meta('tickabo-api');
-    const S = { token: null, page: 1, lastPage: 1, listPath: null, events: {} };
+    const S = { token: null, page: 1, lastPage: 1, listPath: null, events: {}, pollTimer: null };
+
+    function stopSyncPoll() {
+        if (S.pollTimer !== null) { clearInterval(S.pollTimer); S.pollTimer = null; }
+    }
+
+    // Admin–organizer sync (Phase 4, p4-4; MISMATCH-030): while signed in, the queue re-fetches
+    // every 30 s and whenever this tab becomes visible again, so a decision made in the other
+    // role's view appears without a reload. A tick never runs while a decision row is open.
+    function startSyncPoll() {
+        stopSyncPoll();
+        S.pollTimer = setInterval(() => {
+            if (S.token && !document.hidden && !document.getElementById('decisionRow')) loadQueue();
+        }, 30000);
+    }
 
     function banner(text, kind) {
         const b = $('banner');
@@ -18,8 +32,26 @@
         b.hidden = !text;
     }
 
+    // Audit #3: in-flight GET deduplication. Concurrent callers of the same GET share one fetch;
+    // the key is cleared when the request settles, so a later call always fetches fresh. POSTs are
+    // never deduped — each decision carries its own payload.
+    const inflight = new Map();
+    let inflightCreds = null; // token the map's entries were fetched with
     async function api(path, opts) {
         opts = opts || {};
+        const method = opts.method || 'GET';
+        if (method !== 'GET') return doApi(path, opts);
+        const creds = S.token || '';
+        if (creds !== inflightCreds) { inflight.clear(); inflightCreds = creds; }
+        const key = method + ' ' + API + path;
+        const existing = inflight.get(key);
+        if (existing) return existing;
+        const p = doApi(path, opts).finally(() => { if (inflight.get(key) === p) inflight.delete(key); });
+        inflight.set(key, p);
+        return p;
+    }
+
+    async function doApi(path, opts) {
         const headers = { Accept: 'application/json' };
         if (S.token) headers.Authorization = 'Bearer ' + S.token;
         if (opts.body) headers['Content-Type'] = 'application/json';
@@ -152,7 +184,7 @@
         cancel.type = 'button';
         cancel.textContent = 'Cancel';
         cancel.addEventListener('click', closeDecision);
-        confirm.addEventListener('click', () => decide(req, approve, input.value.trim()));
+        confirm.addEventListener('click', () => decide(tr, req, approve, input.value.trim()));
         td.append(label, input, ' ', confirm, ' ', cancel);
         row.appendChild(td);
         tr.after(row);
@@ -164,13 +196,31 @@
         if (old) old.remove();
     }
 
-    async function decide(req, approve, reason) {
+    async function decide(tr, req, approve, reason) {
         if (!approve && reason.length < 3) { banner('A reason is required to reject a request.', 'warn'); return; }
         const body = {};
         if (reason) body.reason = reason;
-        const r = await api(S.listPath + '/' + req.id + '/' + (approve ? 'approve' : 'reject'), { method: 'POST', body });
-        if (handleError(r)) return;
+        // Audit §13 optimistic UI: flip the row to the expected decision at once; the
+        // decision is provisional until the server confirms it — every failure path
+        // below rolls it back, and the success path re-reads the queue from the server.
+        const statusTd = tr.querySelector('td[class^="status-"]');
+        const prevStatus = statusTd ? statusTd.textContent : '';
+        const prevClass = statusTd ? statusTd.className : '';
+        const decisionRow = document.getElementById('decisionRow');
+        const rowBtns = Array.from(tr.querySelectorAll('button')).concat(decisionRow ? Array.from(decisionRow.querySelectorAll('button')) : []);
+        if (statusTd) { statusTd.textContent = approve ? 'approved' : 'rejected'; statusTd.className = 'status-' + (approve ? 'approved' : 'rejected'); }
+        rowBtns.forEach((b) => { b.disabled = true; });
+        const rollback = () => {
+            if (statusTd) { statusTd.textContent = prevStatus; statusTd.className = prevClass; }
+            rowBtns.forEach((b) => { b.disabled = false; });
+        };
+        let r;
+        try {
+            r = await api(S.listPath + '/' + req.id + '/' + (approve ? 'approve' : 'reject'), { method: 'POST', body });
+        } catch (e) { rollback(); banner('No connection.', 'warn'); return; }
+        if (handleError(r)) { rollback(); return; }
         if (r.status === 422) {
+            rollback();
             const msg = (r.data && r.data.message) || (r.data && r.data.errors && r.data.errors.refund_request && r.data.errors.refund_request[0]) || 'This request can no longer be decided.';
             banner(msg, 'warn');
             return;
@@ -182,6 +232,7 @@
 
     function signedOut(msg) {
         S.token = null;
+        stopSyncPoll();
         S.listPath = null;
         $('view-login').hidden = false;
         $('view-queue').hidden = true;
@@ -214,6 +265,7 @@
             banner('');
             S.page = 1;
             await loadQueue();
+            startSyncPoll();
         } catch (e) { banner('No connection.', 'warn'); }
     }
 
@@ -228,5 +280,6 @@
         $('filters').addEventListener('submit', (ev) => { ev.preventDefault(); closeDecision(); S.page = 1; loadQueue(); });
         $('prevBtn').addEventListener('click', () => { if (S.page > 1) { S.page--; loadQueue(); } });
         $('nextBtn').addEventListener('click', () => { if (S.page < S.lastPage) { S.page++; loadQueue(); } });
+        document.addEventListener('visibilitychange', () => { if (!document.hidden && S.token) loadQueue(); });
     });
 })();

@@ -26,7 +26,11 @@
         gates: [], types: [], editingType: null, editingGate: null,
         staffPage: 1, ordersPage: 1, ticketsPage: 1, scansPage: 1,
         connectCode: '',     // OD-047: the code typed to find a connect request; sent again with the answer
+        inboxCode: '',       // Phase 4: the same code, for the dashboard inbox across all own events
         catalogue: null,
+        connectTimer: null,  // Admin–organizer sync (Phase 4, p4-4): the staff-tab poll; null when it is not running
+        themeData: null,     // J1: the last GET …/ticket-theme body (classes + class_designs)
+        themeClass: '',      // J1: the category the theme tab is saving for; kept across reloads
     };
 
     // ------------------------------------------------------------------ small helpers
@@ -191,9 +195,11 @@
     }
 
     function signedOut(msg) {
+        stopConnectPoll();
         S.token = null; S.me = null; S.organizer = false; S.events = []; S.ev = null;
         $('who').textContent = '';
         show('login');
+        if (window.TickaboPanelNav) window.TickaboPanelNav.hide(); // Phase 4: the shared nav goes with the sign-in
         banner(msg || '', msg ? 'warn' : '');
     }
 
@@ -275,6 +281,9 @@
             S.token = r.data.token;
             banner('');
             await render();
+            // Phase 4 (shared nav): render() signs the account out again when the panel refuses it, so only
+            // show the nav when the sign-in survived — the server answers with this account's own area nav.
+            if (S.token && S.organizer && window.TickaboPanelNav) window.TickaboPanelNav.show(S.token, logout);
         });
     }
 
@@ -298,7 +307,9 @@
             Array.from($('createForm').elements).forEach((f) => { f.disabled = orgs.length === 0; });
         }
         const loaded = await loadEvents();
+        if (loaded) await loadKpiStats();
         if (loaded) await loadPayouts();
+        if (loaded) await loadInbox();
         if (loaded && !(S.me.organizer_memberships || []).some((o) => o.status === 'active')) {
             banner('Your organizer profile is not active, so new events cannot be created here.', 'warn');
         }
@@ -315,6 +326,27 @@
         if (e.status !== 'cancelled' && ends < now) tags.push(pill('Ended', 'quiet'));
         else if (e.status === 'published' && starts <= now && now <= ends) tags.push(pill('On now', 'warn'));
         return tags;
+    }
+
+    // Phase 4 first slice: KPI cards from GET /api/organizer/stats — real counts only.
+    // A failed read leaves the "—" placeholders in place (never a made-up number, never
+    // a blocking banner: the event list below is the page, the cards are a summary).
+    // The check-in rate stays "—" while no ticket is sold (the API returns null then).
+    // Named loadKpiStats (not loadStats): the scans tab already has a per-event
+    // loadStats() for validation stats, and a second declaration would shadow it.
+    async function loadKpiStats() {
+        // The KPI tiles live on the dashboard home only; the event manage page reuses
+        // the same publish controls, so there is nothing to fill there.
+        if (!$('kpiRevenue')) return true;
+        const r = await api('/organizer/stats');
+        if (!r.ok) return false;
+        const s = r.data.data || {};
+        $('kpiRevenue').textContent = money(s.revenue_paid_minor || 0);
+        $('kpiSold').textContent = String(s.tickets_sold || 0);
+        $('kpiUpcoming').textContent = String(s.events_upcoming || 0);
+        $('kpiCheckin').textContent = (s.check_in_rate === null || s.check_in_rate === undefined)
+            ? '—' : Math.round(s.check_in_rate * 100) + '%';
+        return true;
     }
 
     async function loadEvents() {
@@ -363,6 +395,7 @@
             if (fail(r)) return;
             $('createForm').reset();
             if (await loadEvents()) {
+                await loadKpiStats(); // the new draft changes the event counts
                 // MISMATCH-047: creating the draft files its approval request automatically,
                 // so the banner says so (the create response carries the filed request).
                 const filed = r.data.data.approval_request && r.data.data.approval_request.status === 'pending';
@@ -388,12 +421,12 @@
         const buttons = [];
         if (e.status === 'cancelled') return buttons;
         if (e.status === 'published') {
-            buttons.push(el('button', { class: 'btn', type: 'button', text: 'Unpublish', on: { click: () => unpublishEvent(e, onDone) } }));
+            buttons.push(el('button', { class: 'btn', type: 'button', text: 'Unpublish', on: { click: (ev) => unpublishEvent(e, onDone, ev.currentTarget) } }));
             return buttons;
         }
         const approval = approvalStatus(e);
         if (approval === 'approved' || e.admin_created) {
-            buttons.push(el('button', { class: 'btn primary', type: 'button', text: 'Publish', on: { click: () => publishEvent(e, onDone) } }));
+            buttons.push(el('button', { class: 'btn primary', type: 'button', text: 'Publish', on: { click: (ev) => publishEvent(e, onDone, ev.currentTarget) } }));
         } else if (approval === 'pending') {
             buttons.push(el('span', { class: 'pill', text: 'Approval pending' }));
             buttons.push(el('a', { class: 'btn', href: '/organizer/events/' + e.id + '/approval', text: 'View approval' }));
@@ -412,18 +445,54 @@
         if (onDone) await onDone();
     }
 
-    async function publishEvent(e, onDone) {
-        const r = await api('/organizer/events/' + e.id + '/publish', { method: 'POST', body: {} });
-        if (fail(r)) return;
-        banner('Published: ' + e.title + '. It now appears on the public home page.', 'ok');
-        if (onDone) await onDone();
+    /**
+     * Audit §13 optimistic UI: flip the clicked publish control and the event's status
+     * chip to the expected state at once; the change is provisional until the server
+     * confirms it. Works on the event card (list page) and on the event page, where the
+     * chip is the header status and the line is the Publishing card's status text.
+     * Returns a rollback that restores the button, the chip and the line. The success
+     * path never calls it: onDone() re-reads the event from the server and re-renders.
+     */
+    function optimisticPublish(btn, publishing) {
+        const label = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = publishing ? 'Publishing…' : 'Unpublishing…';
+        const card = btn.closest('li.event');
+        const chip = card
+            ? Array.from(card.querySelectorAll('.tags .pill')).find((p) => ['Draft', 'Published', 'Cancelled'].includes(p.textContent))
+            : document.getElementById('evStatus');
+        const chipText = chip && chip.textContent;
+        const chipClass = chip && chip.className;
+        const statusLine = document.getElementById('publishStatus');
+        const statusText = statusLine && statusLine.textContent;
+        if (chip) { chip.textContent = publishing ? 'Published' : 'Draft'; chip.className = 'pill ' + (publishing ? 'good' : 'quiet'); }
+        if (statusLine) statusLine.textContent = publishing
+            ? 'Published — buyers can see this event on the public home page.'
+            : 'Approved — publish it when the ticket types and gates are ready.';
+        return () => {
+            btn.disabled = false;
+            btn.textContent = label;
+            if (chip) { chip.textContent = chipText; chip.className = chipClass; }
+            if (statusLine) statusLine.textContent = statusText;
+        };
     }
 
-    async function unpublishEvent(e, onDone) {
+    async function publishEvent(e, onDone, btn) {
+        const rollback = btn ? optimisticPublish(btn, true) : null;
+        const r = await api('/organizer/events/' + e.id + '/publish', { method: 'POST', body: {} });
+        if (fail(r)) { if (rollback) rollback(); return; }
+        banner('Published: ' + e.title + '. It now appears on the public home page.', 'ok');
+        if (onDone) await onDone();
+        await loadKpiStats(); // publishing changes the published/upcoming counts
+    }
+
+    async function unpublishEvent(e, onDone, btn) {
+        const rollback = btn ? optimisticPublish(btn, false) : null;
         const r = await api('/organizer/events/' + e.id + '/unpublish', { method: 'POST', body: {} });
-        if (fail(r)) return;
+        if (fail(r)) { if (rollback) rollback(); return; }
         banner('Unpublished: ' + e.title + '. It no longer appears on the public home page.', 'ok');
         if (onDone) await onDone();
+        await loadKpiStats(); // unpublishing changes the published/upcoming counts
     }
 
     // ------------------------------------------------------------------ payouts
@@ -566,6 +635,19 @@
         });
         TABS.forEach((t) => { $('panel-' + t).hidden = t !== S.tab; });
         await loaders[S.tab]();
+        // Admin–organizer sync (Phase 4, p4-4; MISMATCH-030): the staff tab re-fetches on open, and
+        // while it stays open it polls every 30 s, so an admin's answer appears without a reload.
+        // Any other tab stops the poll. A tick never runs while the reason dialog is open.
+        stopConnectPoll();
+        if (S.tab === 'staff') {
+            S.connectTimer = setInterval(() => {
+                if (S.token && !document.hidden && !document.querySelector('dialog[open]')) loadConnect();
+            }, 30000);
+        }
+    }
+
+    function stopConnectPoll() {
+        if (S.connectTimer !== null) { clearInterval(S.connectTimer); S.connectTimer = null; }
     }
 
     /** Every gate of the event (active and closed); several tabs need the names. */
@@ -862,6 +944,42 @@
         await busy($('connectFind'), loadConnect);
     }
 
+    // ---- staff connection requests inbox (Phase 4, D-O10 — read-only)
+
+    /** The same visible rows as the per-event Staff tab, across all of the organizer's own events. Re-read on
+        every dashboard open and on Refresh, so a request answered in the admin panel (or another tab) does not
+        sit stale here. DECISION-1 visibility is unchanged: a first-timer with no event and no code stays
+        invisible. This inbox never answers: Approve/Decline live in the event's Staff tab. */
+    async function loadInbox() {
+        const r = await api('/organizer/connect-requests' + (S.inboxCode ? '?code=' + encodeURIComponent(S.inboxCode) : ''));
+        if (fail(r)) return false;
+        const meta = r.data.meta || {};
+        const list = r.data.data || [];
+        rows('inboxBody', list, 'No connect requests are waiting.', (tr, c) => {
+            cell(tr, el('span', {}, [c.user.name || 'Unknown', el('span', { class: 'sub', text: c.user.email || '' })]));
+            const ev = c.requested_event || c.event;
+            cell(tr, ev ? el('span', {}, [ev.title, el('span', { class: 'sub', text: ev.code })]) : 'No event yet', 'small');
+            cell(tr, c.device_name || 'Phone');
+            cell(tr, c.code, 'mono');
+            cell(tr, when(c.created_at), 'small');
+            cell(tr, c.status === 'approved' ? 'Approved — waiting for the phone' : 'Waiting', 'small');
+            const open = document.createElement('td');
+            open.className = 'actions-cell';
+            if (ev) open.appendChild(el('a', { class: 'btn small', href: PANEL + '/events/' + ev.code, text: 'Open event', 'aria-label': 'Open ' + ev.title, on: { click: (e) => { e.preventDefault(); go(PANEL + '/events/' + ev.code); } } }));
+            tr.appendChild(open);
+        });
+        $('inboxInfo').textContent = list.length === 0 ? '' : list.length + (list.length === 1 ? ' request' : ' requests') + ' waiting across your events.';
+        if (S.inboxCode && meta.code_found === false) banner('No waiting request has that code. Check it on the person\'s phone.', 'warn');
+        return true;
+    }
+
+    async function findInbox(ev) {
+        ev.preventDefault();
+        S.inboxCode = $('inboxCode').value.trim();
+        banner('');
+        await busy($('inboxFind'), loadInbox);
+    }
+
     // ---- staff
 
     async function loadStaff() {
@@ -1037,6 +1155,69 @@
         $('themeCustom').hidden = picked !== 'custom';
     }
 
+    // J1 (portal QA round 2, 2026-11-30): the theme tab used to save ONE event-wide theme —
+    // saveTheme sent no `class`, so saving a second design overwrote the first and the preview
+    // always showed General. The API already saves per category (ThemeSave::apply + `class`);
+    // this tab now picks the category first and sends it with every save, and the preview
+    // follows the picked category. Mirrors the picker page (event-theme.js currentClass()).
+    function themeClass() {
+        const typed = $('themeClassCustom') ? $('themeClassCustom').value.trim() : '';
+        return typed || ($('themeClass') ? $('themeClass').value : 'General') || 'General';
+    }
+
+    function themeName(key) {
+        const t = (S.catalogue.themes || []).find((x) => x.key === key);
+        return t ? t.name : key;
+    }
+
+    function themeDesignFor(cls) {
+        return (S.themeData && S.themeData.class_designs && S.themeData.class_designs[cls]) || null;
+    }
+
+    function renderThemeClasses() {
+        const names = (S.themeData && S.themeData.classes && S.themeData.classes.length) ? S.themeData.classes : ['General'];
+        options('themeClass', names.map((n) => {
+            const d = themeDesignFor(n);
+            return { value: n, label: n + (d ? ' — saved: ' + themeName(d.theme) : '') };
+        }));
+        if (S.themeClass && names.includes(S.themeClass)) $('themeClass').value = S.themeClass;
+        S.themeClass = $('themeClass').value || names[0];
+    }
+
+    // Show the picked category's own saved design (or the event theme when it has none) as the
+    // checked radio, and say so under the picker — so a reload shows each category's design.
+    function syncThemeForClass() {
+        const cls = themeClass();
+        const design = themeDesignFor(cls);
+        const current = S.themeData.theme;
+        const key = design ? design.theme : current.key;
+        document.querySelectorAll('#themeChoices input').forEach((input) => { input.checked = input.value === key; });
+        if (key === 'custom') {
+            const src = design || current;
+            $('themePrimary').value = (src.primary || '#111827').toLowerCase();
+            $('themeAccent').value = (src.accent || '#2563EB').toLowerCase();
+            $('themeLayout').value = src.layout || 'stub';
+        }
+        syncThemeChoice();
+        $('themeClassSaved').textContent = design
+            ? cls + ' already has its own design: ' + themeName(design.theme) + '. Saving now replaces only ' + cls + "'s design."
+            : cls + ' has no design of its own yet — it uses the event theme (' + current.name + '). Saving now sets ' + cls + "'s own design.";
+    }
+
+    async function onThemeClassChange() {
+        S.themeClass = $('themeClass').value;
+        if ($('themeClassCustom')) $('themeClassCustom').value = '';
+        syncThemeForClass();
+        await loadPreview(themeClass());
+    }
+
+    async function onThemeClassCustomChange() {
+        if ($('themeClassCustom').value.trim()) {
+            syncThemeForClass();
+            await loadPreview(themeClass());
+        }
+    }
+
     async function loadTheme() {
         if (!S.catalogue) {
             const c = await api('/organizer/ticket-themes');
@@ -1045,28 +1226,27 @@
         }
         const r = await api(eventApi('/ticket-theme'));
         if (fail(r)) return false;
-        const current = r.data.data.theme;
+        S.themeData = r.data.data;
+        const current = S.themeData.theme;
         const box = $('themeChoices');
         box.textContent = '';
         (S.catalogue.themes || []).forEach((t) => box.appendChild(themeChoice(t.key, t.name + (t.default ? ' (default)' : ''), t.primary, t.accent, current.key === t.key)));
         box.appendChild(themeChoice('custom', 'Custom colours', null, null, current.key === 'custom'));
         options('themeLayout', ((S.catalogue.custom || {}).layouts || []).map((l) => ({ value: l, label: label(l) })));
-        if (current.key === 'custom') {
-            $('themePrimary').value = current.primary.toLowerCase();
-            $('themeAccent').value = current.accent.toLowerCase();
-            $('themeLayout').value = current.layout;
-        }
-        syncThemeChoice();
+        renderThemeClasses();
+        syncThemeForClass();
         const rules = (S.catalogue.custom || {}).banner || {};
         $('bannerInfo').textContent = (current.has_banner ? 'This event has a banner. Uploading a new one replaces it. ' : 'No banner yet. ')
             + 'PNG, JPEG or WebP' + (rules.max_kb ? ', up to ' + rules.max_kb + ' KB' : '') + '.';
         $('bannerRemove').hidden = !current.has_banner;
-        await loadPreview();
+        await loadPreview(themeClass());
         return true;
     }
 
-    async function loadPreview() {
-        const r = await api(eventApi('/ticket-theme/preview'), { html: true });
+    async function loadPreview(cls) {
+        // Kept as eventApi('/ticket-theme/preview') + query so the literal endpoint path stays
+        // visible in this file (OrganizerDashboardTest asserts the script calls it).
+        const r = await api(eventApi('/ticket-theme/preview') + '?class=' + encodeURIComponent(cls || 'General'), { html: true });
         $('themePreview').srcdoc = r.ok ? r.text : '';
     }
 
@@ -1074,7 +1254,8 @@
         ev.preventDefault();
         const picked = document.querySelector('#themeChoices input:checked');
         if (!picked) { banner('Choose a theme first.', 'warn'); return; }
-        const body = { theme: picked.value };
+        const cls = themeClass();
+        const body = { theme: picked.value, class: cls };
         if (picked.value === 'custom') {
             body.primary = $('themePrimary').value;
             body.accent = $('themeAccent').value;
@@ -1083,7 +1264,11 @@
         await busy($('themeForm'), async () => {
             const r = await api(eventApi('/ticket-theme'), { method: 'PUT', body });
             if (fail(r)) return;
-            if (await loadTheme()) banner('Theme saved: ' + r.data.data.theme.name + '.', 'ok');
+            S.themeClass = cls;
+            if ($('themeClassCustom')) $('themeClassCustom').value = '';
+            // NOTE: the PUT response carries the EVENT theme, not the saved per-category design,
+            // so the banner names the picked design from the catalogue, not r.data.data.theme.
+            if (await loadTheme()) banner('Theme saved for ' + cls + ': ' + (picked.value === 'custom' ? 'Custom colours' : themeName(picked.value)) + '.', 'ok');
         });
     }
 
@@ -1199,9 +1384,18 @@
         $('logoutBtn').addEventListener('click', logout);
         panelLink('backLink');
         window.addEventListener('popstate', () => { banner(''); render(); });
+        // Admin–organizer sync (Phase 4, p4-4): coming back to this tab re-reads the shared state,
+        // so a decision made in the admin panel while this tab was hidden shows up at once.
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden || !S.token) return;
+            if (route().name === 'event') refreshEvent();
+            else { loadEvents(); loadPayouts(); }
+        });
 
         $('createForm').addEventListener('submit', createEvent);
         $('payoutForm').addEventListener('submit', requestPayout);
+        $('inboxFind').addEventListener('submit', findInbox);
+        $('inboxRefresh').addEventListener('click', () => { banner(''); loadInbox(); });
         document.querySelectorAll('#tabs .tab').forEach((t) => t.addEventListener('click', () => { banner(''); selectTab(t.dataset.tab); }));
 
         $('typeForm').addEventListener('submit', addType);
@@ -1238,6 +1432,8 @@
         paging('scans', 'scansPage', loadScans);
 
         $('themeForm').addEventListener('submit', saveTheme);
+        $('themeClass').addEventListener('change', onThemeClassChange);
+        $('themeClassCustom').addEventListener('change', onThemeClassCustomChange);
         $('bannerForm').addEventListener('submit', uploadBanner);
         $('bannerRemove').addEventListener('click', removeBanner);
 

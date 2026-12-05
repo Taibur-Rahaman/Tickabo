@@ -7,6 +7,7 @@ use App\Modules\Events\Models\Event;
 use App\Modules\Identity\Models\Role;
 use App\Modules\Identity\Models\User;
 use App\Modules\Identity\Services\AccessControl;
+use App\Modules\Identity\Services\PanelNavigation;
 use App\Support\PublicCode;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -38,7 +39,7 @@ final class OrganizerDashboardController
     private const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
         ."connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
-    public function __construct(private readonly AccessControl $access, private readonly AuditLogger $audit) {}
+    public function __construct(private readonly AccessControl $access, private readonly AuditLogger $audit, private readonly PanelNavigation $nav) {}
 
     public function dashboard(Request $request): Response|JsonResponse
     {
@@ -47,7 +48,7 @@ final class OrganizerDashboardController
             return $denied;
         }
 
-        return $this->shell($user instanceof User, null, null);
+        return $this->shell($user instanceof User, null, null, $this->nav->areaFor($user, [PanelNavigation::ORGANIZER]));
     }
 
     public function event(Request $request, string $code): Response|JsonResponse
@@ -55,7 +56,7 @@ final class OrganizerDashboardController
         abort_unless(PublicCode::isValid('EV', 6, $code), 404);
         $user = $request->user('sanctum');
         if (! $user instanceof User) {
-            return $this->shell(false, $code, null); // says nothing about whether the event exists
+            return $this->shell(false, $code, null, null); // says nothing about whether the event exists
         }
         if ($denied = $this->refuse($user, 'dashboard.event')) {
             return $denied;
@@ -71,7 +72,7 @@ final class OrganizerDashboardController
             return response()->json(['message' => 'Forbidden.'], 403);
         }
 
-        return $this->shell(true, $code, $event);
+        return $this->shell(true, $code, $event, $this->nav->areaFor($user, [PanelNavigation::ORGANIZER]));
     }
 
     /** Null when the account may open the panel; otherwise the 403 (audited unless the account is simply suspended). */
@@ -88,7 +89,7 @@ final class OrganizerDashboardController
         return response()->json(['message' => 'Forbidden.'], 403);
     }
 
-    private function shell(bool $signedIn, ?string $code, ?Event $event): Response
+    private function shell(bool $signedIn, ?string $code, ?Event $event, ?string $navArea): Response
     {
         return response()->view('organizer-dashboard', [
             'apiBase' => rtrim(url('/api'), '/'),
@@ -97,6 +98,9 @@ final class OrganizerDashboardController
             'eventCode' => $code,
             'eventId' => $event?->id,
             'assetVersion' => self::assetVersion(),
+            // Phase 4 (shared nav): 'organizer' for a signed-in organizer, null for everyone else —
+            // the blade renders the shared organizer nav only then, never another role's links.
+            'navArea' => $navArea,
         ])->withHeaders([
             'Content-Security-Policy' => self::CSP,
             'X-Content-Type-Options' => 'nosniff',

@@ -7,6 +7,7 @@ use App\Modules\Marketplace\Artwork\ArtworkStore;
 use App\Modules\Marketplace\Models\HomepageSetting;
 use App\Support\PublicCode;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Lang;
 
 /**
  * OD-046: everything on the home page that an admin can change without code, read and written in one place.
@@ -58,6 +59,14 @@ final class HomepageContent
     /** Every text as the page shows it: the admin's version when there is one, else the default. @return array<string, string> */
     public static function texts(): array
     {
+        // Phase 4 language: in English the page renders the shipped English copy
+        // (lang/en/homepage.php). An admin's override is the Bengali copy, authored in the
+        // Bengali-first editor, so it must not leak onto the English page — that would be a
+        // mixed-language page. Per-locale homepage editing is a Phase 4 follow-up.
+        if (app()->getLocale() === 'en') {
+            return self::englishTexts();
+        }
+
         $rows = self::rows();
         $out = [];
         foreach (self::definitions() as $key => $def) {
@@ -67,8 +76,24 @@ final class HomepageContent
         return $out;
     }
 
+    /** The English copy, keyed exactly like definitions() — never a Bengali fallback (see texts()). */
+    private static function englishTexts(): array
+    {
+        $en = Lang::get('homepage', [], 'en');
+        $out = [];
+        foreach (self::definitions() as $key => $def) {
+            $out[$key] = is_array($en) ? (string) ($en[$key] ?? '') : '';
+        }
+
+        return $out;
+    }
+
     public static function text(string $key): string
     {
+        if (app()->getLocale() === 'en') {
+            return (string) (self::englishTexts()[$key] ?? '');
+        }
+
         $rows = self::rows();
         if (array_key_exists('text:'.$key, $rows)) {
             return (string) $rows['text:'.$key];

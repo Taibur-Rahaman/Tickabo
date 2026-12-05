@@ -11,6 +11,7 @@ use App\Modules\Identity\Http\Controllers\OrganizerApplicationController;
 use App\Modules\Identity\Http\Controllers\Admin\AdminDashboardController;
 use App\Modules\Identity\Http\Controllers\AdminLoginController;
 use App\Modules\Identity\Http\Controllers\EmailVerificationController;
+use App\Modules\Identity\Http\Controllers\LocaleController;
 use App\Modules\Identity\Http\Controllers\ResetPasswordPageController;
 use App\Modules\Marketplace\Http\Controllers\CalendarFileController;
 use App\Modules\Marketplace\Http\Controllers\EventListPageController;
@@ -27,6 +28,11 @@ use Illuminate\Support\Facades\Route;
 // pointer. Read-only and cookie-free, so no session row or CSRF token per visitor; Phase B signup/checkout pages
 // will need the 'web' middleware. /?preview=demo shows labelled sample events (config tickabo.marketplace).
 Route::get('/', HomePageController::class)->withoutMiddleware('web');
+// Phase 4 language: the guest switch. Sets the tickabo_locale preference cookie and goes back
+// (?next=, local path only). No session, no CSRF, no account needed; a signed-in user's stored
+// choice is synced into the same cookie by the page scripts instead.
+Route::get('/locale/{locale}', [LocaleController::class, 'show'])
+    ->where('locale', 'en|bn')->withoutMiddleware('web')->name('locale.switch');
 // OD-046: the redesigned home page's images. Public, read-only, cookie-free, rate limited per IP.
 // /artwork/{code}/{slot}: one published event's own header / footer / promo image (no upload: the site's image).
 // /artwork/site/{slot}: a site image an admin uploaded at /admin/homepage (hero background, default slot images).
@@ -110,10 +116,15 @@ Route::get('/admin/organizer-applications', [OrganizerApplicationQueueController
 Route::get('/admin/homepage', [\App\Modules\Marketplace\Http\Controllers\Admin\HomepageAdminController::class, 'page'])->withoutMiddleware('web')->name('admin.homepage.page');
 Route::get('/organizer-application', [OrganizerApplicationController::class, 'page'])->withoutMiddleware('web')->name('organizer-application.page');
 
-// Task 6: PWA gate scanner. Public shell (no secrets in it); every API call it makes is authenticated.
-// No session/cookie/CSRF middleware: the scanner talks to the API with bearer + device tokens only.
+// Task 6: PWA gate scanner. The page itself is a sign-in-only shell (OD-050): an anonymous visitor sees
+// the sign-in form and nothing else — no scan view, tabs, setup steps, connect button or gate-code form.
+// The full app shell comes from GET /scanner/app, which needs a bearer token (auth:sanctum + active),
+// so only a signed-in staff member ever receives it. The token travels in a header, never in a URL.
+// No session/cookie/CSRF middleware: the scanner talks to the API with bearer + device tokens only, and
+// the bearer token persists encrypted in the phone's IndexedDB (app.js), so sign-in survives a reload.
 Route::withoutMiddleware('web')->group(function () {
     Route::get('/scanner', [ScannerPageController::class, 'page'])->name('scanner.page');
+    Route::get('/scanner/app', [ScannerPageController::class, 'app'])->middleware(['auth:sanctum', 'active'])->name('scanner.app');
     Route::get('/scanner/manifest.webmanifest', [ScannerPageController::class, 'manifest'])->name('scanner.manifest');
     Route::get('/scanner/sw.js', [ScannerPageController::class, 'serviceWorker'])->name('scanner.sw');
 });

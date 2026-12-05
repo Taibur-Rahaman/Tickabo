@@ -112,6 +112,7 @@ return [
                 ['label' => 'Organizer applications', 'path' => '/admin/organizer-applications'],
                 ['label' => 'Home page', 'path' => '/admin/homepage'], // OD-046: the home page editor
                 ['label' => 'Refund requests', 'path' => '/refund-requests'],
+                ['label' => 'Payout requests', 'path' => '/payout-requests'],
             ],
         ],
         'customer' => [

@@ -303,11 +303,11 @@ GET /api/orders/{order_code}
   means the provider callback never arrived (or never verified).
 - Check whether the reservation already expired: unpaid reservations
   are expired by `tickabo:expire-reservations`, which runs **every
-  minute** from the Hostinger cron (`php artisan schedule:run`). If the
+  minute** from the Hostinger cron (`php artisan tickabo:run-due`). If the
   cron is not firing, reservations never release — check the cron in
   hPanel (View Output should show
-  `Running ['artisan' tickabo:expire-reservations] ... DONE` each
-  minute). That is a separate incident (cron dead), not a payment bug.
+  `run-due ok expired=N pruned=M` — or `run-due ok expired=N` on minutes
+  when prune is not due — each minute). That is a separate incident (cron dead), not a payment bug.
 
 ### Fix — simulated driver (v1, the only live driver)
 

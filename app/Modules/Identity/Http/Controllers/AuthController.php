@@ -23,7 +23,7 @@ final class AuthController
 
         $user = User::query()->where('email', strtolower($data['email']))->first();
         // Always run a hash check so response time doesn't reveal whether the email exists.
-        $valid = Hash::check($data['password'], $user?->password ?? '$2y$12$'.str_repeat('a', 53));
+        $valid = Hash::check($data['password'], $user?->password ?? '$2y$10$'.str_repeat('a', 53));
 
         if (! $user || ! $valid || ! $user->isActive()) {
             $this->audit->record('auth.login', 'failure', $user?->id, 'user', $user?->id, ['reason' => ! $user || ! $valid ? 'bad_credentials' : 'inactive']);

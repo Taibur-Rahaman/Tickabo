@@ -112,7 +112,8 @@ final class CustomerTicketController
 
         return $row + [
             // OD-031: how this ticket should look (presentation only). Additive field.
-            'theme' => TicketThemes::forEvent(Event::query()->find($ticket->event_id)),
+            // Portal QA #6: the ticket's sale-time snapshot when it has one, else the live theme.
+            'theme' => TicketThemes::forTicket($ticket->theme_snapshot, Event::query()->find($ticket->event_id), $row['ticket_type'] ?? null)['theme'],
             // Encode `value` in the QR image: it is exactly what the scanner's `credential` field accepts.
             'qr' => $raw === null ? null : [
                 'value' => $raw,

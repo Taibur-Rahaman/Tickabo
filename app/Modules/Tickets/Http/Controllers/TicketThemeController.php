@@ -17,7 +17,8 @@ use Illuminate\Validation\Rule;
 /**
  * OD-031 (Task 15): the organizer chooses how its event's tickets look. Same access rule as editing the
  * event (events.update; 403 + audit for anyone else). Presentation only: tickets, QR credentials,
- * validation, snapshots and orders are never touched, so a change applies to already-issued tickets too.
+ * validation, snapshots and orders are never touched by the change itself — and already-issued tickets
+ * keep the theme snapshotted at sale (portal QA #6), so a change alters only tickets sold after it.
  */
 final class TicketThemeController
 {

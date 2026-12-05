@@ -5,6 +5,8 @@ namespace Tests\Feature\Tickets;
 use App\Modules\Events\Models\Event;
 use App\Modules\Identity\Models\Role;
 use App\Modules\Identity\Models\User;
+use App\Modules\Inventory\Models\TicketType;
+use App\Modules\Orders\Models\Order;
 use App\Modules\Tickets\Models\Ticket;
 use App\Modules\Tickets\Services\CredentialService;
 use App\Modules\Tickets\Themes\TicketThemes;
@@ -17,6 +19,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\Process\ExecutableFinder;
 use Symfony\Component\Process\Process;
+use Tests\Support\PdfReader;
 use Tests\TestCase;
 
 /** OD-031 (Task 15): ticket themes are presentation only. */
@@ -106,18 +109,24 @@ class TicketThemeTest extends TestCase
     {
         $this->setTheme(['theme' => 'purple-stub'])->assertOk()->assertJsonPath('data.theme.key', 'purple-stub')->assertJsonPath('data.theme.layout', 'stub');
 
-        $html = $this->viewHtml();
+        // Portal QA #6: the theme is frozen at sale, so the ticket sold after the change renders
+        // the new theme — while the ticket sold before it (setUp) keeps the default.
+        $type = TicketType::query()->where('event_id', $this->event->id)->firstOrFail();
+        [$ticket] = $this->paidTicket($type, $this->holder);
+        $this->assertStringContainsString('data-theme="purple-full"', $this->viewHtml());
+
+        $html = $this->viewHtml($ticket);
         $this->assertStringContainsString('data-theme="purple-stub"', $html);
         // OD-042 (Fix 2): the header is the General-class gradient now, not a solid primary.
         $this->assertStringContainsString(TicketThemes::gradientForClass('General', TicketThemes::resolve('purple-stub', null))['css'], $html);
         $this->assertStringContainsString('linear-gradient(135deg, #7C3AED, ', $html, 'the gradient still starts at the theme primary');
-        foreach ([$this->event->title, $this->ticket->public_code, '৳500', $this->holder->name, $this->event->public_code] as $detail) {
+        foreach ([$this->event->title, $ticket->public_code, '৳500', $this->holder->name, $this->event->public_code] as $detail) {
             $this->assertStringContainsString(e($detail), $html);
         }
         // Portal QA #7: no ticket code text under the stub QR. The code above is the detail
         // grid's TICKET ID cell — the only place it is printed now.
         $this->assertStringNotContainsString('TICKET NO.', $html);
-        $this->as($this->holder)->getJson("/api/tickets/{$this->ticket->public_code}")->assertOk()
+        $this->as($this->holder)->getJson("/api/tickets/{$ticket->public_code}")->assertOk()
             ->assertJsonPath('data.theme.key', 'purple-stub')->assertJsonPath('data.theme.primary', '#7C3AED')->assertJsonPath('data.theme.on_primary', '#FFFFFF');
     }
 
@@ -136,7 +145,11 @@ class TicketThemeTest extends TestCase
         $this->assertStringNotContainsString('<?php', $bytes, 're-encoded: appended payload is gone');
         $this->assertSame([1200, 300], array_slice(getimagesizefromstring($bytes), 0, 2), 'resized to the stored max width');
 
-        $html = $this->viewHtml();
+        // Portal QA #6: the theme is frozen at sale — view a ticket sold after the custom theme
+        // and the banner were set, not the one sold before them (setUp).
+        $type = TicketType::query()->where('event_id', $this->event->id)->firstOrFail();
+        [$ticket] = $this->paidTicket($type, $this->holder);
+        $html = $this->viewHtml($ticket);
         $this->assertStringContainsString('data-theme="custom"', $html);
         $this->assertStringContainsString('data-layout="stub"', $html);
         // OD-042 (Fix 2): the stub is the General-class gradient now, not a solid primary.
@@ -263,6 +276,40 @@ class TicketThemeTest extends TestCase
         $this->assertStringNotContainsString('<svg', $html);
         $this->assertStringNotContainsString($raw, $html);
         $this->assertStringContainsString('Used', $html);
+    }
+
+    public function test_a_theme_change_after_sale_does_not_alter_the_issued_ticket_but_new_tickets_use_it(): void
+    {
+        // Sold under the default: the snapshot freezes purple-full at issuance.
+        $this->assertSame('purple-full', $this->ticket->fresh()->theme_snapshot['theme']['key']);
+        $this->assertStringContainsString('data-theme="purple-full"', $this->viewHtml());
+
+        $this->setTheme(['theme' => 'white-red'])->assertOk();
+
+        // The issued ticket keeps its sale-time theme everywhere it renders: the HTML view,
+        // the ticket API, and the order PDF (white-red is a stub layout, so its ADMIT ONE strip
+        // would show if the change leaked through).
+        $this->assertStringContainsString('data-theme="purple-full"', $this->viewHtml($this->ticket->fresh()));
+        $this->as($this->holder)->getJson("/api/tickets/{$this->ticket->public_code}")->assertOk()
+            ->assertJsonPath('data.theme.key', 'purple-full');
+        $order = Order::findOrFail($this->ticket->order_id);
+        $pdf = $this->as($this->holder)->get('/api/orders/'.$order->public_code.'/tickets.pdf')->assertOk()->getContent();
+        $this->assertStringNotContainsString('ADMIT ONE', (new PdfReader($pdf))->pages()[0]['text']);
+
+        // A ticket sold after the change gets the new theme.
+        $type = \App\Modules\Inventory\Models\TicketType::query()->where('event_id', $this->event->id)->firstOrFail();
+        [$ticket2] = $this->paidTicket($type);
+        $this->assertSame('white-red', $ticket2->fresh()->theme_snapshot['theme']['key']);
+        $this->assertStringContainsString('data-theme="white-red"', $this->viewHtml($ticket2->fresh()));
+    }
+
+    public function test_a_ticket_without_a_snapshot_falls_back_to_the_live_theme(): void
+    {
+        // Tickets issued before snapshots existed have a NULL snapshot: they keep the old
+        // behaviour and follow the event's live theme.
+        DB::table('tickets')->where('id', $this->ticket->id)->update(['theme_snapshot' => null]);
+        $this->setTheme(['theme' => 'white-red'])->assertOk();
+        $this->assertStringContainsString('data-theme="white-red"', $this->viewHtml($this->ticket->fresh()));
     }
 
     public function test_only_the_events_own_organizer_can_set_a_theme(): void

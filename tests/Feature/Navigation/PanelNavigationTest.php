@@ -37,8 +37,15 @@ class PanelNavigationTest extends TestCase
 
     private const QUEUE = '/refund-requests';
 
+    private const PAYOUTS = '/payout-requests';
+
+    /** Phase 4 (shared nav): the two main dashboards now carry the shared nav too. */
+    private const ADMIN_DASHBOARD = '/admin';
+
+    private const ORGANIZER_DASHBOARD = '/organizer';
+
     /** The staff shells whose nav depends on who is signed in. */
-    private const GATED_SHELLS = [self::HISTORY, self::GATEWAYS, self::QUEUE];
+    private const GATED_SHELLS = [self::HISTORY, self::GATEWAYS, self::QUEUE, self::PAYOUTS];
 
     private User $organizer;
 
@@ -194,10 +201,45 @@ class PanelNavigationTest extends TestCase
             // (OD-037) registered the review-queue page, and config already listed it.
             // Owner rule (2026-11-30, PATCH-14): Home ('/') is in every panel nav — back to the main
             // website. '/' is the public site, not another role's area.
-            $this->assertSame(['Dashboard' => '/admin', 'Home' => '/', 'Payment gateways' => '/admin/payment-gateways', 'Event approvals' => '/admin/event-approvals', 'Organizer applications' => '/admin/organizer-applications', 'Home page' => '/admin/homepage', 'Refund requests' => '/refund-requests'], $this->navLinks($html), $label);
+            $this->assertSame(['Dashboard' => '/admin', 'Home' => '/', 'Payment gateways' => '/admin/payment-gateways', 'Event approvals' => '/admin/event-approvals', 'Organizer applications' => '/admin/organizer-applications', 'Home page' => '/admin/homepage', 'Refund requests' => '/refund-requests', 'Payout requests' => '/payout-requests'], $this->navLinks($html), $label);
             $this->assertStringContainsString('<a class="panel-nav__link" href="/admin/payment-gateways" aria-current="page"', $html);
             $this->assertNoLinksInto(['/organizer', '/account', '/scanner'], $html, "{$label} on the gateways page");
         }
+    }
+
+    public function test_the_two_dashboards_carry_the_shared_nav_of_their_own_area_only(): void
+    {
+        // Rebase note (9pm batch): + 'Payout requests' => '/payout-requests' — P2-05 added the payout
+        // queue to the admin nav after P4-3 was written against cdc38e46; the tree's admin nav
+        // (config/tickabo.php) renders it, so the dashboard's nav carries it too.
+        $adminLinks = ['Dashboard' => '/admin', 'Home' => '/', 'Payment gateways' => '/admin/payment-gateways', 'Event approvals' => '/admin/event-approvals', 'Organizer applications' => '/admin/organizer-applications', 'Home page' => '/admin/homepage', 'Refund requests' => '/refund-requests', 'Payout requests' => '/payout-requests'];
+        $organizerLinks = ['Dashboard' => '/organizer', 'Home' => '/', 'History' => '/organizer/history', 'Refund requests' => '/refund-requests'];
+
+        foreach (['Super Admin' => $this->superAdmin, 'Admin' => $this->admin] as $label => $user) {
+            $res = $this->page(self::ADMIN_DASHBOARD, $user)->assertOk();
+            $html = $res->getContent();
+            $this->assertSame('admin', $this->navArea($html), $label);
+            $this->assertSame($adminLinks, $this->navLinks($html), $label);
+            $this->assertStringContainsString('<a class="panel-nav__link" href="/admin" aria-current="page"', $html, 'the dashboard itself is the current page');
+            $this->assertStringContainsString('Authorization', (string) $res->headers->get('Vary'), $label);
+            $this->assertNoLinksInto(['/organizer', '/account', '/scanner'], $html, "{$label} on the admin dashboard");
+        }
+
+        $html = $this->page(self::ORGANIZER_DASHBOARD, $this->organizer)->assertOk()->getContent();
+        $this->assertSame('organizer', $this->navArea($html));
+        $this->assertSame($organizerLinks, $this->navLinks($html));
+        $this->assertStringContainsString('<a class="panel-nav__link" href="/organizer" aria-current="page"', $html, 'the dashboard itself is the current page');
+        $this->assertNoLinksInto(['/admin', '/account', '/scanner'], $html, 'organizer on the organizer dashboard');
+
+        // Visitors see the sign-in shell with an empty, hidden nav slot — no links at all.
+        foreach ([self::ADMIN_DASHBOARD, self::ORGANIZER_DASHBOARD] as $shell) {
+            $this->assertNoNav($this->page($shell)->assertOk()->getContent(), "anonymous on {$shell}");
+        }
+        // Cross-role: an organizer on the admin dashboard gets no nav; an admin on the organizer
+        // dashboard is refused the panel outright (403), so there is no page to leak links from.
+        $this->assertNoNav($this->page(self::ADMIN_DASHBOARD, $this->organizer)->assertOk()->getContent(), 'organizer on the admin dashboard');
+        $this->page(self::ORGANIZER_DASHBOARD, $this->admin)->assertForbidden();
+        $this->page(self::ORGANIZER_DASHBOARD, $this->superAdmin)->assertForbidden();
     }
 
     public function test_the_refund_requests_page_shows_an_admin_the_admin_nav_and_an_organizer_the_organizer_nav(): void
@@ -205,7 +247,7 @@ class PanelNavigationTest extends TestCase
         // Rebase note: + 'Dashboard' => '/admin' — the admin dashboard (Phase 3.4) merged after
         // panel-navigation, so the admin nav now links it first (same pattern as the organizer note below).
         // Owner rule (2026-11-30, PATCH-14): + 'Home' => '/' in both navs — back to the main website.
-        $adminLinks = ['Dashboard' => '/admin', 'Home' => '/', 'Payment gateways' => '/admin/payment-gateways', 'Event approvals' => '/admin/event-approvals', 'Organizer applications' => '/admin/organizer-applications', 'Home page' => '/admin/homepage', 'Refund requests' => '/refund-requests'];
+        $adminLinks = ['Dashboard' => '/admin', 'Home' => '/', 'Payment gateways' => '/admin/payment-gateways', 'Event approvals' => '/admin/event-approvals', 'Organizer applications' => '/admin/organizer-applications', 'Home page' => '/admin/homepage', 'Refund requests' => '/refund-requests', 'Payout requests' => '/payout-requests'];
         // Rebase note: + 'Dashboard' => '/organizer' — the dashboard merged just before panel-navigation
         // in the serial, so the organizer nav now links it (same as the history-page test above).
         $organizerLinks = ['Dashboard' => '/organizer', 'Home' => '/', 'History' => '/organizer/history', 'Refund requests' => '/refund-requests'];
@@ -329,8 +371,8 @@ class PanelNavigationTest extends TestCase
                 $checked++;
             }
         }
-        // 7 shells x 7 actors, minus the ticket page for the 5 signed-in accounts that do not hold the ticket (404).
-        $this->assertSame(44, $checked, 'every shell was rendered for every actor');
+        // 8 shells x 7 actors, minus the ticket page for the 5 signed-in accounts that do not hold the ticket (404).
+        $this->assertSame(51, $checked, 'every shell was rendered for every actor');
     }
 
     public function test_no_public_page_links_into_any_panel(): void
@@ -353,19 +395,29 @@ class PanelNavigationTest extends TestCase
 
     public function test_the_scanner_has_no_navigation_at_all(): void
     {
+        // P3A-2: GET /scanner is the sign-in-only shell now — no tab strip here any more.
+        // The reset link is still its only anchor, and there is still no panel nav or panel asset.
         foreach ([null, $this->staff, $this->organizer, $this->superAdmin] as $user) {
             $html = $this->page('/scanner', $user)->assertOk()->getContent();
             // Rebase note: PR #31 (forgot-password) added a 'Forgot your password?' link to the scanner's sign-in
             // shell. It is shell content, not navigation: still no panel nav, no panel assets, sign-out only.
             $this->assertSame(['/reset-password'], $this->anchors($html), 'the scanner links nowhere except the sign-in shell reset link');
-            // Its one <nav> is the in-page Scan / Queue / Recent / Setup tab strip (buttons that switch views), as before.
+            $this->assertSame(0, preg_match_all('#<nav\b[^>]*>#i', $html, $navs), 'the sign-in shell has no nav at all');
+            $this->assertStringNotContainsString('panel-nav', $html);
+            $this->assertStringNotContainsString('/panel-assets/', $html);
+        }
+        // The tab strip moved to the signed-in app shell: its one <nav> is the in-page
+        // Scan / Queue / Recent / Setup tab strip (buttons that switch views), as before.
+        foreach ([$this->staff, $this->organizer, $this->superAdmin] as $user) {
+            $html = $this->page('/scanner/app', $user)->assertOk()->getContent();
+            $this->assertSame(['/reset-password'], $this->anchors($html), 'the app shell links nowhere except the sign-in shell reset link');
             $this->assertSame(1, preg_match_all('#<nav\b[^>]*>#i', $html, $navs));
             $this->assertSame('<nav class="tabs">', $navs[0][0]);
             $this->assertStringNotContainsString('panel-nav', $html);
             $this->assertStringNotContainsString('/panel-assets/', $html);
             $this->assertSame(1, substr_count($html, 'id="logoutBtn"'), 'sign-out only, as before');
         }
-        foreach (['resources/views/scanner.blade.php', 'public/scanner-assets/app.js', 'public/scanner-assets/core.js'] as $file) {
+        foreach (['resources/views/scanner.blade.php', 'resources/views/scanner-app.blade.php', 'public/scanner-assets/app.js', 'public/scanner-assets/core.js'] as $file) {
             $this->assertStringNotContainsString('PanelNav', file_get_contents(base_path($file)), "{$file} is untouched by the nav");
         }
     }
@@ -397,6 +449,7 @@ class PanelNavigationTest extends TestCase
         $scripts = [
             'history-assets/history.js' => 'signedOut',
             'admin-assets/payment-gateways.js' => 'signedOut',
+            'admin-assets/admin-dashboard.js' => 'signedOut',
             'refund-assets/refund-queue.js' => 'signedOut',
             'account-assets/account-ticket.js' => 'showLogin',
         ];
@@ -404,8 +457,10 @@ class PanelNavigationTest extends TestCase
             $js = file_get_contents(public_path($file));
             $this->assertSame(1, substr_count($js, 'window.TickaboPanelNav.show(S.token, logout)'), "{$file}: the nav's sign-out is the page's own logout()");
             // Returning to the sign-in form forgets the token and removes the nav in the same function.
+            // P4-4 note: admin-dashboard.js stops its 30 s sync poll first (stopSyncPoll();) before
+            // clearing the token — the token-clear / show-login / nav-hide sequence is unchanged.
             $this->assertMatchesRegularExpression(
-                '/function '.$backToSignIn.'\(\w*\) \{\s*S\.token = null;[^}]*view-login\'\)\.hidden = false;[^}]*TickaboPanelNav\.hide\(\);/s', $js, $file
+                '/function '.$backToSignIn.'\(\w*\) \{\s*(?:stopSyncPoll\(\);\s*)?S\.token = null;[^}]*view-login\'\)\.hidden = false;[^}]*TickaboPanelNav\.hide\(\);/s', $js, $file
             );
             // logout() revokes the token on the server (best effort) and then goes back to the sign-in form.
             $this->assertMatchesRegularExpression('/async function logout\(\) \{.*?\/auth\/logout.*?'.$backToSignIn.'\(/s', $js, $file);
@@ -439,7 +494,7 @@ class PanelNavigationTest extends TestCase
         // nav after the organizer applications (config tickabo.navigation.admin).
         // Owner rule (2026-11-30, PATCH-14): '/' is second now, not last — Home is the second link
         // in the organizer nav, so it renders before History in the merged set.
-        $this->assertSame(['/organizer', '/', '/organizer/history', '/refund-requests', '/admin', '/admin/payment-gateways', '/admin/event-approvals', '/admin/organizer-applications', '/admin/homepage', '/account'], array_values($rendered));
+        $this->assertSame(['/organizer', '/', '/organizer/history', '/refund-requests', '/admin', '/admin/payment-gateways', '/admin/event-approvals', '/admin/organizer-applications', '/admin/homepage', '/payout-requests', '/account'], array_values($rendered));
         foreach ($rendered as $href) {
             $this->page($href)->assertOk();
         }
@@ -457,10 +512,28 @@ class PanelNavigationTest extends TestCase
             // Rebase note: + 'Dashboard' => '/admin' — the admin dashboard (Phase 3.4) merged after
             // panel-navigation, so its link renders first here too.
             // Owner rule (2026-11-30, PATCH-14): + 'Home' => '/' in both navs.
-            ['Dashboard' => '/admin', 'Home' => '/', 'Payment gateways' => '/admin/payment-gateways', 'Event approvals' => '/admin/event-approvals', 'Organizer applications' => '/admin/organizer-applications', 'Home page' => '/admin/homepage', 'Refund requests' => '/refund-requests'],
+            // Portal QA #14: + 'Payout requests' — the payout queue page is listed in the admin nav.
+            ['Dashboard' => '/admin', 'Home' => '/', 'Payment gateways' => '/admin/payment-gateways', 'Event approvals' => '/admin/event-approvals', 'Organizer applications' => '/admin/organizer-applications', 'Home page' => '/admin/homepage', 'Refund requests' => '/refund-requests', 'Payout requests' => '/payout-requests'],
             $this->navLinks($this->page(self::GATEWAYS, $this->superAdmin)->getContent())
         );
         $this->assertSame(['My account' => '/account', 'Home' => '/'], $this->navLinks($this->page($this->ticketPath())->getContent()));
+    }
+
+    public function test_the_payout_requests_page_shows_an_admin_the_admin_nav_with_its_link(): void
+    {
+        // Portal QA #14: the payout queue had no nav at all, so no admin page could link to it.
+        // Rebase note (cdc38e46): + 'Home' => '/' — PATCH-14 put Home second in every panel nav.
+        $adminLinks = ['Dashboard' => '/admin', 'Home' => '/', 'Payment gateways' => '/admin/payment-gateways', 'Event approvals' => '/admin/event-approvals', 'Organizer applications' => '/admin/organizer-applications', 'Home page' => '/admin/homepage', 'Refund requests' => '/refund-requests', 'Payout requests' => '/payout-requests'];
+        foreach ([$this->superAdmin, $this->admin] as $user) {
+            $html = $this->page(self::PAYOUTS, $user)->assertOk()->getContent();
+            $this->assertSame('admin', $this->navArea($html));
+            $this->assertSame($adminLinks, $this->navLinks($html));
+            $this->assertStringContainsString('<a class="panel-nav__link" href="/payout-requests" aria-current="page"', $html);
+            $this->assertNoLinksInto(['/organizer', '/account', '/scanner'], $html, 'admin on the payout queue');
+        }
+
+        // The queue is admin-only: an organizer gets no nav on it.
+        $this->assertNoNav($this->page(self::PAYOUTS, $this->organizer)->assertOk()->getContent(), 'organizer on the payout queue');
     }
 
     public function test_a_misconfigured_link_into_another_area_is_never_rendered(): void
@@ -489,6 +562,9 @@ class PanelNavigationTest extends TestCase
             self::HISTORY => [$this->organizer, '/history-assets/history.js'],
             self::GATEWAYS => [$this->superAdmin, '/admin-assets/payment-gateways.js'],
             self::QUEUE => [$this->admin, '/refund-assets/refund-queue.js'],
+            // Phase 4 (shared nav): the two main dashboards are shells under the same CSP.
+            self::ADMIN_DASHBOARD => [$this->admin, '/admin-assets/admin-dashboard.js'],
+            self::ORGANIZER_DASHBOARD => [$this->organizer, '/organizer-assets/dashboard.js'],
             $this->ticketPath() => [null, '/account-assets/account-ticket.js'],
         ];
         foreach ($views as $shell => [$user, $pageScript]) {

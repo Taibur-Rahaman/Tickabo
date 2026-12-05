@@ -19,7 +19,7 @@ return new class extends Migration
             $table->foreignUuid('user_id')->constrained('users')->restrictOnDelete();
             // SC-XXXXXX, shown on the phone. A display code like EV-/OR-/TK- codes: not a secret, authorizes nothing.
             $table->string('ref_code', 9)->unique();
-            // pending | approved | connected | declined | cancelled | expired
+            // pending | approved | connected | declined | cancelled | expired | revoked (the assignment it produced was revoked)
             $table->string('status', 16)->default('pending')->index();
             // = user_id while the request is open (pending or approved), NULL otherwise: the unique index allows one open request per person.
             $table->uuid('open_user_id')->nullable()->unique();

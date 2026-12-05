@@ -140,11 +140,20 @@
      * OD-032: when `cutoffMs` is given and `nowMs` (THIS PHONE'S CLOCK) is after it, the verdict is 'event_ended'.
      * The phone clock can drift or be changed, so this is a best effort at the gate: the server re-checks the
      * cutoff on sync and its answer is the one that counts.
+     * OD-049: `gateMap` is the snapshot's gate_map (ticket_type_id => gate ids) and `gateId` is this
+     * gate. When the snapshot carries a non-empty map and the ticket carries its type_id, a ticket whose
+     * category is not bound to this gate is 'invalid'. Old snapshots (no gate_map / no type_id) keep the
+     * old behaviour; the server re-checks the binding on sync and its answer is the one that counts.
      */
-    function decideOffline(ticket, usedLocally, cutoffMs, nowMs) {
+    function decideOffline(ticket, usedLocally, cutoffMs, nowMs, gateMap, gateId) {
         if (!ticket) return 'invalid';
         if (cutoffMs !== undefined && cutoffMs !== null && Number.isFinite(cutoffMs) && Number(nowMs) > cutoffMs) return 'event_ended';
         if (ticket.used || usedLocally) return 'already_used';
+        if (gateMap && typeof gateMap === 'object' && Object.keys(gateMap).length > 0
+            && ticket.type_id !== undefined && ticket.type_id !== null) {
+            const allowed = gateMap[ticket.type_id];
+            if (!Array.isArray(allowed) || !allowed.includes(gateId)) return 'invalid';
+        }
         return 'accepted';
     }
 

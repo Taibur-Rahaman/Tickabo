@@ -24,11 +24,11 @@ class Ticket extends Model
     public const EMAIL_SENT = 'sent';
     public const EMAIL_FAILED = 'failed';
 
-    protected $fillable = ['event_id', 'ticket_type_id', 'order_id', 'order_item_id', 'sequence', 'holder_user_id', 'status', 'issued_at'];
+    protected $fillable = ['event_id', 'ticket_type_id', 'order_id', 'order_item_id', 'sequence', 'holder_user_id', 'status', 'issued_at', 'theme_snapshot'];
 
     protected function casts(): array
     {
-        return ['issued_at' => 'datetime', 'consumed_at' => 'datetime', 'sequence' => 'integer', 'email_sent_at' => 'datetime'];
+        return ['issued_at' => 'datetime', 'consumed_at' => 'datetime', 'sequence' => 'integer', 'email_sent_at' => 'datetime', 'theme_snapshot' => 'array'];
     }
 
     protected static function booted(): void
