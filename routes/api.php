@@ -177,6 +177,12 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::post('events/{event}/ticket-theme/background', [\App\Modules\Tickets\Http\Controllers\Admin\AdminTicketThemeController::class, 'uploadBackground'])->name('admin.ticket-theme.background.store');
         Route::delete('events/{event}/ticket-theme/background', [\App\Modules\Tickets\Http\Controllers\Admin\AdminTicketThemeController::class, 'removeBackground'])->name('admin.ticket-theme.background.destroy');
         Route::get('events/{event}/ticket-theme/preview', [\App\Modules\Tickets\Http\Controllers\Admin\AdminTicketThemeController::class, 'preview'])->name('admin.ticket-theme.preview');
+        // Phase 6 (Ticket Studio): background presets (same Admin + Moderator gate as the upload), the
+        // admin-only Terms & Conditions, the event dropdown and the Sample Fest preview.
+        Route::post('events/{event}/ticket-theme/background/preset', [\App\Modules\Tickets\Http\Controllers\Admin\AdminTicketThemeController::class, 'usePresetBackground'])->name('admin.ticket-theme.background.preset');
+        Route::put('events/{event}/ticket-terms', [\App\Modules\Tickets\Http\Controllers\Admin\AdminTicketThemeController::class, 'updateTerms'])->name('admin.ticket-terms.update');
+        Route::get('ticket-studio/events', [\App\Modules\Tickets\Http\Controllers\Admin\AdminTicketThemeController::class, 'studioEvents'])->name('admin.ticket-studio.events');
+        Route::get('ticket-studio/sample-preview', [\App\Modules\Tickets\Http\Controllers\Admin\AdminTicketThemeController::class, 'samplePreview'])->name('admin.ticket-studio.sample');
         // OD-046: the home page editor. Super Admin, or Admin with a platform-wide homepage.manage grant (403 + audit otherwise).
         // Texts, social links, section switches, featured events and the site images; then one event's own three images.
         Route::get('homepage', [\App\Modules\Marketplace\Http\Controllers\Admin\HomepageAdminController::class, 'show'])->name('admin.homepage.show');
@@ -241,6 +247,9 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::post('events/{event}/ticket-theme/banner/preset', [\App\Modules\Tickets\Http\Controllers\TicketThemeController::class, 'usePresetBanner'])->name('organizer.ticket-theme.banner.preset');
         Route::delete('events/{event}/ticket-theme/banner', [\App\Modules\Tickets\Http\Controllers\TicketThemeController::class, 'removeBanner'])->name('organizer.ticket-theme.banner.destroy');
         Route::get('events/{event}/ticket-theme/preview', [\App\Modules\Tickets\Http\Controllers\TicketThemeController::class, 'preview'])->name('organizer.ticket-theme.preview');
+        // Phase 6 (Ticket Studio): own active/upcoming events for the dropdown, and the Sample Fest preview.
+        Route::get('ticket-studio/events', [\App\Modules\Tickets\Http\Controllers\TicketThemeController::class, 'studioEvents'])->name('organizer.ticket-studio.events');
+        Route::get('ticket-studio/sample-preview', [\App\Modules\Tickets\Http\Controllers\TicketThemeController::class, 'samplePreview'])->name('organizer.ticket-studio.sample');
         // OD-046: the event's own home page artwork (header, footer strip, promo poster). Own events only; 403 + audit otherwise.
         Route::get('events/{event}/artwork', [\App\Modules\Marketplace\Http\Controllers\EventArtworkController::class, 'organizerShow'])->name('organizer.events.artwork.show');
         Route::post('events/{event}/artwork/{slot}', [\App\Modules\Marketplace\Http\Controllers\EventArtworkController::class, 'organizerUpload'])->where('slot', '[a-z_]{1,30}')->name('organizer.events.artwork.store');

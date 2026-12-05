@@ -33,20 +33,23 @@
     $gridDark = $t['grid'] === 'dark';
     $termsDark = $t['terms'] === 'dark';
     // Detail-grid cards: light = white card + dark text; dark = theme-coloured card + light text.
-    $gridBg = $gridDark ? $t['primary'] : '#FFFFFF';
-    $gridFg = $gridDark ? $t['on_primary'] : '#111827';
-    $gridMuted = $gridDark ? $t['on_primary'] : '#4B5563';
-    $gridBorder = $gridDark ? $t['accent'] : '#E5E7EB';
+    // Phase 6 (Custom Theme builder): a custom theme may carry its own box / border / pill colours; the
+    // text on each box is always the readable colour for that box (contrast guard). Built-in themes
+    // carry none of these keys, so they render exactly as before.
+    $gridBg = $t['grid_bg'] ?? ($gridDark ? $t['primary'] : '#FFFFFF');
+    $gridFg = isset($t['grid_bg']) ? \App\Modules\Tickets\Themes\TicketThemes::readableOn($t['grid_bg']) : ($gridDark ? $t['on_primary'] : '#111827');
+    $gridMuted = isset($t['grid_bg']) ? $gridFg : ($gridDark ? $t['on_primary'] : '#4B5563');
+    $gridBorder = $t['border'] ?? ($gridDark ? $t['accent'] : '#E5E7EB');
     // Terms panel: dark = theme-coloured panel; light = white panel.
-    $termsBg = $termsDark ? $t['primary'] : '#FFFFFF';
-    $termsFg = $termsDark ? $t['on_primary'] : '#111827';
-    $termsMuted = $termsDark ? $t['on_primary'] : '#4B5563';
-    $termsBorder = $termsDark ? $t['accent'] : '#E5E7EB';
+    $termsBg = $t['terms_bg'] ?? ($termsDark ? $t['primary'] : '#FFFFFF');
+    $termsFg = isset($t['terms_bg']) ? \App\Modules\Tickets\Themes\TicketThemes::readableOn($t['terms_bg']) : ($termsDark ? $t['on_primary'] : '#111827');
+    $termsMuted = isset($t['terms_bg']) ? $termsFg : ($termsDark ? $t['on_primary'] : '#4B5563');
+    $termsBorder = $t['border'] ?? ($termsDark ? $t['accent'] : '#E5E7EB');
     $titleStyle = $t['title'] === 'sans-bold'
         ? "font-family:Arial,Helvetica,sans-serif;font-weight:900;"
         : "font-family:Georgia,'Times New Roman',serif;font-style:italic;font-weight:bold;";
     $pillStyle = $t['pill'] === 'solid'
-        ? "background:{$t['primary']};color:{$t['on_primary']};"
+        ? (isset($t['pill_bg']) ? "background:{$t['pill_bg']};color:" . \App\Modules\Tickets\Themes\TicketThemes::readableOn($t['pill_bg']) . ';' : "background:{$t['primary']};color:{$t['on_primary']};")
         : "background:transparent;color:" . ($darkPage ? $t['accent'] : $t['primary']) . ";border:2px solid " . ($darkPage ? $t['accent'] : $t['primary']) . ";";
     $classLabel = strtoupper($t['class'] ?? $ticket['ticket_type']);
     $holderLine = $ticket['holder'] . (!empty($ticket['phone']) ? ' · ' . $ticket['phone'] : '');
@@ -68,6 +71,9 @@
     $headerBg = $hasBg ? 'transparent' : $grad;
     $stubBg = $hasBg ? 'transparent' : $t['page_bg'];
     $glassStyle = $hasBg ? "background:rgba(255,255,255,{$glass});" : '';
+    // Phase 6 contrast guard: over a background, page text follows the measured background (never
+    // black on a dark background or white on a light one).
+    if ($hasBg && !empty($onBackground)) { $pageFg = $onBackground; }
 @endphp
 <!DOCTYPE html>
 <html lang="en">
@@ -162,6 +168,12 @@
                 <td valign="top" style="padding:12px;">
                     <div style="font-size:16px;font-weight:bold;color:{{ $t['accent'] }};margin-bottom:8px;">Terms &amp; Conditions</div>
                     <ul style="margin:0;padding-left:18px;font-size:13px;line-height:1.55;color:{{ $termsFg }};">
+                        {{-- Phase 6: the event's own terms when an admin has set them (admin-only edit), else the standard ten. --}}
+                        @if (!empty($ticket['terms']))
+                        @foreach ($ticket['terms'] as $term)
+                        <li>{{ $term }}</li>
+                        @endforeach
+                        @else
                         <li>One ticket admits one person only.</li>
                         <li>Age limit: 16+. Valid ticket and photo ID required.</li>
                         <li>Tickets are non-transferable, non-refundable &amp; non-resalable.</li>
@@ -172,6 +184,7 @@
                         <li>Management reserves the right to refuse entry or remove anyone causing disturbance or posing a security risk.</li>
                         <li>CCTV, photography and videography will be in operation at the venue.</li>
                         <li>Tickabo is responsible only for ticketing services. All event-related matters, including event management and decisions, are the responsibility of the Event Management Company.</li>
+                        @endif
                     </ul>
                 </td>
                 @if ($qr)

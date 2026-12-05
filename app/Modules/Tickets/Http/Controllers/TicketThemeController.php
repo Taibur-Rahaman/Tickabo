@@ -4,9 +4,11 @@ namespace App\Modules\Tickets\Http\Controllers;
 
 use App\Modules\Audit\Services\AuditLogger;
 use App\Modules\Events\Services\OrganizerEventAccess;
+use App\Modules\Identity\Services\AccessControl;
 use App\Modules\Tickets\Services\TicketRenderer;
 use App\Modules\Tickets\Themes\BannerStore;
 use App\Modules\Tickets\Themes\ThemeSave;
+use App\Modules\Tickets\Themes\TicketStudio;
 use App\Modules\Tickets\Themes\TicketThemes;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -32,18 +34,35 @@ final class TicketThemeController
     public function catalogue(): JsonResponse
     {
         // OD-042 (Fix 2): every theme carries its per-class gradients, so the picker can preview each class.
-        $themes = collect(TicketThemes::builtIn())->map(function ($t, $key) {
-            $resolved = TicketThemes::resolve($key, null);
-
-            return $resolved + ['default' => $key === TicketThemes::defaultKey(), 'class_gradients' => TicketThemes::classGradients($resolved)];
-        })->values();
-
         return response()->json(['data' => [
-            'themes' => $themes->all(),
+            'themes' => TicketThemes::catalogue(),
             'header_background_presets' => TicketThemes::headerBackgroundPresets(),
+            'background_presets' => TicketThemes::backgroundPresets(),
             'asset_specs' => TicketThemes::assetSpecs(),
             'custom' => ['layouts' => TicketThemes::layouts(), 'colors' => 'hex #RRGGBB', 'banner' => $this->bannerRules()],
         ]]);
+    }
+
+    /**
+     * Phase 6 (Ticket Studio): the event dropdown — the caller's OWN active/upcoming events only (the
+     * organizer scope of events.view: never another organizer's, never cancelled or finished ones).
+     * The page always adds "Sample Fest" on top, so an organizer with no events still has a ticket to design.
+     */
+    public function studioEvents(Request $request, AccessControl $access): JsonResponse
+    {
+        return response()->json(['data' => TicketStudio::events($access->organizerScope($request->user(), 'events.view'))]);
+    }
+
+    /** Phase 6: the Sample Fest preview (no event, nothing stored) for anyone with an organizer scope. */
+    public function samplePreview(Request $request, AccessControl $access): Response|JsonResponse
+    {
+        if ($access->organizerScope($request->user(), 'events.view') === []) {
+            $this->audit->record('organizer.access_denied', 'denied', $request->user()->id, 'event', null, ['action' => 'ticket_studio.sample', 'permission' => 'events.view']);
+
+            return response()->json(['message' => 'Forbidden.'], 403);
+        }
+
+        return CustomerTicketController::htmlResponse(TicketStudio::samplePreview($this->renderer, $request));
     }
 
     public function show(Request $request, string $event): JsonResponse
@@ -110,44 +129,14 @@ final class TicketThemeController
     {
         $model = $this->events->event($request->user(), $event, 'events.view', 'ticket_theme.preview');
 
-        return CustomerTicketController::htmlResponse($this->renderer->preview($model, ThemeSave::previewClass($model, $request->query('class'))));
+        return CustomerTicketController::htmlResponse(ThemeSave::preview($this->renderer, $model, $request));
     }
 
     private function present($event): array
     {
-        $theme = TicketThemes::forEvent($event);
-
-        // OD-042 (Fix 2): the picker (organizer + admin) gets the whole catalogue + the class gradients
-        // in the same response, so one call renders the picker.
-        return [
-            'event_id' => $event->id,
-            'theme' => $theme,
-            'explicit' => $event->ticket_theme !== null,
-            'has_banner' => (bool) $event->ticket_banner_path,
-            'has_background' => TicketThemes::backgroundPath($event->ticket_theme_colors) !== null,
-            // FINAL A4 TICKET SPEC: the full-page background upload is Admin + Moderator only —
-            // this (organizer) side has no background endpoint at all, so the picker hides the
-            // upload here; the server enforces it by the missing route, not by this flag.
-            'can_upload_background' => false,
-            'asset_specs' => TicketThemes::assetSpecs(),
-            'header_background_presets' => TicketThemes::headerBackgroundPresets(),
-            'display_options' => $options = TicketThemes::displayOptions($event->ticket_theme_colors),
-            // The colour of text placed over the header image (banner-aware). Named apart from
-            // `theme.text_color_resolved`, which is the BODY text colour and follows the page
-            // background: the two used to share one name and could disagree.
-            'header_text_color' => TicketThemes::resolveTextColor($theme, $event->ticket_banner_path, $options['text_color']),
-            // Per-category saved designs (OD-042): the picker shows which categories already have
-            // their own design, and the Save step picks the category to save for.
-            'classes' => ThemeSave::classNames($event),
-            'class_designs' => TicketThemes::classDesigns($event->ticket_theme_colors),
-            'class_backgrounds' => TicketThemes::classBackgrounds($event->ticket_theme_colors),
-            'themes' => collect(TicketThemes::builtIn())->map(function ($t, $key) {
-                $resolved = TicketThemes::resolve($key, null);
-
-                return $resolved + ['default' => $key === TicketThemes::defaultKey(), 'class_gradients' => TicketThemes::classGradients($resolved)];
-            })->values()->all(),
-            'class_gradients' => TicketThemes::classGradients($theme),
-        ];
+        // Phase 6: one builder for both sides (ThemeSave::present); the organizer side has no
+        // background or terms routes, so those controls are hidden here.
+        return ThemeSave::present($event, admin: false);
     }
 
     private function bannerRules(): array

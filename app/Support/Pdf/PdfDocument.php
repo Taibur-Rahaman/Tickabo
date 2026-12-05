@@ -60,6 +60,9 @@ final class PdfDocument
     /** @var list<array{width: int, height: int, colors: int, data: string}> */
     private array $images = [];
 
+    /** @var array<string, int> sha1 of PNG bytes => image index, for pngShared() only */
+    private array $shared = [];
+
     /**
      * Phase 4: loaded the first time Bengali text is measured or drawn, keyed by (int) bold. 'used' collects
      * the glyphs that were actually drawn, which are the only ones embedded.
@@ -241,6 +244,24 @@ final class PdfDocument
         $this->images[] = self::parsePng($png);
         $name = 'Im'.count($this->images);
         $this->pages[$this->currentPage()]['images'][$name] = count($this->images) - 1;
+        $this->draw(sprintf("q %s 0 0 %s %s %s cm /%s Do Q\n", self::n($w), self::n($h), self::n($x), self::n($this->height - $y - $h), $name));
+    }
+
+    /**
+     * Phase 6: like png(), but an image with exactly the same bytes as one already placed is stored once
+     * and referenced again — a full-page background repeated on every page of a 10-ticket order stays one
+     * image object, not ten. Opt-in, so documents that never call this keep exactly the bytes they had.
+     */
+    public function pngShared(string $png, float $x, float $y, float $w, float $h): void
+    {
+        $key = sha1($png);
+        if (! isset($this->shared[$key])) {
+            $this->images[] = self::parsePng($png);
+            $this->shared[$key] = count($this->images) - 1;
+        }
+        $index = $this->shared[$key];
+        $name = 'Im'.($index + 1);
+        $this->pages[$this->currentPage()]['images'][$name] = $index;
         $this->draw(sprintf("q %s 0 0 %s %s %s cm /%s Do Q\n", self::n($w), self::n($h), self::n($x), self::n($this->height - $y - $h), $name));
     }
 

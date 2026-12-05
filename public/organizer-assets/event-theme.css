@@ -1,13 +1,52 @@
-/* Theme-select picker (OD-042, Fix 2). Small additions on top of history.css. */
-.theme-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; margin: 12px 0; }
-.theme-card { border: 1px solid #E5E7EB; border-radius: 10px; padding: 12px; background: #FFFFFF; }
-.theme-card.selected { border-color: #111827; box-shadow: 0 0 0 1px #111827; }
+/* Ticket Studio (Phase 6, Brief D; OD-042). Small additions on top of history.css. No scaling of the ticket
+ * anywhere: the page canvas is the true page width, and it scrolls on narrow screens rather than shrink. */
+.studio-main { max-width: 1500px; }
+.studio-top { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; padding: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; margin: 12px 0; }
+.studio-top label { display: grid; gap: 4px; }
+.studio { display: flex; gap: 16px; align-items: flex-start; }
+.studio-panel { flex: 0 0 380px; max-width: 380px; padding: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+.studio-panel h3 { font-size: 1rem; margin: 18px 0 4px; }
+.panel-head { position: sticky; top: 0; z-index: 2; padding-bottom: 8px; background: var(--panel); border-bottom: 1px solid var(--line); }
+.panel-head label { display: grid; gap: 4px; }
+.studio-stage { flex: 1 1 auto; min-width: 0; }
+.stack.wide { max-width: none; }
+.theme-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin: 10px 0; }
+.theme-card { border: 2px solid var(--line); border-radius: 10px; padding: 8px; background: #0f141b; cursor: pointer; text-align: left; color: var(--text); font: inherit; }
+.theme-card.selected { border-color: #a855f7; box-shadow: 0 0 0 2px #a855f7; }
+.theme-thumb { display: block; width: 100%; aspect-ratio: 210 / 297; object-fit: cover; border-radius: 6px; margin-bottom: 6px; background: #222; }
 .theme-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-.swatches { display: flex; gap: 6px; margin: 8px 0; }
-.swatch { display: inline-block; width: 28px; height: 28px; border-radius: 6px; border: 1px solid rgba(0, 0, 0, 0.15); }
-.grad-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
-.grad-chip { display: inline-block; padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: bold; }
-.preview-box { border: 1px solid #E5E7EB; border-radius: 10px; padding: 12px; background: #F3F4F6; }
-.preset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; margin: 12px 0; }
-.preset-card { border: 1px solid #E5E7EB; border-radius: 10px; padding: 12px; background: #FFFFFF; }
-.preset-img { display: block; width: 100%; height: 120px; object-fit: cover; object-position: top; border-radius: 6px; margin-bottom: 8px; }
+.swatches { display: flex; gap: 6px; margin: 6px 0; }
+.swatch { display: inline-block; width: 22px; height: 22px; border-radius: 6px; border: 1px solid rgba(255, 255, 255, 0.25); }
+.grad-chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; }
+.grad-chip { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 10px; font-weight: bold; }
+.custom-box { margin: 8px 0; padding: 8px; border: 1px solid var(--line); border-radius: 8px; }
+.custom-box summary { cursor: pointer; font-weight: 700; }
+.custom-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+.custom-grid label { display: grid; gap: 4px; }
+.custom-grid .span2 { grid-column: 1 / -1; }
+.input.color { padding: 2px; height: 36px; width: 100%; }
+.custom-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.range { width: 100%; }
+.preset-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8px 0; }
+.preset-card { border: 2px solid var(--line); border-radius: 8px; padding: 6px; background: #0f141b; color: var(--text); font: inherit; cursor: pointer; text-align: center; }
+.preset-card.selected { border-color: #a855f7; }
+.preset-img { display: block; width: 100%; height: 90px; object-fit: cover; object-position: top; border-radius: 6px; margin-bottom: 4px; background: #fff; }
+.slot { display: grid; gap: 6px; padding: 8px; border: 1px dashed var(--line); border-radius: 8px; }
+.class-list { padding-left: 18px; margin: 8px 0; }
+.terms-text { width: 100%; min-height: 180px; font: 13px/1.4 system-ui, sans-serif; }
+/* The page canvas IS the page: A4 = 210 x 297 mm drawn at 794 px wide (96 DPI), Legal and A3 at their own ratio.
+ * Its height grows with the content, so nothing is ever cut off at the bottom. */
+.preview-box { border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: #2a2f37; }
+.page-frame { display: block; width: 794px; max-width: none; aspect-ratio: 210 / 297; border: 0; margin: 0 auto; background: #fff; box-shadow: 0 6px 24px rgba(0, 0, 0, .45); }
+.page-frame.legal { aspect-ratio: 216 / 356; }
+.page-frame.a3 { aspect-ratio: 297 / 420; }
+.stage-scroll { overflow-x: auto; }
+.modal { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, .7); overflow: auto; padding: 24px 12px; }
+.modal-card { width: 920px; max-width: none; margin: 0 auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+.modal-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; }
+.print-box .page-frame { width: 880px; }
+@media (max-width: 1100px) {
+    .studio { flex-direction: column; }
+    .studio-panel { flex: none; max-width: none; width: 100%; }
+    .studio-stage { width: 100%; }
+}

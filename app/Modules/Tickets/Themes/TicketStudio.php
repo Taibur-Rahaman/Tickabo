@@ -1,0 +1,123 @@
+<?php
+
+namespace App\Modules\Tickets\Themes;
+
+use App\Modules\Events\Models\Event;
+use App\Modules\Tickets\Services\TicketRenderer;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
+
+/**
+ * Phase 6 (Ticket Studio, Brief D): what the Studio page needs beyond the per-event theme API, shared by the
+ * organizer and the admin routes so neither side carries its own copy.
+ *
+ * - events(): the event dropdown — ACTIVE/UPCOMING events only (not cancelled, not over), limited to the
+ *   organizers the caller may see (organizer: their own; admin: all). Sample Fest is NOT a database row:
+ *   the page always adds it, so a brand-new organizer never sees an empty page.
+ * - samplePreview(): Sample Fest — the themed sample ticket for no event at all, with the same validated
+ *   draft body as a save plus a preset header / background to try. Nothing is stored; the ticket says
+ *   "Preview: this QR is not a ticket." and its QR encodes no credential.
+ */
+final class TicketStudio
+{
+    public const SAMPLE_TITLE = 'Sample Fest';
+
+    /**
+     * @param  list<string>|null  $organizerIds  null = every organizer (super admin / platform grant)
+     * @return list<array{id: string, title: string, status: string, starts_at: ?string, public_code: ?string}>
+     */
+    public static function events(?array $organizerIds): array
+    {
+        if ($organizerIds === []) {
+            return [];
+        }
+        $now = now();
+        $query = Event::query()
+            ->where('status', '!=', Event::STATUS_CANCELLED)
+            ->where(function ($q) use ($now) {
+                $q->where('ends_at', '>=', $now)
+                    ->orWhere(fn ($q) => $q->whereNull('ends_at')->where(fn ($q) => $q->whereNull('starts_at')->orWhere('starts_at', '>=', $now)));
+            });
+        if ($organizerIds !== null) {
+            $query->whereIn('organizer_id', $organizerIds);
+        }
+
+        return $query->orderBy('starts_at')->orderBy('title')->limit(200)
+            ->get(['id', 'title', 'status', 'starts_at', 'public_code'])
+            ->map(fn (Event $e) => ['id' => $e->id, 'title' => $e->title, 'status' => $e->status,
+                'starts_at' => $e->starts_at?->toIso8601String(), 'public_code' => $e->public_code])
+            ->values()->all();
+    }
+
+    /** Sample Fest preview HTML for the draft in the query string (theme + options + class + presets). */
+    public static function samplePreview(TicketRenderer $renderer, Request $request): string
+    {
+        $data = Validator::make($request->query(), self::sampleRules())->validate();
+        $event = new Event;
+        $event->forceFill([
+            'title' => self::SAMPLE_TITLE, 'venue' => 'Dhaka', 'timezone' => 'Asia/Dhaka',
+            'starts_at' => now('Asia/Dhaka')->addDays(30)->setTime(18, 0)->utc(), 'public_code' => 'EV-SAMPLE',
+        ]);
+        $class = TicketThemes::cleanClassName($data['class'] ?? null) ?? 'General';
+        if (isset($data['theme'])) {
+            $event = ThemeSave::draft($event, $data);
+        }
+        $images = [
+            'banner' => isset($data['header_preset']) ? self::presetDataUri(self::presetFile(TicketThemes::headerBackgroundPresets(), $data['header_preset']), 1200) : null,
+            'background' => isset($data['background_preset']) ? self::presetDataUri(self::presetFile(TicketThemes::backgroundPresets(), $data['background_preset']), 900) : null,
+        ];
+
+        return $renderer->preview($event, $class, $images);
+    }
+
+    public static function sampleRules(): array
+    {
+        $rules = ThemeSave::rules();
+        $rules['theme'] = ['nullable', ...array_slice($rules['theme'], 1)];
+
+        return $rules + [
+            'header_preset' => ['nullable', 'string', Rule::in(array_column(TicketThemes::headerBackgroundPresets(), 'key'))],
+            'background_preset' => ['nullable', 'string', Rule::in(array_column(TicketThemes::backgroundPresets(), 'key'))],
+        ];
+    }
+
+    private static function presetFile(array $presets, string $key): ?string
+    {
+        foreach ($presets as $p) {
+            if ($p['key'] === $key) {
+                return public_path(ltrim($p['url'], '/'));
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * A shipped preset image as a data URI for the preview, downscaled with GD (a 2 MB PNG would make every
+     * preview slow). Only files from the preset config are ever read. Null when it cannot be read.
+     */
+    private static function presetDataUri(?string $file, int $width): ?string
+    {
+        if ($file === null || ! is_file($file) || ! function_exists('imagecreatefromstring')) {
+            return null;
+        }
+        $src = @imagecreatefromstring((string) file_get_contents($file));
+        if ($src === false) {
+            return null;
+        }
+        $w = imagesx($src);
+        $h = imagesy($src);
+        $tw = min($width, $w);
+        $th = max(1, (int) round($h * $tw / $w));
+        $out = imagecreatetruecolor($tw, $th);
+        imagecopyresampled($out, $src, 0, 0, 0, 0, $tw, $th, $w, $h);
+        ob_start();
+        imagejpeg($out, null, 82);
+        $bytes = (string) ob_get_clean();
+        imagedestroy($src);
+        imagedestroy($out);
+
+        return 'data:image/jpeg;base64,'.base64_encode($bytes);
+    }
+}

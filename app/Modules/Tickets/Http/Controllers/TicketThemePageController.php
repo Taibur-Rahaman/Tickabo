@@ -27,6 +27,12 @@ final class TicketThemePageController
         ."connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
     /** One small shell: sign-in, theme cards + per-class gradients, custom colours, live preview, save. */
+    /** The no-event Studio entry (Phase 6, Brief D): event picker, "Sample Fest" practice ticket. */
+    public function studio(Request $request): Response
+    {
+        return $this->render($request, '', PanelNavigation::ORGANIZER);
+    }
+
     public function page(Request $request, string $event): Response
     {
         return $this->render($request, $event, PanelNavigation::ORGANIZER);
