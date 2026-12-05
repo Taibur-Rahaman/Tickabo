@@ -6,6 +6,9 @@
  *               created: [tag names the script created], storage: [Web Storage accesses],
  *               navigated: [URLs the script asked window.location to go to] }
  *
+ * PATCH-13: public/panel-assets/session.js is loaded first, as the shell's <head> does. Node has no IndexedDB, so the
+ * session keeps its token in memory here (its documented fallback); run-panel-session.js covers the stored path.
+ *
  * The fake DOM knows only the ids the real shell has: asking for any other id throws, so a script/shell mismatch
  * fails the test. No dependency: Node's standard library only.
  */
@@ -50,6 +53,7 @@ global.document = {
         if (sel === 'meta[name="tickabo-next"]') return { content: input.next };
         return null;
     },
+    querySelectorAll() { return []; }, // the admin sign-in shell has no [data-panel-part]
     createElement(tag) { created.push(String(tag).toLowerCase()); return new El(tag); },
     addEventListener(type, fn) { if (type === 'DOMContentLoaded') ready.push(fn); },
 };
@@ -67,6 +71,8 @@ global.fetch = async (url, opts) => {
 };
 
 (async () => {
+    require(require('path').resolve(__dirname, '../../../public/panel-assets/session.js'));
+    global.TickaboSession = global.window.TickaboSession; // in a browser, window IS the global object
     require(input.script);
     ready.forEach((fn) => fn());
     document.getElementById('view-done').hidden = true; // as in the shell's HTML

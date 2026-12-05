@@ -8,6 +8,7 @@
     {{-- Task 13 (OD-029): payout-request list for Super Admin / Admin. Non-secret runtime config only. --}}
     {{-- All data comes from the authenticated API after sign-in; the page itself holds nothing. --}}
     <meta name="tickabo-api" content="{{ $apiBase }}">
+    @include('panel.session')
     <link rel="stylesheet" href="/history-assets/history.css">
     <link rel="stylesheet" href="/payout-assets/payout-requests.css">
     <script src="/payout-assets/payout-requests.js" defer></script>
@@ -39,7 +40,7 @@
         <p class="muted small"><a href="/reset-password">Forgot your password?</a></p>
     </section>
 
-    <section id="view-queue" hidden>
+    <section id="view-queue" data-panel-part hidden>@if($signedIn)
         <form id="filters" class="filters" autocomplete="off">
             <label>Status
                 <select id="fStatus">
@@ -73,6 +74,7 @@
             <button id="prevBtn" class="btn" type="button">Newer</button>
             <button id="nextBtn" class="btn" type="button">Older</button>
         </div>
+    @endif
     </section>
 </main>
 </body>

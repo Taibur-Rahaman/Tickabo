@@ -38,6 +38,11 @@ class AdminDashboardTest extends TestCase
 
         $html = $res->getContent();
         $this->assertStringContainsString('id="loginForm"', $html);
+        // PATCH-13: an anonymous visitor gets the login shell only; the panel markup comes with a bearer token
+        $this->assertStringContainsString('<meta name="tickabo-session" content="shell">', $html);
+        $this->assertStringNotContainsString('id="section-queues"', $html, 'no panel markup in the anonymous shell');
+        $html = $this->panelPage('/admin', $this->user(Role::SUPER_ADMIN))->assertOk()->getContent();
+        $this->assertStringContainsString('<meta name="tickabo-session" content="signed-in">', $html);
         $this->assertStringContainsString('id="section-kpis"', $html);
         $this->assertStringContainsString('id="section-approvals"', $html);
         $this->assertStringContainsString('id="section-queues"', $html);

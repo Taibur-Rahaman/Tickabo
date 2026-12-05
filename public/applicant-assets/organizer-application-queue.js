@@ -1,5 +1,7 @@
 /* Tickabo organizer-application review queue (Phase 3.2, OD-037). Vanilla JS, no build step.
- * The bearer token lives in memory only (never Web Storage, never a URL): reloading the page asks to sign in again.
+ * PATCH-13: the sign-in is the shared panel session (/panel-assets/session.js): one sign-in survives reloads, other
+ * panels and tabs (token AES-GCM encrypted in IndexedDB, never Web Storage, never a URL). This page is a login
+ * shell until session.js mounts its signed-in markup with the token.
  * An admin with the organizer.applications.review grant lists applications, pending first, downloads the ID
  * proof (a token-authenticated fetch, saved as a file — no public URL ever reaches it), and approves or rejects.
  * Approving creates the organizer and grants the organizer role; rejecting needs a reason. A Super Admin
@@ -36,7 +38,7 @@
     }
 
     function handleError(r) {
-        if (r.status === 401) { signedOut('Your sign-in expired. Please sign in again.'); return true; }
+        if (r.status === 401) { expiredOut(); return true; }
         if (r.status === 403) { banner((r.data && r.data.message) || 'This account cannot review organizer applications.', 'bad'); return true; }
         if (r.status === 422) { banner((r.data && r.data.message) || 'Check the request.', 'warn'); return true; }
         if (r.status === 429) { banner('Too many requests. Wait a minute.', 'warn'); return true; }
@@ -116,7 +118,7 @@
                 headers: { Authorization: 'Bearer ' + S.token, Accept: '*/*' },
                 credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
             });
-            if (res.status === 401) { signedOut('Your sign-in expired. Please sign in again.'); return; }
+            if (res.status === 401) { expiredOut(); return; }
             if (!res.ok) { banner('The ID file could not be downloaded (' + res.status + ').', 'bad'); return; }
             const blob = await res.blob();
             const disp = res.headers.get('Content-Disposition') || '';
@@ -185,6 +187,12 @@
         await loadQueue();
     }
 
+    // PATCH-13: the server answered 401, so this token is dead everywhere: drop it from the shared session too.
+    function expiredOut() {
+        TickaboSession.expired(S.token);
+        signedOut(TickaboSession.refusal(401));
+    }
+
     function signedOut(msg) {
         S.token = null;
         $('view-login').hidden = false;
@@ -203,7 +211,15 @@
             S.token = null;
             const r = await api('/auth/login', { method: 'POST', body: { email, password, token_name: 'organizer-application-queue' } });
             if (r.status !== 200) return banner(r.status === 429 ? 'Too many attempts. Wait a minute.' : 'Sign-in failed.', 'bad');
-            S.token = r.data.token;
+            const s = await TickaboSession.adopt(r.data);
+            if (s.status !== 200) return signedOut(TickaboSession.refusal(s.status));
+            await enter(s.token);
+        } catch (e) { banner('No connection.', 'warn'); }
+    }
+
+    async function enter(token) {
+        S.token = token;
+        try {
             const me = await api('/auth/me');
             $('who').textContent = me.ok ? (me.data.data.name || '') : '';
             $('view-login').hidden = true;
@@ -216,15 +232,21 @@
     }
 
     async function logout() {
-        try { if (S.token) await api('/auth/logout', { method: 'POST' }); } catch (e) { /* offline */ }
+        S.token = null;
+        await TickaboSession.signOut(); // revokes the token on the server, forgets it, signs out the other tabs
         signedOut();
     }
+
+    // The panel's elements arrive with the mount (they are not in the login shell): wire them each time.
+    TickaboSession.onMount(() => {
+        $('filters').addEventListener('submit', (ev) => { ev.preventDefault(); closeDecision(); S.page = 1; loadQueue(); });
+        $('prevBtn').addEventListener('click', () => { if (S.page > 1) { S.page--; loadQueue(); } });
+        $('nextBtn').addEventListener('click', () => { if (S.page < S.lastPage) { S.page++; loadQueue(); } });
+    });
 
     document.addEventListener('DOMContentLoaded', () => {
         $('loginForm').addEventListener('submit', login);
         $('logoutBtn').addEventListener('click', logout);
-        $('filters').addEventListener('submit', (ev) => { ev.preventDefault(); closeDecision(); S.page = 1; loadQueue(); });
-        $('prevBtn').addEventListener('click', () => { if (S.page > 1) { S.page--; loadQueue(); } });
-        $('nextBtn').addEventListener('click', () => { if (S.page < S.lastPage) { S.page++; loadQueue(); } });
+        TickaboSession.start(enter, signedOut);
     });
 })();

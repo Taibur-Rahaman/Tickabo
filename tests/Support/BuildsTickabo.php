@@ -41,6 +41,20 @@ trait BuildsTickabo
         return $user;
     }
 
+    /**
+     * PATCH-13: the signed-in answer of a panel page — the same URL requested with a real bearer token, exactly as
+     * /panel-assets/session.js mounts it. (A plain GET is the anonymous login shell and holds no panel markup.)
+     */
+    protected function panelPage(string $url, User $user): \Illuminate\Testing\TestResponse
+    {
+        $token = $user->createToken('panel-test')->plainTextToken;
+        $res = $this->withToken($token)->get($url, ['X-Tickabo-Panel' => 'mount']);
+        $this->withoutToken();
+        $this->app['auth']->forgetGuards();
+
+        return $res;
+    }
+
     protected function organizer(string $name = 'Org'): Organizer
     {
         return Organizer::create(['name' => $name, 'status' => 'active']);

@@ -9,7 +9,7 @@ use Illuminate\Http\Response;
  * an admin can change it from the same page (the JS picks the organizer or the admin API after the
  * /api/auth/me role check). Public shell with no data in it, like /organizer/events/{event}/approval:
  * it signs in through /api/auth/login and reads the ticket-theme API with the bearer token, which
- * lives in memory only. No session/cookie/CSRF middleware. The theme never appears on any public page.
+ * lives in the shared panel session (PATCH-13). No session/cookie/CSRF middleware. The theme never appears on any public page.
  */
 final class TicketThemePageController
 {

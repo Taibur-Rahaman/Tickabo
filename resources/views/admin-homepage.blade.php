@@ -8,6 +8,7 @@
     {{-- OD-046: the home page editor. Non-secret runtime config only. Every text, image and setting comes from the
          admin API after sign-in (GET /api/admin/homepage); the page itself holds nothing. --}}
     <meta name="tickabo-api" content="{{ $apiBase }}">
+    @include('panel.session')
     <link rel="stylesheet" href="/history-assets/history.css">
     <link rel="stylesheet" href="/admin-assets/homepage.css">
     <link rel="stylesheet" href="/panel-assets/nav.css">
@@ -23,8 +24,9 @@
 
 {{-- Admin nav. Empty for visitors; the server fills it only for a signed-in Super Admin or Admin (nav.js asks for
      it with the bearer token after sign-in). Admin links only, never another role's. --}}
-<div id="panelNav" class="panel-nav-slot" data-nav-source="server" {{ $navArea === 'admin' ? '' : 'hidden' }}>
+<div id="panelNav" data-panel-part class="panel-nav-slot" data-nav-source="server" {{ $navArea === 'admin' ? '' : 'hidden' }}>@if($signedIn)
     @includeWhen($navArea === 'admin', 'nav.admin')
+@endif
 </div>
 
 <div id="banner" class="banner" hidden></div>
@@ -41,7 +43,7 @@
         <p class="muted small"><a href="/reset-password">Forgot your password?</a></p>
     </section>
 
-    <section id="view-editor" hidden>
+    <section id="view-editor" data-panel-part hidden>@if($signedIn)
         <div class="editor-head">
             <div>
                 <h2>Home page</h2>
@@ -126,6 +128,7 @@
             <ul id="featuredResults" class="pick-list"></ul>
             <div class="actions"><button id="featuredSave" class="btn primary" type="button">Save featured events</button></div>
         </div>
+    @endif
     </section>
 </main>
 </body>

@@ -8,6 +8,7 @@
     {{-- Phase 3.2 (OD-037): organizer applicant status + ID-proof upload. Non-secret runtime config only. --}}
     {{-- All data comes from the authenticated API after sign-in; the page itself holds nothing. --}}
     <meta name="tickabo-api" content="{{ $apiBase }}">
+    @include('panel.session')
     <link rel="stylesheet" href="/history-assets/history.css">
     <link rel="stylesheet" href="/applicant-assets/organizer-application.css">
     <script src="/applicant-assets/organizer-application.js" defer></script>
@@ -33,7 +34,7 @@
         <p class="muted small"><a href="/reset-password">Forgot your password?</a></p>
     </section>
 
-    <section id="view-application" hidden>
+    <section id="view-application" data-panel-part hidden>@if($signedIn)
         <h2>Your organizer application</h2>
         <p id="noApplication" class="muted" hidden>You have not applied yet. Send your ID proof below and the Tickabo team will check it.</p>
 
@@ -64,6 +65,7 @@
                 <button class="btn primary" type="submit">Send application</button>
             </div>
         </form>
+    @endif
     </section>
 </main>
 </body>

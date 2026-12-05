@@ -8,6 +8,7 @@
     {{-- Refund-request queue (panels audit §5 finding 2, §10 #2). Non-secret runtime config only. --}}
     {{-- All data comes from the authenticated API after sign-in; the page itself holds nothing. --}}
     <meta name="tickabo-api" content="{{ $apiBase }}">
+    @include('panel.session')
     <link rel="stylesheet" href="/history-assets/history.css">
     <link rel="stylesheet" href="/refund-assets/refund-queue.css">
     <link rel="stylesheet" href="/panel-assets/nav.css">
@@ -24,9 +25,10 @@
 {{-- Phase 3.6 (OD-037): this page serves two roles, so its nav is role-aware. Empty for visitors; the server
      fills it with the signed-in user's OWN area only: admin links for an admin, organizer links for an
      organizer, never both ($navArea is one value). nav.js asks for it with the bearer token after sign-in. --}}
-<div id="panelNav" class="panel-nav-slot" data-nav-source="server" {{ in_array($navArea, ['admin', 'organizer'], true) ? '' : 'hidden' }}>
+<div id="panelNav" data-panel-part class="panel-nav-slot" data-nav-source="server" {{ in_array($navArea, ['admin', 'organizer'], true) ? '' : 'hidden' }}>@if($signedIn)
     @includeWhen($navArea === 'admin', 'nav.admin')
     @includeWhen($navArea === 'organizer', 'nav.organizer')
+@endif
 </div>
 
 <div id="banner" class="banner" hidden></div>
@@ -43,7 +45,7 @@
         <p class="muted small"><a href="/reset-password">Forgot your password?</a></p>
     </section>
 
-    <section id="view-queue" hidden>
+    <section id="view-queue" data-panel-part hidden>@if($signedIn)
         <form id="filters" class="filters" autocomplete="off">
             <label>Status
                 <select id="fStatus">
@@ -77,6 +79,7 @@
             <button id="prevBtn" class="btn" type="button">Newer</button>
             <button id="nextBtn" class="btn" type="button">Older</button>
         </div>
+    @endif
     </section>
 </main>
 </body>

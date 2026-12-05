@@ -7,6 +7,7 @@
     <title>Tickabo · Organizer history</title>
     {{-- Task 17. Non-secret runtime config only. All data comes from the authenticated API after sign-in. --}}
     <meta name="tickabo-api" content="{{ $apiBase }}">
+    @include('panel.session')
     <meta name="tickabo-csv" content="{{ $csvUrl }}">
     <link rel="stylesheet" href="/history-assets/history.css">
     <link rel="stylesheet" href="/panel-assets/nav.css">
@@ -22,8 +23,9 @@
 
 {{-- Phase 3.6 (OD-037): organizer nav. Empty for visitors; the server fills it only for a signed-in organizer
      (nav.js asks for it with the bearer token after sign-in). Organizer links only, never another role's. --}}
-<div id="panelNav" class="panel-nav-slot" data-nav-source="server" {{ $navArea === 'organizer' ? '' : 'hidden' }}>
+<div id="panelNav" data-panel-part class="panel-nav-slot" data-nav-source="server" {{ $navArea === 'organizer' ? '' : 'hidden' }}>@if($signedIn)
     @includeWhen($navArea === 'organizer', 'nav.organizer')
+@endif
 </div>
 
 <div id="banner" class="banner" hidden></div>
@@ -40,7 +42,7 @@
         <p class="muted small"><a href="/reset-password">Forgot your password?</a></p>
     </section>
 
-    <section id="view-history" hidden>
+    <section id="view-history" data-panel-part hidden>@if($signedIn)
         <form id="filters" class="filters" autocomplete="off">
             <label>Event
                 <select id="fEvent"><option value="">All events</option></select>
@@ -89,6 +91,7 @@
             <button id="nextBtn" class="btn" type="button">Older</button>
         </div>
         <p class="muted small">History entries come from the append-only audit log. Nobody can edit or delete them.</p>
+    @endif
     </section>
 </main>
 </body>

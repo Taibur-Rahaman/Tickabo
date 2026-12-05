@@ -1,0 +1,253 @@
+/* Tickabo panel session (PATCH-13: MISMATCH-049, -041, -045). Vanilla JS, no build step.
+ *
+ * One sign-in for every panel page (admin, organizer, theme, customer), surviving reloads, navigation and tabs.
+ *
+ * The handoff, end to end:
+ *  1. Sign-in is the existing POST /api/auth/login (JSON body in, JSON body out). The token arrives in that
+ *     response body only: never in a URL, never in HTML, never in a cookie.
+ *  2. adopt() stores it here, AES-GCM encrypted with a non-extractable key, in IndexedDB — the same scheme the
+ *     scanner PWA uses for its tokens (scanner-assets/app.js), in a separate database ('tickabo-session') so the
+ *     scanner's own store is never touched. Its expiry (expires_at, 720 min by default) is kept beside it.
+ *  3. Every panel page is a login shell for a plain navigation. On load, resume() reads the token back and
+ *     asks the server for the same page with "Authorization: Bearer …" (mount). The server answers the panel
+ *     markup only for a valid token of an active account (PanelShell middleware); that markup is moved into
+ *     the shell's [data-panel-part] slots. The token is only ever sent in the Authorization header.
+ *  4. signOut() revokes the token on the server (POST /api/auth/logout), deletes it here and tells the other
+ *     open tabs, which reload to their login shell.
+ *
+ * What this does not protect against: script running on this origin (XSS) can still use the stored key, as it
+ * can on the scanner. The panels' CSP (script-src 'self', no inline script) is the defence there.
+ * If IndexedDB or Web Crypto is unavailable (some private modes), the token falls back to memory only:
+ * the page still works and reload asks to sign in again, as before this patch.
+ */
+(function () {
+    'use strict';
+    const DB_NAME = 'tickabo-session';
+    const STORE = 'kv';
+    const CHANNEL = 'tickabo-session';
+    const meta = (n, doc) => ((doc || document).querySelector('meta[name="' + n + '"]') || {}).content || '';
+
+    let current = null;          // the token this page uses (memory copy of the stored one)
+    let mounted = false;
+    const onMount = [];
+    let channel = null;
+
+    // ------------------------------------------------------------------ IndexedDB (same helpers as the scanner)
+    let dbPromise = null;
+    function db() {
+        if (!dbPromise) {
+            dbPromise = new Promise((resolve, reject) => {
+                if (!window.indexedDB) { reject(new Error('no IndexedDB')); return; }
+                const r = indexedDB.open(DB_NAME, 1);
+                r.onupgradeneeded = () => { r.result.createObjectStore(STORE, { keyPath: 'k' }); };
+                r.onsuccess = () => resolve(r.result);
+                r.onerror = () => reject(r.error);
+                r.onblocked = () => reject(new Error('IndexedDB blocked'));
+            });
+            dbPromise.catch(() => { dbPromise = null; });
+        }
+        return dbPromise;
+    }
+    async function tx(mode, fn) {
+        const d = await db();
+        return new Promise((resolve, reject) => {
+            const t = d.transaction([STORE], mode);
+            let out;
+            Promise.resolve(fn(t.objectStore(STORE))).then((v) => { out = v; }, reject);
+            t.oncomplete = () => resolve(out);
+            t.onerror = () => reject(t.error);
+            t.onabort = () => reject(t.error);
+        });
+    }
+    const req2p = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+    const kvGet = (k) => tx('readonly', (s) => req2p(s.get(k))).then((row) => (row || {}).v);
+    const kvSet = (k, v) => tx('readwrite', (s) => { s.put({ k, v }); });
+    const kvDel = (k) => tx('readwrite', (s) => { s.delete(k); });
+
+    async function cryptoKey() {
+        let key = await kvGet('key');
+        if (!key) {
+            key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+            await kvSet('key', key);
+        }
+        return key;
+    }
+
+    async function store(token, expiresAt) {
+        const iv = crypto.getRandomValues(new Uint8Array(12));
+        const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await cryptoKey(), new TextEncoder().encode(token));
+        await kvSet('token', { iv, ct, exp: expiresAt || null });
+    }
+
+    async function stored() {
+        const box = await kvGet('token');
+        if (!box) return null;
+        if (box.exp && !(Date.parse(box.exp) > Date.now())) { await kvDel('token'); return null; }
+        try {
+            return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: box.iv }, await cryptoKey(), box.ct));
+        } catch (e) {
+            await kvDel('token');
+            return null;
+        }
+    }
+
+    const safe = (p, fallback) => p.catch(() => fallback);
+
+    // ------------------------------------------------------------------ other tabs
+    function tell(what) {
+        try { if (channel) channel.postMessage(what); } catch (e) { /* closed */ }
+    }
+    try {
+        if (window.BroadcastChannel) {
+            channel = new BroadcastChannel(CHANNEL);
+            channel.onmessage = async (m) => {
+                if (m.data === 'signed-out') {
+                    if (current) location.reload();
+                } else if (m.data === 'signed-in') {
+                    const t = await safe(stored(), null);
+                    if (t && t !== current) location.reload();
+                }
+            };
+        }
+    } catch (e) { channel = null; }
+
+    // ------------------------------------------------------------------ mount
+    const parts = () => Array.from(document.querySelectorAll('[data-panel-part]'));
+
+    function unmount() {
+        mounted = false;
+        parts().forEach((el) => { el.replaceChildren(); });
+    }
+
+    /**
+     * Asks the server for this page with the token and moves the panel sections into the shell.
+     * Resolves { status: 200, doc } on success; { status: 401 } when the server did not accept the token;
+     * the HTTP status (403, 404, …) when the page refused this account; { status: 0 } when offline.
+     */
+    async function mount(token) {
+        const slots = parts();
+        if (!slots.length) return { status: 200, doc: null }; // nothing to mount; the page's own API calls validate
+        const url = meta('tickabo-mount') || (location.pathname + location.search);
+        let res;
+        try {
+            res = await fetch(url, {
+                headers: { Accept: 'text/html', Authorization: 'Bearer ' + token, 'X-Tickabo-Panel': 'mount' },
+                credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
+            });
+        } catch (e) { return { status: 0 }; }
+        if (!res.ok) return { status: res.status };
+        let doc;
+        try { doc = new DOMParser().parseFromString(await res.text(), 'text/html'); } catch (e) { return { status: 0 }; }
+        if (meta('tickabo-session', doc) !== 'signed-in') return { status: 401 };
+        slots.forEach((el) => {
+            const src = el.id ? doc.getElementById(el.id) : null;
+            el.replaceChildren(...(src ? Array.from(src.childNodes, (n) => document.importNode(n, true)) : []));
+        });
+        mounted = true;
+        onMount.forEach((fn) => { try { fn(doc); } catch (e) { /* one page's wiring must not stop the others */ } });
+        return { status: 200, doc };
+    }
+
+    async function revoke(token) {
+        try {
+            await fetch(meta('tickabo-api') + '/auth/logout', {
+                method: 'POST', headers: { Accept: 'application/json', Authorization: 'Bearer ' + token },
+                credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
+            });
+        } catch (e) { /* offline: the token still expires on the server at expires_at */ }
+    }
+
+    // ------------------------------------------------------------------ public API
+    window.TickaboSession = {
+        /** fn(doc) runs after every successful mount: wire the panel's freshly mounted elements here. */
+        onMount(fn) { onMount.push(fn); },
+
+        /** The token this page is using, or null. */
+        token() { return current; },
+
+        isMounted() { return mounted; },
+
+        /**
+         * Page load: picks up the stored sign-in, if any.
+         * { token: null } — nobody is signed in on this browser: show the login shell.
+         * { token, status: 200, doc } — signed in and the panel is mounted.
+         * { token: null, status: 401 } — the stored token is no longer valid (expired, revoked, account suspended).
+         * { token, status: 403|404|0 } — signed in, but this page refused this account (or the network is down).
+         */
+        async resume() {
+            const token = await safe(stored(), null);
+            if (!token) return { token: null };
+            current = token;
+            // A stored sign-in exists: keep the sign-in form out of sight while it is checked (no flash on reload).
+            // The page shows the form again itself if the check fails.
+            const form = document.getElementById('view-login');
+            if (form) form.hidden = true;
+            const r = await mount(token);
+            if (r.status === 401) { await this.expired(token); return { token: null, status: 401 }; }
+            return Object.assign({ token }, r);
+        },
+
+        /**
+         * After a successful POST /api/auth/login (or register): keep the token and mount the panel.
+         * data is the login response body: { token, expires_at }. Same result shape as resume().
+         */
+        async adopt(data) {
+            const token = data && data.token;
+            if (!token) return { token: null, status: 401 };
+            const previous = current || await safe(stored(), null);
+            current = token;
+            await safe(store(token, data.expires_at), null);
+            // The browser holds one sign-in. A different account signing in replaces it, and the replaced
+            // token is revoked so it does not stay valid on the server until it expires.
+            if (previous && previous !== token) await revoke(previous);
+            tell('signed-in');
+            const r = await mount(token);
+            if (r.status === 401) { await this.expired(token); return { token: null, status: 401 }; }
+            return Object.assign({ token }, r);
+        },
+
+        /** Sign-out: revoke on the server, forget here, and sign out the other tabs too. */
+        async signOut() {
+            const token = current || await safe(stored(), null);
+            current = null;
+            if (token) await revoke(token);
+            await safe(kvDel('token'), null);
+            unmount();
+            tell('signed-out');
+        },
+
+        /**
+         * The server answered 401 for this token: forget it (only if it is still the stored one, so a stale tab
+         * cannot wipe a newer sign-in) and remove the panel.
+         */
+        async expired(token) {
+            const t = token || current;
+            if (t && current === t) current = null;
+            const now = await safe(stored(), null);
+            if (now && now === t) { await safe(kvDel('token'), null); tell('signed-out'); }
+            unmount();
+        },
+
+        /**
+         * The usual page start: enter(token) when a stored sign-in mounts, otherwise shell(message) shows the
+         * page's sign-in form (message is '' for a first visit).
+         */
+        async start(enter, shell) {
+            const s = await this.resume();
+            if (s.token && s.status === 200) return enter(s.token);
+            return shell(s.token || s.status === 401 ? this.refusal(s.status) : '');
+        },
+
+        /** The message for a mount/sign-in that did not open the panel. */
+        refusal(status) {
+            if (status === 401) return 'Your sign-in expired. Please sign in again.';
+            if (status === 403) return 'This account cannot open this page. Sign in with an account that can.';
+            if (status === 404) return 'This page was not found for this account.';
+            if (status === 0 || status === undefined) return 'No connection. Check the network and try again.';
+            return 'Something went wrong (' + status + ').';
+        },
+
+        /** Re-mounts with the current token (e.g. after the page changed its own URL). */
+        async remount() { return current ? mount(current) : { status: 401 }; },
+    };
+})();

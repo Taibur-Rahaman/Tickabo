@@ -1,5 +1,6 @@
 /* Tickabo account ticket page (Task 24). Vanilla JS, no build step.
- * The bearer token lives in memory only (never Web Storage, never a URL), like the history page.
+ * PATCH-13: the sign-in is the shared panel session (/panel-assets/session.js: token AES-GCM encrypted in IndexedDB,
+ * never Web Storage, never a URL), so a ticket link opened from /account or an email needs no second sign-in.
  * After sign-in the themed ticket HTML comes from the holder-only GET /api/tickets/{code}/view and is
  * shown in a sandboxed iframe (no scripts inside); this page itself never sees the raw QR credential.
  */
@@ -38,7 +39,7 @@
             banner('Could not reach Tickabo. Check your connection and try again.', 'bad');
             return;
         }
-        if (res.status === 401) { showLogin('Your sign-in expired. Please sign in again.'); return; }
+        if (res.status === 401) { TickaboSession.expired(S.token); showLogin(TickaboSession.refusal(401)); return; }
         if (res.status === 404) { banner('This ticket was not found on your account.', 'bad'); return; }
         if (!res.ok) { banner('Something went wrong (' + res.status + ').', 'bad'); return; }
         $('ticketFrame').srcdoc = await res.text();
@@ -48,6 +49,11 @@
         // Phase 3.6 (OD-037): reveal the customer nav that is already in this page.
         if (window.TickaboPanelNav) window.TickaboPanelNav.show(S.token, logout);
         banner('');
+    }
+
+    async function enter(token) {
+        S.token = token;
+        await loadTicket();
     }
 
     $('loginForm').addEventListener('submit', async (e) => {
@@ -68,24 +74,25 @@
         let data = {};
         try { data = await res.json(); } catch (err) { /* empty */ }
         if (!res.ok || !data.token) { banner('Invalid credentials.', 'bad'); return; }
-        S.token = data.token;
-        await loadTicket();
+        $('loginPassword').value = '';
+        const s = await TickaboSession.adopt(data);
+        // 404: signed in, but this ticket is not on this account (the server says nothing more).
+        if (s.status === 404) { showLogin(''); banner('This ticket was not found on your account.', 'bad'); return; }
+        if (s.status !== 200) { showLogin(TickaboSession.refusal(s.status)); return; }
+        await enter(s.token);
     });
 
-    // Phase 3.6: same sign-out as the scanner and the other panels: revoke the token on the server (best
-    // effort), forget it here, and go back to this page's sign-in form.
+    // Phase 3.6 / PATCH-13: same sign-out as every panel: revoke the token on the server (best effort), forget it
+    // here and in the other tabs, and go back to this page's sign-in form.
     async function logout() {
-        const token = S.token;
-        try {
-            if (token) {
-                await fetch(API + '/auth/logout', {
-                    method: 'POST', headers: { Accept: 'application/json', Authorization: 'Bearer ' + token },
-                    credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
-                });
-            }
-        } catch (err) { /* offline */ }
+        S.token = null;
+        await TickaboSession.signOut();
         showLogin('');
     }
 
     $('logoutBtn').addEventListener('click', logout);
+    TickaboSession.start(enter, (msg) => {
+        if (msg === TickaboSession.refusal(404)) { showLogin(''); banner('This ticket was not found on your account.', 'bad'); return; }
+        showLogin(msg);
+    });
 })();

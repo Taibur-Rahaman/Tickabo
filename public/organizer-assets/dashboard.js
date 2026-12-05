@@ -1,8 +1,9 @@
 /* Tickabo organizer dashboard (Phase 3.3). Vanilla JS, no build step.
  *
  * One script serves both pages, /organizer and /organizer/events/{EV code}. Moving between them is done with
- * history.pushState, so the bearer token can stay in memory only (never Web Storage, never a URL), exactly as on
- * the history page: reloading either page asks to sign in again.
+ * history.pushState. PATCH-13: the sign-in is the shared panel session (/panel-assets/session.js: token AES-GCM
+ * encrypted in IndexedDB, never Web Storage, never a URL), so a reload, another panel or another tab stays signed in.
+ * The page is a login shell until session.js mounts the panel markup (from /organizer, see tickabo-mount).
  *
  * After sign-in the page asks the server for its own URL with the token. That request is the panel check
  * (organizer role, own event) and, on an event page, it brings back the event's id. Everything shown after
@@ -159,7 +160,7 @@
     function fail(r) {
         if (r.ok) return false;
         if (r.status === 0) banner('No connection. Check the network and try again.', 'warn');
-        else if (r.status === 401) signedOut('Your sign-in expired. Please sign in again.');
+        else if (r.status === 401) expiredOut();
         else if (r.status === 403) banner('This account is not allowed to do that.', 'bad');
         else if (r.status === 404) banner('That was not found. It may have been removed.', 'bad');
         else if (r.status === 422) banner(firstError(r.data) || 'Check what you entered.', 'warn');
@@ -192,6 +193,12 @@
     function show(view) {
         ['login', 'dashboard', 'event'].forEach((v) => { $('view-' + v).hidden = v !== view; });
         $('logoutBtn').hidden = view === 'login';
+    }
+
+    // PATCH-13: the server answered 401, so this token is dead everywhere: drop it from the shared session too.
+    function expiredOut() {
+        TickaboSession.expired(S.token);
+        signedOut(TickaboSession.refusal(401));
     }
 
     function signedOut(msg) {
@@ -232,7 +239,7 @@
         const where = route();
         const g = await gate(where.name === 'event' ? PANEL + '/events/' + where.code : PANEL);
         if (g.error) { fail(g.error); return; }
-        if (g.expired) { signedOut('Your sign-in expired. Please sign in again.'); return; }
+        if (g.expired) { expiredOut(); return; }
         if (g.missing) {
             history.replaceState({}, '', PANEL);
             await openDashboard();
@@ -249,7 +256,8 @@
                 banner('That event belongs to another organizer.', 'bad');
                 return;
             }
-            await logout();
+            // PATCH-13: refuse the panel but keep the browser's shared sign-in (this account may use /account).
+            signedOut();
             banner('This account cannot use the organizer panel. Sign in with an organizer account.', 'bad');
             return;
         }
@@ -278,17 +286,29 @@
                 banner(r.status === 429 ? 'Too many attempts. Wait a minute and try again.' : 'Sign-in failed. Check the email and password.', 'bad');
                 return;
             }
-            S.token = r.data.token;
-            banner('');
-            await render();
-            // Phase 4 (shared nav): render() signs the account out again when the panel refuses it, so only
-            // show the nav when the sign-in survived — the server answers with this account's own area nav.
-            if (S.token && S.organizer && window.TickaboPanelNav) window.TickaboPanelNav.show(S.token, logout);
+            const s = await TickaboSession.adopt(r.data);
+            if (s.status === 403) {
+                signedOut();
+                banner('This account cannot use the organizer panel. Sign in with an organizer account.', 'bad');
+                return;
+            }
+            if (s.status !== 200) { signedOut(TickaboSession.refusal(s.status)); return; }
+            await enter(s.token);
         });
     }
 
+    async function enter(token) {
+        S.token = token;
+        banner('');
+        await render();
+        // Phase 4 (shared nav): render() signs the account out again when the panel refuses it, so only
+        // show the nav when the sign-in survived — the server answers with this account's own area nav.
+        if (S.token && S.organizer && window.TickaboPanelNav) window.TickaboPanelNav.show(S.token, logout);
+    }
+
     async function logout() {
-        if (S.token) await api('/auth/logout', { method: 'POST' });
+        S.token = null;
+        await TickaboSession.signOut(); // revokes the token on the server, forgets it, signs out the other tabs
         signedOut();
     }
 
@@ -1379,18 +1399,9 @@
 
     // Owner rule (2026-11-30): Home goes to the main website, so the brand link is a plain
     // link now — only "All events" (backLink) is intercepted back into the panel.
-    document.addEventListener('DOMContentLoaded', () => {
-        $('loginForm').addEventListener('submit', login);
-        $('logoutBtn').addEventListener('click', logout);
+    // The panel's elements arrive with the mount (they are not in the login shell): wire them each time.
+    TickaboSession.onMount(() => {
         panelLink('backLink');
-        window.addEventListener('popstate', () => { banner(''); render(); });
-        // Admin–organizer sync (Phase 4, p4-4): coming back to this tab re-reads the shared state,
-        // so a decision made in the admin panel while this tab was hidden shows up at once.
-        document.addEventListener('visibilitychange', () => {
-            if (document.hidden || !S.token) return;
-            if (route().name === 'event') refreshEvent();
-            else { loadEvents(); loadPayouts(); }
-        });
 
         $('createForm').addEventListener('submit', createEvent);
         $('payoutForm').addEventListener('submit', requestPayout);
@@ -1438,7 +1449,25 @@
         $('bannerRemove').addEventListener('click', removeBanner);
 
         $('gatewaysForm').addEventListener('submit', saveGateways);
+    });
 
-        show('login');
+    // Admin–organizer sync (Phase 4, p4-4): coming back to this tab re-reads the shared state,
+    // so a decision made in the admin panel while this tab was hidden shows up at once.
+    document.addEventListener('DOMContentLoaded', () => {
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden || !S.token) return;
+            if (route().name === 'event') refreshEvent();
+            else { loadEvents(); loadPayouts(); }
+        });
+    });
+
+    document.addEventListener('DOMContentLoaded', () => {
+        $('loginForm').addEventListener('submit', login);
+        $('logoutBtn').addEventListener('click', logout);
+        window.addEventListener('popstate', () => { banner(''); render(); });
+        TickaboSession.start(enter, (msg) => {
+            signedOut();
+            if (msg) banner(msg === TickaboSession.refusal(403) ? 'This account cannot use the organizer panel. Sign in with an organizer account.' : msg, msg === TickaboSession.refusal(401) ? 'warn' : 'bad');
+        });
     });
 })();

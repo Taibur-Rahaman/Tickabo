@@ -68,7 +68,7 @@ final class AccountController
             'data' => $this->profiles->present($user),
             'token' => $token->plainTextToken,
             'expires_at' => $token->accessToken->expires_at?->toIso8601String(),
-        ], 201);
+        ], 201)->header('Cache-Control', 'no-store, private'); // PATCH-13: carries a token: never cached
     }
 
     /** The caller's own profile. Takes no user id: there is nothing to tamper with. */

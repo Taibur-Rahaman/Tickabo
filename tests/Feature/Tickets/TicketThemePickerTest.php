@@ -286,6 +286,11 @@ class TicketThemePickerTest extends TestCase
 
         $html = $res->getContent();
         $this->assertStringContainsString('id="loginForm"', $html);
+        // PATCH-13: an anonymous visitor gets the login shell only; the panel markup comes with a bearer token.
+        $this->assertStringContainsString('<meta name="tickabo-session" content="shell">', $html);
+        $this->assertStringNotContainsString('id="themeGrid"', $html, 'no panel markup in the anonymous shell');
+        $html = $this->panelPage("/organizer/events/{$this->event->id}/theme", $this->host)->assertOk()->getContent();
+        $this->assertStringContainsString('<meta name="tickabo-session" content="signed-in">', $html);
         $this->assertStringContainsString('id="themeGrid"', $html);
         $this->assertStringContainsString('id="backgroundUpload"', $html);
         $this->assertStringContainsString('id="headerUpload"', $html);
@@ -902,7 +907,8 @@ class TicketThemePickerTest extends TestCase
 
     public function test_the_picker_page_offers_no_fixed_category_list_and_only_real_layouts(): void
     {
-        $html = $this->get("/organizer/events/{$this->event->id}/theme")->assertOk()->getContent();
+        // PATCH-13: the picker markup comes with the organizer's bearer token (the anonymous shell has none of it).
+        $html = $this->panelPage("/organizer/events/{$this->event->id}/theme", $this->host)->assertOk()->getContent();
         $this->assertSame(1, preg_match('#<select id="saveClass"[^>]*>(.*?)</select>#s', $html, $m));
         $this->assertSame(['General'], array_map('trim', array_map('strip_tags', preg_split('#(?=<option)#', trim($m[1]), -1, PREG_SPLIT_NO_EMPTY))), 'only the placeholder; the list comes from the API');
         $this->assertStringContainsString('id="saveClassCustom"', $html);

@@ -7,9 +7,10 @@
     <title>Tickabo · Admin sign-in</title>
     {{-- Phase 3.5 (OD-041). Non-secret runtime config only: the API base and the server-validated ?next=
          destination (an /admin/* path, or the default). The page itself holds no data; sign-in goes through
-         POST /api/auth/login and the role is checked with GET /api/auth/me. The bearer token lives in
-         memory only (never Web Storage, never a URL). --}}
+         POST /api/auth/login and the role is checked with GET /api/auth/me. PATCH-13: an admin's token joins
+         the shared panel session (never Web Storage, never a URL), so ?next= opens signed in. --}}
     <meta name="tickabo-api" content="{{ $apiBase }}">
+    @include('panel.session')
     <meta name="tickabo-next" content="{{ $next }}">
     <link rel="stylesheet" href="/history-assets/history.css">
     <script src="/admin-assets/admin-login.js" defer></script>

@@ -48,6 +48,11 @@ class OrganizerApplicationPagesTest extends TestCase
 
         $html = $res->getContent();
         $this->assertStringContainsString('id="loginForm"', $html);
+        // PATCH-13: an anonymous visitor gets the login shell only; the panel markup comes with a bearer token.
+        $this->assertStringContainsString('<meta name="tickabo-session" content="shell">', $html);
+        $this->assertStringNotContainsString('id="uploadForm"', $html, 'no panel markup in the anonymous shell');
+        $html = $this->panelPage('/organizer-application', $this->user(Role::CUSTOMER))->assertOk()->getContent();
+        $this->assertStringContainsString('<meta name="tickabo-session" content="signed-in">', $html);
         $this->assertStringContainsString('id="uploadForm"', $html);
         $this->assertStringContainsString('id="docFile"', $html);
         $this->assertStringContainsString('/applicant-assets/organizer-application.js', $html);
@@ -72,6 +77,11 @@ class OrganizerApplicationPagesTest extends TestCase
 
         $html = $res->getContent();
         $this->assertStringContainsString('id="loginForm"', $html);
+        // PATCH-13: an anonymous visitor gets the login shell only; the panel markup comes with a bearer token.
+        $this->assertStringContainsString('<meta name="tickabo-session" content="shell">', $html);
+        $this->assertStringNotContainsString('id="queueTable"', $html, 'no panel markup in the anonymous shell');
+        $html = $this->panelPage('/admin/organizer-applications', $this->user(Role::SUPER_ADMIN))->assertOk()->getContent();
+        $this->assertStringContainsString('<meta name="tickabo-session" content="signed-in">', $html);
         $this->assertStringContainsString('id="queueTable"', $html);
         $this->assertStringContainsString('/applicant-assets/organizer-application-queue.js', $html);
         $this->assertStringContainsString('/applicant-assets/organizer-application-queue.css', $html);

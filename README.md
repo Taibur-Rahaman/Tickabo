@@ -355,7 +355,7 @@ pages to admin pages, and nothing links across roles. The scanner (staff) has no
   visitor's copy of the page has no panel links in it. The customer nav is in the ticket page, hidden until sign-in.
 - **Sign out** in the nav is the page's own sign-out: revoke the token (`POST /api/auth/logout`), forget it, back to
   that panel's sign-in form.
-- The token still lives in page memory only, so following a nav link opens the next panel at its sign-in form.
+- PATCH-13 (MISMATCH-049): one sign-in now survives reloads, nav links and tabs — see `docs/AUTH_RBAC.md` §Panel session (login-shell + token handoff).
 - No migration, no new route, no new `.env` key, no new dependency.
 
 ## Phase 3.5 — shared admin sign-in shell (OD-041)

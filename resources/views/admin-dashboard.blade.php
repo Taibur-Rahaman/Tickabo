@@ -14,6 +14,7 @@
          The two approval queues call their real queue APIs (Phase 3.1 / 3.2, both merged);
          only the validation override has no list API yet, so it has no card on this page. --}}
     <meta name="tickabo-api" content="{{ $apiBase }}">
+    @include('panel.session')
     <link rel="stylesheet" href="/history-assets/history.css">
     <link rel="stylesheet" href="/admin-assets/admin-dashboard.css">
     <link rel="stylesheet" href="/panel-assets/nav.css">
@@ -53,7 +54,7 @@
         <p class="muted small"><a href="/reset-password">Forgot your password?</a></p>
     </section>
 
-    <section id="view-dashboard" hidden>
+    <section id="view-dashboard" data-panel-part hidden>@if($signedIn)
         <h2>Admin dashboard</h2>
         <p class="muted small">Live counts and queues from the platform. Sections you are not granted stay hidden.</p>
 
@@ -252,6 +253,7 @@
             </div>
         </section>
 
+    @endif
     </section>
 </main>
 </body>

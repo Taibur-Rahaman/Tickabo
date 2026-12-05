@@ -24,6 +24,11 @@ use App\Modules\Marketplace\Http\Controllers\OrganizerLandingController;
 use App\Modules\Validation\Http\Controllers\ScannerPageController;
 use Illuminate\Support\Facades\Route;
 
+// PATCH-13 (MISMATCH-049): every panel page below carries 'panel.shell'. An anonymous visitor gets the login shell
+// only (sign-in form, no panel markup, no data); a request with a valid bearer token gets the panel. The browser keeps
+// the token encrypted in IndexedDB (/panel-assets/session.js), so one sign-in survives reloads, panels and tabs.
+// Still no session/cookie/CSRF middleware anywhere: the token travels only in the Authorization header.
+
 // Task 22 (OD-033): public marketplace home page (Phase A sample, pending owner approval). Replaces the old JSON
 // pointer. Read-only and cookie-free, so no session row or CSRF token per visitor; Phase B signup/checkout pages
 // will need the 'web' middleware. /?preview=demo shows labelled sample events (config tickabo.marketplace).
@@ -74,12 +79,12 @@ Route::get('/email/verify/{id}/{hash}', [EmailVerificationController::class, 've
 
 // P1 (minimal): the customer's own orders + tickets list. Same shell pattern as Task 24:
 // no session/cookie/CSRF middleware, inline sign-in, data from /api/orders + /api/tickets.
-Route::get('/account', [CustomerAccountPageController::class, 'page'])->withoutMiddleware('web')->name('account.index');
+Route::get('/account', [CustomerAccountPageController::class, 'page'])->withoutMiddleware('web')->middleware('panel.shell')->name('account.index');
 
 // Task 24: the account page ticket emails link to. A bearer-authenticated holder gets the themed
 // ticket rendered server-side; anyone else gets the sign-in shell (the code alone grants nothing).
 // No session/cookie/CSRF middleware.
-Route::get('/account/tickets/{code}', [AccountTicketPageController::class, 'page'])->withoutMiddleware('web')->name('account.tickets.show');
+Route::get('/account/tickets/{code}', [AccountTicketPageController::class, 'page'])->withoutMiddleware('web')->middleware('panel.shell')->name('account.tickets.show');
 
 // Task 26: the customer refund-request page. Public shell; the request itself is POST /api/refund-requests.
 // No session/cookie/CSRF middleware.
@@ -88,33 +93,33 @@ Route::get('/refund-request', [RefundRequestController::class, 'page'])->without
 // Refund-request queue (panels audit §5 finding 2, §10 #2): one page for admin + organizer, same shell
 // pattern as /organizer/history — sign in through /api/auth/login, then the list/approve/reject API
 // above, with the bearer token. No session/cookie/CSRF middleware.
-Route::get('/refund-requests', [RefundRequestQueueController::class, 'page'])->withoutMiddleware('web')->name('refund.requests.page');
+Route::get('/refund-requests', [RefundRequestQueueController::class, 'page'])->withoutMiddleware('web')->middleware('panel.shell')->name('refund.requests.page');
 
 // Task 13 (OD-029): payout-request list for Super Admin / Admin. Same shell pattern as /refund-requests: no data in
 // the page; it signs in through /api/auth/login and uses /api/admin/payout-requests with the bearer token.
 // No session/cookie/CSRF middleware.
-Route::get('/payout-requests', [PayoutRequestController::class, 'page'])->withoutMiddleware('web')->name('payout.requests.page');
+Route::get('/payout-requests', [PayoutRequestController::class, 'page'])->withoutMiddleware('web')->middleware('panel.shell')->name('payout.requests.page');
 
 // Phase 3.4 (admin dashboard sample): one page — approval-queue summary (coming soon slots),
 // users/roles + devices (wired to the existing admin APIs). Same shell pattern as
 // /admin/payment-gateways: no data in the page; sign in through /api/auth/login, then the
 // API with the bearer token in memory only. No session/cookie/CSRF middleware.
-Route::get('/admin', [AdminDashboardController::class, 'page'])->withoutMiddleware('web')->name('admin.dashboard.page');
+Route::get('/admin', [AdminDashboardController::class, 'page'])->withoutMiddleware('web')->middleware('panel.shell')->name('admin.dashboard.page');
 
 // Phase 3.1 (OD-037): event-approval pages. Same shell pattern as /refund-requests: no data in
 // the page; sign in through /api/auth/login, then the API with the bearer token in memory only.
 // No session/cookie/CSRF middleware.
-Route::get('/admin/event-approvals', [EventApprovalQueueController::class, 'page'])->withoutMiddleware('web')->name('admin.event-approvals.page');
-Route::get('/organizer/events/{event}/approval', [EventApprovalRequestController::class, 'page'])->withoutMiddleware('web')->name('organizer.events.approval.page');
+Route::get('/admin/event-approvals', [EventApprovalQueueController::class, 'page'])->withoutMiddleware('web')->middleware('panel.shell')->name('admin.event-approvals.page');
+Route::get('/organizer/events/{event}/approval', [EventApprovalRequestController::class, 'page'])->withoutMiddleware('web')->middleware('panel.shell')->name('organizer.events.approval.page');
 
 // Phase 3.2 (OD-037): organizer-application review queue + applicant status page. Same shell pattern as
 // /refund-requests: no data in the page; sign in through /api/auth/login, then the API with the bearer token in memory only.
 // No session/cookie/CSRF middleware.
-Route::get('/admin/organizer-applications', [OrganizerApplicationQueueController::class, 'page'])->withoutMiddleware('web')->name('admin.organizer-applications.page');
+Route::get('/admin/organizer-applications', [OrganizerApplicationQueueController::class, 'page'])->withoutMiddleware('web')->middleware('panel.shell')->name('admin.organizer-applications.page');
 // OD-046: the home page editor (texts, images, social links, featured events). Same shell pattern: no data in the
 // page; sign in through /api/auth/login, then /api/admin/homepage with the bearer token in memory only.
-Route::get('/admin/homepage', [\App\Modules\Marketplace\Http\Controllers\Admin\HomepageAdminController::class, 'page'])->withoutMiddleware('web')->name('admin.homepage.page');
-Route::get('/organizer-application', [OrganizerApplicationController::class, 'page'])->withoutMiddleware('web')->name('organizer-application.page');
+Route::get('/admin/homepage', [\App\Modules\Marketplace\Http\Controllers\Admin\HomepageAdminController::class, 'page'])->withoutMiddleware('web')->middleware('panel.shell')->name('admin.homepage.page');
+Route::get('/organizer-application', [OrganizerApplicationController::class, 'page'])->withoutMiddleware('web')->middleware('panel.shell')->name('organizer-application.page');
 
 // Task 6: PWA gate scanner. The page itself is a sign-in-only shell (OD-050): an anonymous visitor sees
 // the sign-in form and nothing else — no scan view, tabs, setup steps, connect button or gate-code form.
@@ -133,7 +138,7 @@ Route::withoutMiddleware('web')->group(function () {
 // in it; it signs in through /api/auth/login and reads /api/organizer/history with the bearer token, like /scanner.
 // The CSV export needs the same bearer token (auth:sanctum + active). No session/cookie/CSRF middleware.
 Route::withoutMiddleware('web')->group(function () {
-    Route::get('/organizer/history', [HistoryController::class, 'page'])->name('organizer.history.page');
+    Route::get('/organizer/history', [HistoryController::class, 'page'])->middleware('panel.shell')->name('organizer.history.page');
     Route::get('/organizer/history.csv', [HistoryController::class, 'csv'])
         ->middleware(['auth:sanctum', 'active', 'throttle:30,1'])->name('organizer.history.csv');
 });
@@ -144,25 +149,25 @@ Route::withoutMiddleware('web')->group(function () {
 // unknown event 404. No session/cookie/CSRF middleware. (Supersedes the OD-040 sample route for GET /organizer.)
 Route::withoutMiddleware('web')->group(function () {
     Route::get('/organizer', [\App\Modules\Events\Http\Controllers\OrganizerDashboardController::class, 'dashboard'])
-        ->name('organizer.dashboard.page');
+        ->middleware('panel.shell')->name('organizer.dashboard.page');
     Route::get('/organizer/events/{code}', [\App\Modules\Events\Http\Controllers\OrganizerDashboardController::class, 'event'])
-        ->name('organizer.dashboard.event.page');
+        ->middleware('panel.shell')->name('organizer.dashboard.event.page');
 });
 
 // OD-042 (Fix 2): the theme-select picker — one theme per event, picked by the organizer, changeable
 // by an admin. Public shell with no data in it, like /organizer/events/{event}/approval: it signs in
 // through /api/auth/login, checks the role with /api/auth/me and reads the ticket-theme API with the
 // bearer token. No session/cookie/CSRF middleware.
-Route::get('/organizer/events/{event}/theme', [\App\Modules\Tickets\Http\Controllers\TicketThemePageController::class, 'page'])->withoutMiddleware('web')->name('organizer.event-theme.page');
+Route::get('/organizer/events/{event}/theme', [\App\Modules\Tickets\Http\Controllers\TicketThemePageController::class, 'page'])->withoutMiddleware('web')->middleware('panel.shell')->name('organizer.event-theme.page');
 
 // Task 27 (OD-034): Super Admin payment-gateway panel. Public shell with no data in it, like /organizer/history: it
 // signs in through /api/auth/login and reads /api/admin/payment-gateways with the bearer token, which only a Super
 // Admin can use. No session/cookie/CSRF middleware.
 Route::get('/admin/payment-gateways', [\App\Modules\Orders\Http\Controllers\Admin\PaymentGatewayAdminController::class, 'page'])
-    ->withoutMiddleware('web')->name('admin.payment-gateways.page');
+    ->withoutMiddleware('web')->middleware('panel.shell')->name('admin.payment-gateways.page');
 
 // Phase 3.5 (OD-041): the one shared admin sign-in shell. Public shell with no data in it, like /organizer/history:
 // it signs in through /api/auth/login, checks the role with /api/auth/me and goes to the ?next= destination
 // (allow-listed to /admin/* paths only, default /admin/payment-gateways). No session/cookie/CSRF middleware.
 // The shell grants nothing — the admin APIs enforce Super Admin / Admin-with-grant on every call.
-Route::get('/admin/login', [AdminLoginController::class, 'page'])->withoutMiddleware('web')->name('admin.login.page');
+Route::get('/admin/login', [AdminLoginController::class, 'page'])->withoutMiddleware('web')->middleware('panel.shell')->name('admin.login.page');

@@ -35,12 +35,14 @@ final class AuthController
         $token = $user->createToken($data['token_name'] ?? 'api', ['*'], $minutes ? now()->addMinutes((int) $minutes) : null);
         $this->audit->record('auth.login', 'success', $user->id, 'user', $user->id);
 
+        // PATCH-13: this body is the token handoff (the only place a token is ever sent to a browser): never cached.
         return response()->json([
             'token' => $token->plainTextToken,
             'expires_at' => $token->accessToken->expires_at?->toIso8601String(),
-        ]);
+        ])->header('Cache-Control', 'no-store, private');
     }
 
+    /** Revokes the token making this request (PATCH-13: every panel's sign-out calls this through session.js). */
     public function logout(Request $request): JsonResponse
     {
         $request->user()->currentAccessToken()?->delete();

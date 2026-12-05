@@ -9,6 +9,7 @@
          No ticket data is in this shell; after sign-in the themed ticket HTML comes from the
          holder-only GET /api/tickets/{code}/view and is shown in the sandboxed iframe below. --}}
     <meta name="tickabo-api" content="{{ $apiBase }}">
+    @include('panel.session')
     <meta name="tickabo-code" content="{{ $code }}">
     <link rel="stylesheet" href="/account-assets/account-ticket.css">
     <link rel="stylesheet" href="/panel-assets/nav.css">
@@ -22,8 +23,9 @@
 </header>
 {{-- Phase 3.6 (OD-037): customer nav. It is in the page (hidden until sign-in) because, on this URL, a signed-in
      request gets the ticket itself, not this shell, and because its links are public pages. Customer links only. --}}
-<div id="panelNav" class="panel-nav-slot panel-nav-slot--narrow" data-nav-source="page" hidden>
+<div id="panelNav" data-panel-part class="panel-nav-slot panel-nav-slot--narrow" data-nav-source="page" hidden>@if($signedIn)
     @include('nav.customer')
+@endif
 </div>
 <div id="banner" class="banner" hidden></div>
 <main>
@@ -37,8 +39,9 @@
         </form>
         <p class="muted small"><a href="/reset-password">Forgot your password?</a></p>
     </section>
-    <section id="view-ticket" hidden>
+    <section id="view-ticket" data-panel-part hidden>@if($signedIn)
         <iframe id="ticketFrame" sandbox="" title="Your ticket" style="width:100%;min-height:680px;border:0;"></iframe>
+    @endif
     </section>
 </main>
 </body>

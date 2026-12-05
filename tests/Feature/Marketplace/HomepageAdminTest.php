@@ -425,15 +425,26 @@ class HomepageAdminTest extends TestCase
         $this->assertStringNotContainsString('data-panel-nav', $html, 'no admin links for a visitor');
         $this->assertDoesNotMatchRegularExpression('#<script(?![^>]*\bsrc=)[^>]*>#i', $html, 'no inline script');
         $this->assertDoesNotMatchRegularExpression('#\sstyle="#', $html, 'no inline style');
-        foreach (['id="loginForm"', 'id="textGroups"', 'id="siteSlots"', 'id="socialForm"', 'id="featuredList"', 'id="sectionsForm"', '/admin-assets/homepage.js'] as $needle) {
+        // PATCH-13: the visitor gets the login shell only; the editor markup comes with an admin's bearer token.
+        foreach (['id="loginForm"', '/admin-assets/homepage.js', '/panel-assets/session.js', '<meta name="tickabo-session" content="shell">'] as $needle) {
             $this->assertStringContainsString($needle, $html);
         }
+        foreach (['id="textGroups"', 'id="siteSlots"', 'id="socialForm"', 'id="featuredList"', 'id="sectionsForm"'] as $needle) {
+            $this->assertStringNotContainsString($needle, $html, 'no editor markup in the anonymous shell');
+        }
+        $signedIn = $this->panelPage('/admin/homepage', $this->super)->assertOk()->getContent();
+        foreach (['id="loginForm"', 'id="textGroups"', 'id="siteSlots"', 'id="socialForm"', 'id="featuredList"', 'id="sectionsForm"', '/admin-assets/homepage.js'] as $needle) {
+            $this->assertStringContainsString($needle, $signedIn);
+        }
+        $this->assertStringNotContainsString('গোপন নয়', $signedIn, 'the editor markup carries no page content: the data comes from the API');
         // Signed in as an admin, the same URL also carries the admin nav, with this page marked.
         $nav = $this->get('/admin/homepage', ['Authorization' => 'Bearer '.$this->super->createToken('t')->plainTextToken])->assertOk()->getContent();
         $this->assertStringContainsString('<a class="panel-nav__link" href="/admin/homepage" aria-current="page"', $nav);
         // The admin dashboard links to it; no public page does.
         $this->app['auth']->forgetGuards();
-        $this->assertStringContainsString('<a href="/admin/homepage">', $this->get('/admin')->assertOk()->getContent());
+        // PATCH-13: that link is dashboard markup, so it comes with the admin's bearer token, not to a visitor.
+        $this->assertStringNotContainsString('<a href="/admin/homepage">', $this->get('/admin')->assertOk()->getContent());
+        $this->assertStringContainsString('<a href="/admin/homepage">', $this->panelPage('/admin', $this->super)->assertOk()->getContent());
         $this->assertStringNotContainsString('/admin/homepage', $this->home());
 
         $js = (string) file_get_contents(public_path('admin-assets/homepage.js'));

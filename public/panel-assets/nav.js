@@ -10,6 +10,8 @@
  *    show() only reveals it.
  *
  * The token is used for that one request and is never kept here: not in a variable, not in Web Storage, not in a URL.
+ * PATCH-13: on a page mounted by /panel-assets/session.js the slot already holds the server's nav for this account
+ * (the mount request is the same bearer request), so show() only reveals it.
  * Sign-out is the shell's own sign-out (revoke the token, forget it, back to the panel's sign-in form).
  */
 (function () {
@@ -35,6 +37,8 @@
         if (!el) return;
         const mine = ++generation;
         if (el.dataset.navSource === 'page') { reveal(el, signOut); return; }
+        // PATCH-13: session.js already mounted this page's signed-in nav (same request, same rule): no second fetch.
+        if (el.querySelector('[data-panel-nav]')) { reveal(el, signOut); return; }
         if (!token) return;
         try {
             const res = await fetch(window.location.pathname, {
