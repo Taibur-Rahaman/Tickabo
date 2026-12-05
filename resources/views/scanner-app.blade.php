@@ -1,7 +1,8 @@
 {{-- OD-050: the full scanner app, served only to a signed-in account (GET /scanner/app).
-     A fragment, not a page: the sign-in shell (scanner.blade.php) injects it into #app after
+     A fragment, not a page: the sign-in shell (scanner.blade.php) injects it into #appRoot after
      sign-in, or from its cached copy when offline. No <html>/<head>/<body> here, no secrets,
-     no data — the shell already holds the public config. The #banner lives in the shell. --}}
+     no data — the shell already holds the public config. The #banner lives in the shell.
+     The sign-in form lives in the shell only, never here: step 1 shows the signed-in state. --}}
 
 <header class="bar">
     <div class="brand">
@@ -102,12 +103,8 @@
                 </div>
                 <div class="step-body">
                     <div id="staffBox" class="step-note"></div>
-                    <form id="loginForm" class="stack" autocomplete="on">
-                        <input id="loginEmail" class="input" type="email" placeholder="ইমেইল" aria-label="ইমেইল" autocomplete="username" required>
-                        <input id="loginPassword" class="input" type="password" placeholder="পাসওয়ার্ড" aria-label="পাসওয়ার্ড" autocomplete="current-password" required>
-                        <button class="btn primary" type="submit">সাইন ইন</button>
-                        <p class="muted small"><a href="/reset-password">পাসওয়ার্ড ভুলে গেছো?</a></p>
-                    </form>
+                    {{-- Phase 3A gate: the sign-in form lives in the login shell (GET /scanner), never
+                         here — step 1 shows the signed-in state only. --}}
                 </div>
             </li>
             <li class="step" data-step="2">

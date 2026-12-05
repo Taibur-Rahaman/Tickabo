@@ -39,25 +39,63 @@ class ScannerPageTest extends TestCase
     }
 
     /**
-     * OD-050 (Phase 3A staff auth): an anonymous visitor gets the sign-in-only shell — the splash and the
-     * staff sign-in form, and nothing else. No scan view, camera button, manual QR input, tabs, setup
-     * steps, connect button or gate-code form in the served HTML. The full app lives behind /scanner/app.
+     * Phase 3A login gate (Brief A): an anonymous GET /scanner gets the login shell ONLY — the
+     * sign-in form plus the status light and words (OD-047). No scan view, camera button, manual QR
+     * input, tabs, setup steps, connect button or gate-code form is in the served HTML, and no data.
+     * The scanner UI itself is GET /scanner/app (see the next test).
      */
-    public function test_anonymous_scanner_page_is_a_sign_in_only_shell(): void
+    public function test_anonymous_scanner_page_is_login_only(): void
     {
         $html = $this->get('/scanner')->assertOk()->getContent();
-
         $this->assertStringContainsString('<html lang="bn">', $html);
-        $this->assertSame(1, substr_count($html, 'id="loginForm"'), 'exactly one staff sign-in form');
-        $this->assertStringContainsString('id="loginWrap"', $html);
-        $this->assertStringContainsString('id="splash"', $html);
-        $this->assertStringContainsString('id="app"', $html); // empty until the signed-in shell loads into it
 
+        // The login shell: status light + words, the staff sign-in form, the reset link, nothing else.
+        foreach (['shellLight', 'shellStatusTitle', 'shellStatusDetail', 'shellStaffBox', 'loginForm', 'loginEmail', 'loginPassword', 'appRoot'] as $id) {
+            $this->assertStringContainsString('id="'.$id.'"', $html, "{$id} is in the login shell");
+        }
+        $this->assertStringContainsString('>সাইন ইন</button>', $html);
+        $this->assertStringContainsString('<a href="/reset-password">পাসওয়ার্ড ভুলে গেছো?</a>', $html);
+
+        // Nothing a gate worker could use: no scan UI, no tabs, no setup, no connect, no gate code.
         foreach (['view-scan', 'view-queue', 'view-recent', 'view-setup', 'camBtn', 'manualForm', 'manualInput',
-            'connectBtn', 'connectCancelBtn', 'goScanBtn', 'joinForm', 'joinCode', 'deviceForm', 'scopeForm',
-            'assignmentSelect', 'snapBtn', 'snapBox', 'installBtn', 'logoutBtn', 'reconnectBtn', 'notice',
-            'data-view=', 'class="tab', 'id="steps"', 'ক্যামেরা চালু করো', 'যাচাই', 'স্ক্যান শুরু করো'] as $ui) {
-            $this->assertStringNotContainsString($ui, $html, "anonymous shell must not contain {$ui}");
+            'connectBtn', 'joinForm', 'joinCode', 'deviceForm', 'deviceId', 'deviceToken', 'scopeForm', 'assignmentSelect',
+            'snapBtn', 'snapBox', 'logoutBtn', 'goScanBtn', 'steps', 'moreBox', 'tabBadge', 'statusCard'] as $id) {
+            $this->assertStringNotContainsString('id="'.$id.'"', $html, "{$id} must not be in the anonymous shell");
+        }
+        $this->assertStringNotContainsString('<nav', $html, 'no tab strip in the login shell');
+        $this->assertStringNotContainsString('data-view=', $html);
+        foreach (['ক্যামেরা চালু করো', 'যাচাই', 'স্ক্যান শুরু করো', 'আমি স্টাফ হিসেবে কানেক্ট হতে চাই', 'গেটে যুক্ত হও', 'স্টেপ ২'] as $word) {
+            $this->assertStringNotContainsString($word, $html, "{$word} must not be in the anonymous shell");
+        }
+    }
+
+    /**
+     * The scanner UI is served only to a valid bearer token. Any active account may load it — a person
+     * signs in first and only becomes staff by connecting (the connect request is the application);
+     * scan capability itself stays gated by the device + assignment + scope checks on the APIs.
+     */
+    public function test_scanner_app_shell_requires_a_valid_token(): void
+    {
+        $this->get('/scanner/app')->assertUnauthorized();
+        $this->app['auth']->forgetGuards();
+
+        foreach ([$this->user(Role::CUSTOMER), $this->user(Role::STAFF)] as $user) {
+            $res = $this->actingAs($user, 'sanctum')->get('/scanner/app')->assertOk();
+            // Symfony appends ', private' to a bare no-cache (see the /scanner page test):
+            // the shell is never cached, and it sets no cookies either.
+            $this->assertStringContainsString('no-cache', $res->headers->get('Cache-Control'));
+            $this->assertEmpty($res->headers->getCookies(), 'the app shell sets no cookies either');
+            $html = $res->getContent();
+            foreach (['view-scan', 'view-queue', 'view-recent', 'view-setup', 'camBtn', 'manualForm', 'connectBtn', 'joinForm', 'logoutBtn', 'steps', 'moreBox'] as $id) {
+                $this->assertStringContainsString('id="'.$id.'"', $html, "{$id} is in the app shell");
+            }
+            $this->assertStringContainsString('<nav class="tabs">', $html);
+            $this->assertStringNotContainsString('id="loginForm"', $html, 'the sign-in form lives in the login shell, not the app shell');
+            foreach (['APP_KEY' => config('app.key'), 'snapshot secret key' => config('tickabo.offline.snapshot_signing_secret_key'),
+                'payment secret' => config('tickabo.payments.simulated.secret'), 'QR secret' => config('tickabo.tickets.qr_secret')] as $label => $value) {
+                $this->assertNotEmpty($value);
+                $this->assertStringNotContainsString($value, $html, "{$label} leaked into the app shell");
+            }
         }
     }
 
@@ -169,13 +207,19 @@ class ScannerPageTest extends TestCase
         $this->assertStringContainsString("generateKey({ name: 'Ed25519' }, false", file_get_contents(public_path('scanner-assets/core.js')));
         $this->assertDoesNotMatchRegularExpression('#[?&](credential|credential_hash|token|signature)=#', $app, 'no credential, hash or token in a URL');
         $this->assertStringContainsString("credential: raw, client_event_id", $app); // raw QR only in the POST /scanner/scan body
+        // Phase 3A gate: the app UI is fetched with the bearer token in a header (never a URL) and
+        // injected into #appRoot; without a stored token the app never asks for it.
+        $this->assertStringContainsString("fetch('/scanner/app'", $app);
+        $this->assertStringContainsString("Authorization: 'Bearer ' + S.token", $app);
+        $this->assertStringContainsString("\$('appRoot').innerHTML = html", $app);
+        $this->assertStringContainsString("if (!S.appLoaded) return;", $app, 'no scan view renders before the app UI is loaded');
         // Vendored decoder is the pinned jsQR 1.4.0 dist file (see public/scanner-assets/README.md).
         $this->assertSame('bc40c8a15196236b2314db0856f72ca0b49980cd5413b8c852a7349f5fee0859', hash_file('sha256', public_path('scanner-assets/vendor/jsQR.js')));
     }
 
     /**
      * P1 (panels audit finding 3): the staff sign-in form links to the reset page. The link is inside the form
-     * (not under it) because the scanner hides only #loginForm once staff are signed in, so it disappears with it.
+     * (not under it) because the login shell hides with the form once staff are signed in, so it disappears with it.
      */
     public function test_the_sign_in_form_links_to_the_password_reset_page(): void
     {
@@ -210,9 +254,10 @@ class ScannerPageTest extends TestCase
         }
         $this->assertSame(['স্টেপ ১ / স্টাফ সাইন ইন', 'স্টেপ ২ / কানেক্ট রিকোয়েস্ট পাঠাও', 'স্টেপ ৩ / আয়োজকের অনুমোদন', 'স্টেপ ৪ / ডিভাইস সেটআপ', 'স্টেপ ৫ / স্ক্যানের জন্য প্রস্তুত'], $titles);
 
-        // Sign-in is step 1 and is NOT tucked away; the one connect button is step 2, with the exact wording asked for.
-        $this->assertSame(1, $x->query('//li[@data-step="1"]//form[@id="loginForm"]')->length);
-        $this->assertSame(0, $x->query('//details//form[@id="loginForm"]')->length);
+        // Step 1 shows the signed-in state only: the sign-in form itself lives in the login shell
+        // (GET /scanner), never in the app shell. The one connect button is step 2, with the exact wording asked for.
+        $this->assertSame(1, $x->query('//li[@data-step="1"]//*[@id="staffBox"]')->length);
+        $this->assertSame(0, $x->query('//form[@id="loginForm"]')->length);
         $button = $x->query('//li[@data-step="2"]//button[@id="connectBtn"]');
         $this->assertSame(1, $button->length);
         $this->assertSame('আমি স্টাফ হিসেবে কানেক্ট হতে চাই', trim($button->item(0)->textContent));
@@ -227,10 +272,10 @@ class ScannerPageTest extends TestCase
             $this->assertSame(1, $x->query('//details[@id="moreBox"]//*[@id="'.$id.'"]')->length, "{$id} is under More options");
         }
 
-        // The status light sits on top with its words next to it, and again in the top bar for every tab.
+        // The status light sits on top with its words next to it. (The top-bar lightDot lives in the
+        // login shell's header, not in this fragment.)
         $this->assertSame(1, $x->query('//*[@id="statusCard"]/*[@id="light"]')->length);
         $this->assertSame(1, $x->query('//*[@id="statusCard"]//*[@id="statusTitle"]')->length);
-        $this->assertSame(1, $x->query('//header//*[@id="lightDot"]')->length);
     }
 
     // ---- Portal QA #3: Load Ticket on the scan page itself ----
@@ -284,7 +329,9 @@ class ScannerPageTest extends TestCase
             $this->assertStringContainsString($rule, file_get_contents(public_path('scanner-assets/app.css')));
         }
         // Voice guidance was dropped: no speech, no audio, no speaker or mute control anywhere.
-        foreach ([$html, $js, file_get_contents(public_path('scanner-assets/core.js'))] as $source) {
+        // The sweep covers the login shell, the app shell, and both scripts.
+        $appHtml = $this->actingAs($this->user(Role::STAFF), 'sanctum')->get('/scanner/app')->assertOk()->getContent();
+        foreach ([$html, $appHtml, $js, file_get_contents(public_path('scanner-assets/core.js'))] as $source) {
             $this->assertDoesNotMatchRegularExpression('#speechSynthesis|SpeechSynthesisUtterance|new Audio\(|<audio|id="(mute|speaker|voice)#i', $source);
         }
     }

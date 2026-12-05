@@ -38,7 +38,7 @@ final class ScannerPageController
 
     /**
      * OD-050: the full scanner app, for a signed-in account only (route middleware: auth:sanctum + active).
-     * A fragment, not a page: the sign-in shell injects it into #app after sign-in (or from its encrypted
+     * A fragment, not a page: the sign-in shell injects it into #appRoot after sign-in (or from its encrypted
      * IndexedDB copy when offline). It carries no secrets and no data — the same public config the shell
      * already holds; every API call the app then makes is authenticated separately.
      */

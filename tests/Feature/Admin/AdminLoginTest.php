@@ -286,6 +286,7 @@ class AdminLoginTest extends TestCase
                 base_path('resources/views/reset-password.blade.php'),
                 base_path('resources/views/refund-request.blade.php'),
                 base_path('resources/views/scanner.blade.php'),
+                base_path('resources/views/scanner-app.blade.php'),
                 base_path('public/scanner-assets/app.js'),
                 base_path('public/reset-password-assets/reset-password.js'),
                 base_path('public/refund-assets/refund-request.js'),

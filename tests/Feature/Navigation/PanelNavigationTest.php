@@ -413,18 +413,20 @@ class PanelNavigationTest extends TestCase
             $this->assertSame(0, preg_match_all('#<nav\b[^>]*>#i', $html, $navs), 'the sign-in shell has no nav at all');
             $this->assertStringNotContainsString('panel-nav', $html);
             $this->assertStringNotContainsString('/panel-assets/', $html);
+            $this->assertSame(0, substr_count($html, 'id="logoutBtn"'), 'sign-out lives in the app UI, not the login shell');
+            $this->assertStringContainsString('id="loginForm"', $html, 'the sign-in form is the shell');
         }
-        // The tab strip moved to the signed-in app shell: its one <nav> is the in-page
-        // Scan / Queue / Recent / Setup tab strip (buttons that switch views), as before.
-        foreach ([$this->staff, $this->organizer, $this->superAdmin] as $user) {
-            $html = $this->page('/scanner/app', $user)->assertOk()->getContent();
-            $this->assertSame(['/reset-password'], $this->anchors($html), 'the app shell links nowhere except the sign-in shell reset link');
-            $this->assertSame(1, preg_match_all('#<nav\b[^>]*>#i', $html, $navs));
-            $this->assertSame('<nav class="tabs">', $navs[0][0]);
-            $this->assertStringNotContainsString('panel-nav', $html);
-            $this->assertStringNotContainsString('/panel-assets/', $html);
-            $this->assertSame(1, substr_count($html, 'id="logoutBtn"'), 'sign-out only, as before');
-        }
+        // The app UI (staff, bearer token): its one <nav> is the in-page Scan / Queue / Recent / Setup
+        // tab strip (buttons that switch views), as before — and sign-out is there, with no other links.
+        // Rebase note (Phase 3A login gate): the sign-in form — and its reset link — moved to the login
+        // shell, so the app UI links nowhere now.
+        $app = $this->page('/scanner/app', $this->staff)->assertOk()->getContent();
+        $this->assertSame([], $this->anchors($app), 'the app UI links nowhere');
+        $this->assertSame(1, preg_match_all('#<nav\b[^>]*>#i', $app, $navs));
+        $this->assertSame('<nav class="tabs">', $navs[0][0]);
+        $this->assertStringNotContainsString('panel-nav', $app);
+        $this->assertStringNotContainsString('/panel-assets/', $app);
+        $this->assertSame(1, substr_count($app, 'id="logoutBtn"'), 'sign-out only, as before');
         foreach (['resources/views/scanner.blade.php', 'resources/views/scanner-app.blade.php', 'public/scanner-assets/app.js', 'public/scanner-assets/core.js'] as $file) {
             $this->assertStringNotContainsString('PanelNav', file_get_contents(base_path($file)), "{$file} is untouched by the nav");
         }

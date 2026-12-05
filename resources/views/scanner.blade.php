@@ -31,19 +31,32 @@
 {{-- OD-050 (Phase 3A staff auth): this page is a sign-in-only shell. An anonymous visitor sees the staff
      sign-in form and nothing else — no scan view, no tabs, no setup steps, no connect button, no gate-code
      form. The full app shell (scanner-app.blade.php) is fetched from GET /scanner/app with the bearer token
-     after sign-in, or from the phone's cached copy when offline, and injected into #app below. Signing out
+     after sign-in, or from the phone's cached copy when offline, and injected into #appRoot below. Signing out
      drops the cached shell and reloads this shell. --}}
-<div id="loginWrap" class="login-wrap">
-    <div class="login-brand"><span class="brand-name">Tickabo</span><span class="brand-tag">STAFF</span></div>
-    <p class="muted">গেট স্ক্যানার ব্যবহার করতে সাইন ইন করো।</p>
+<div id="banner" class="banner" hidden></div>
+
+{{-- Phase 3A login gate (Brief A): this shell is ALL an anonymous visitor ever gets — the sign-in
+     form plus the status light and words (OD-047). No scan view, camera button, manual QR input,
+     tabs, setup steps, connect button or gate-code form is in this HTML. The scanner UI itself is
+     GET /scanner/app, served only to a valid bearer token; the app fetches it after sign-in and
+     injects it into #appRoot below (cached in IndexedDB for offline opens). --}}
+<main id="loginShell">
+    <div class="status" aria-live="polite">
+        <span id="shellLight" class="light big" aria-hidden="true"></span>
+        <div class="status-text">
+            <div id="shellStatusTitle" class="status-title"></div>
+            <div id="shellStatusDetail" class="status-detail"></div>
+        </div>
+    </div>
+    <p id="shellStaffBox" class="step-note"></p>
     <form id="loginForm" class="stack" autocomplete="on">
         <input id="loginEmail" class="input" type="email" placeholder="ইমেইল" aria-label="ইমেইল" autocomplete="username" required>
         <input id="loginPassword" class="input" type="password" placeholder="পাসওয়ার্ড" aria-label="পাসওয়ার্ড" autocomplete="current-password" required>
         <button class="btn primary" type="submit">সাইন ইন</button>
         <p class="muted small"><a href="/reset-password">পাসওয়ার্ড ভুলে গেছো?</a></p>
     </form>
-</div>
-<div id="app" hidden></div>
+</main>
+<div id="appRoot" hidden></div>
 <noscript><p class="banner">স্ক্যানারের জন্য JavaScript চালু থাকতে হবে।</p></noscript>
 </body>
 </html>
