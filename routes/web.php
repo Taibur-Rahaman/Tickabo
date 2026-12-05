@@ -129,7 +129,8 @@ Route::get('/organizer-application', [OrganizerApplicationController::class, 'pa
 // the bearer token persists encrypted in the phone's IndexedDB (app.js), so sign-in survives a reload.
 Route::withoutMiddleware('web')->group(function () {
     Route::get('/scanner', [ScannerPageController::class, 'page'])->name('scanner.page');
-    Route::get('/scanner/app', [ScannerPageController::class, 'app'])->middleware(['auth:sanctum', 'active'])->name('scanner.app');
+    Route::get('/scanner/app', [ScannerPageController::class, 'app'])
+        ->middleware(['auth:sanctum', 'active', 'throttle:60,1'])->name('scanner.app');
     Route::get('/scanner/manifest.webmanifest', [ScannerPageController::class, 'manifest'])->name('scanner.manifest');
     Route::get('/scanner/sw.js', [ScannerPageController::class, 'serviceWorker'])->name('scanner.sw');
 });

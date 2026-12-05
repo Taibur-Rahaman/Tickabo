@@ -199,6 +199,14 @@
         return false;
     }
 
+    /** Status light + words on the login shell: red, step 1, sign in. No scan UI, no data. */
+    function renderLoginShell() {
+        const st = setupState();
+        $('shellLight').className = 'light big ' + st.light;
+        $('shellStatusTitle').textContent = st.title;
+        $('shellStatusDetail').textContent = st.detail;
+        $('shellStaffBox').textContent = S.cfg.staff_name ? 'সাইন আউট অবস্থায় আছো (শেষবার: ' + S.cfg.staff_name + ')' : '';
+    }
     // ------------------------------------------------------------------ snapshot
     async function loadActiveSnapshot() {
         S.snap = null; S.snapError = null;
@@ -623,6 +631,7 @@
     /** States where something went wrong (their note is shown in red), as opposed to "it is simply your turn". */
     const PROBLEMS = ['other-phone', 'declined', 'expired', 'revoked', 'removed'];
     function renderWizard() {
+        if (!S.appLoaded) return; // the setup guide lives in the app UI, not in the login shell
         const st = setupState();
         $('light').className = 'light big ' + st.light;
         $('lightDot').className = 'light ' + st.light;
@@ -636,10 +645,10 @@
             li.hidden = st.step === 5 && n < 5;
         });
 
-        // Step 1
+        // Step 1 (the sign-in form lives in the login shell, not here: it is hidden with the shell
+        // once the app is loaded, so there is nothing to hide here)
         $('staffBox').textContent = S.token ? 'সাইন ইন করা আছে: ' + (S.cfg.staff_name || 'স্টাফ')
             : (S.cfg.staff_name ? 'সাইন আউট অবস্থায় আছো (শেষবার: ' + S.cfg.staff_name + ')' : '');
-        $('loginForm').hidden = !!S.token;
         $('logoutBtn').hidden = !S.token;
         // Step 2
         $('connectNote').textContent = st.step === 2
@@ -743,7 +752,7 @@
         if (r.ok) {
             await setConnect(r.data.data);
             render();
-            if (S.connect && S.connect.status === 'approved' && !S.connectProblem) { await finishConnect(); return; }
+            if (S.appLoaded && S.connect && S.connect.status === 'approved' && !S.connectProblem) { await finishConnect(); return; }
         }
         schedulePoll();
     }
@@ -872,6 +881,7 @@
     async function clearToken() {
         S.token = null;
         await saveSecret('token', null);
+        S.snap = null; S.snapError = null; // signed out: no snapshot data anywhere, not even the header chip
         clearTimeout(pollTimer);
         await del('kv', 'appShell'); // a signed-out phone keeps no app shell
         // The token is dead: back to the sign-in-only shell, with no scan UI showing. When the
@@ -1008,6 +1018,7 @@
         S.cfg.removed = !mine;
     }
     function renderAssignments() {
+        if (!S.appLoaded) return; // the assignment picker lives in the app UI, not in the login shell
         const sel = $('assignmentSelect');
         const hint = $('assignmentHint');
         sel.textContent = '';
@@ -1252,6 +1263,7 @@
         box.className = 'card ' + (S.snap && !problem ? 'ok' : 'warn');
     }
     function render() {
+        if (!S.appLoaded) return; // nothing to render until the app UI is injected
         renderChips();
         renderCounts();
         renderSetup();
@@ -1260,6 +1272,7 @@
         if (!$('view-queue').hidden) renderQueue();
     }
     function show(view) {
+        if (!S.appLoaded) return; // no tabs exist in the login shell; nothing to switch to
         document.querySelectorAll('.view').forEach((v) => { v.hidden = v.id !== 'view-' + view; });
         document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.view === view));
         if (view === 'queue') renderQueue();
@@ -1298,15 +1311,14 @@
         }
     }
     function showAppShell(html) {
-        const wrap = $('loginWrap');
-        if (wrap) wrap.remove(); // the sign-in form leaves with the shell; the app has its own step-1 form
-        const app = $('app');
-        app.innerHTML = html;
-        app.hidden = false;
+        const shell = $('loginShell');
+        if (shell) shell.hidden = true; // the sign-in form leaves with the shell; the app has no sign-in form
+        $('appRoot').innerHTML = html;
+        $('appRoot').hidden = false;
         S.appLoaded = true;
         return true;
     }
-    /** The sign-in form in the sign-in-only shell. The app's own step-1 form binds in bind(). */
+    /** The sign-in form in the sign-in-only shell (bound once at boot). */
     function bindLogin() {
         $('loginForm').addEventListener('submit', login);
     }
@@ -1353,6 +1365,7 @@
             if (!ok && !navigator.onLine) banner('অফলাইনে আছো। স্ক্যান করতে আগে একবার অনলাইনে সাইন ইন করো।', 'warn');
         }
         if (!S.appLoaded) {
+            renderLoginShell(); // the sign-in shell shows where setup stands, even before sign-in
             await sleep(Math.max(0, SPLASH_MS - (Date.now() - started)));
             $('splash').hidden = true;
             return;
@@ -1375,17 +1388,16 @@
         else if (!CFG.snapshotKey) banner('সার্ভারে টিকিট লিস্টের সাইনিং কি সেট করা নেই। অফলাইন স্ক্যান বন্ধ।', 'warn', true);
 
         // The first answers from the server, but never longer than the opening card stays up.
-        const fresh = S.token ? Promise.all([loadAssignments(), pollConnect()]).catch(() => {}) : Promise.resolve();
         await Promise.race([fresh, sleep(Math.max(0, SPLASH_MS - (Date.now() - started)))]);
         await sleep(Math.max(0, SPLASH_MS - (Date.now() - started)));
         $('splash').hidden = true;
         S.opened = true;
         syncNotice(true); // first thing after the opening card: where the setup is stuck, and what comes next
 
-        sync(false);
-        maybeRefreshSnapshot();
-        setInterval(renderChips, 30000);
-        setInterval(() => { sync(false); maybeRefreshSnapshot(); }, 30000);
+        if (S.appLoaded) {
+            sync(false);
+            maybeRefreshSnapshot();
+        }
     }
     /** Online and the snapshot is older than 30 min: refresh quietly, so refunds/rotations reach the gate. */
     async function maybeRefreshSnapshot() {
@@ -1396,6 +1408,9 @@
     }
 
     let installEvent = null;
+    let windowBound = false;
+    /** App listeners: bound fresh after every injection (the elements are new each time). The window
+        listeners are bound once — they survive sign-out, so each checks the token / app state itself. */
     function bind() {
         document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => show(t.dataset.view)));
         $('camBtn').addEventListener('click', () => (looping ? stopCamera() : startCamera()));
@@ -1408,7 +1423,6 @@
         });
         $('syncBtn').addEventListener('click', () => sync(true));
         $('recentBtn').addEventListener('click', renderRecent);
-        $('loginForm').addEventListener('submit', login);
         $('logoutBtn').addEventListener('click', logout);
         $('connectBtn').addEventListener('click', sendConnect);
         $('reconnectBtn').addEventListener('click', sendConnect);
@@ -1426,7 +1440,9 @@
         $('loadTicketsBtn').addEventListener('click', () => downloadSnapshot(false));
         $('copyKey').addEventListener('click', () => { if (navigator.clipboard) navigator.clipboard.writeText($('pubKey').textContent).then(() => banner('পাবলিক কি কপি হয়েছে।', 'good')); });
         $('installBtn').addEventListener('click', async () => { if (installEvent) { installEvent.prompt(); installEvent = null; $('installBtn').hidden = true; } });
-        window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e; $('installBtn').hidden = false; });
+        if (windowBound) return;
+        windowBound = true;
+        window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e; if ($('installBtn')) $('installBtn').hidden = false; });
         window.addEventListener('online', () => { setReachable(true); sync(false); maybeRefreshSnapshot(); pollConnect(); });
         window.addEventListener('offline', () => setReachable(false));
         document.addEventListener('visibilitychange', () => {

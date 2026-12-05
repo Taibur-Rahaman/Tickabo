@@ -45,13 +45,14 @@ class StaffSettingsTest extends TestCase
         $this->assertLessThan(strpos($html, 'id="assignmentSummary"'), strpos($html, 'id="deviceInfo"'));
 
         // Staff can only scan: no organizer/admin option anywhere on the page.
-        // The only link is the sign-in step's password-reset link (as before).
+        // Rebase note (Phase 3A login gate): the sign-in step's password-reset link moved to the
+        // login shell (GET /scanner) with the sign-in form, so the app shell links nowhere now.
         $this->assertStringNotContainsString('/admin', $html);
         $this->assertStringNotContainsString('/organizer', $html);
         $this->assertStringNotContainsString('panel-nav', $html);
         $this->assertStringNotContainsString('/panel-assets/', $html);
         $this->assertSame(1, substr_count($html, 'id="logoutBtn"'), 'sign-out only, as before');
-        $this->assertSame(['/reset-password'], $this->anchors($html));
+        $this->assertSame([], $this->anchors($html));
 
         // The five-step onboarding guide is untouched in the served HTML; the
         // script only hides its finished steps once the staff member is ready.

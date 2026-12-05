@@ -2,6 +2,24 @@
 
 Served as-is: no build step, no npm, no CDN at runtime. Page: `GET /scanner`. Manifest: `GET /scanner/manifest.webmanifest`. Service worker: `GET /scanner/sw.js`. The last two are served by Laravel, so the content type and no-cache headers are right on any host.
 
+## Login gate (Phase 3A, Brief A)
+
+`GET /scanner` serves a **login-only shell**: the sign-in form plus the status light and words
+(OD-047). No scan view, camera button, manual QR input, tabs, setup steps, connect button or
+gate-code form is in that HTML, and no data is either — every data call is authenticated anyway.
+
+The scanner UI itself is `GET /scanner/app`, served only to a request carrying a valid bearer
+token (`auth:sanctum` + `active`, rate limited). No session/cookie/CSRF is introduced: the
+server cannot tell a signed-in visitor from a stranger on a plain navigation, so the gate is
+the login-shell + token handoff the owner decided for the session fix (PATCH-13 brief §1) —
+the app fetches the UI with the token it already keeps encrypted in IndexedDB, and injects it
+into `#appRoot`. A 401 on that fetch clears the stored token and the login shell returns.
+
+Offline: the fetched copy is cached in IndexedDB keyed by the shell version, so a signed-in
+phone still opens and scans offline; sign-out deletes the cached copy. The service worker
+caches the login shell network-first (a deploy reaches the gate as soon as it is online) and
+never caches `/scanner/app` or any `/api/` traffic.
+
 | File | What it is |
 |---|---|
 | `core.js` | Pure protocol logic: hashing, canonical string, Ed25519 sign/verify, snapshot checks, offline decision. Also loadable in Node for review. |

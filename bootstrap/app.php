@@ -28,7 +28,10 @@ return Application::configure(basePath: dirname(__DIR__))
             'panel.shell' => PanelShell::class,
         ]);
         // Bearer-token API: no redirect to a login page for unauthenticated API calls.
-        $middleware->redirectGuestsTo(fn (Request $request) => $request->is('api/*') ? null : '/');
+        // Same for the scanner app shell (GET /scanner/app): the PWA fetches it with a
+        // bearer <redacted> never by browser navigation, so a guest gets a bare 401
+        // (the app clears the stored token on 401) instead of a redirect to '/'.
+        $middleware->redirectGuestsTo(fn (Request $request) => ($request->is('api/*') || $request->is('scanner/app')) ? null : '/');
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(
