@@ -26,11 +26,13 @@ use App\Modules\Identity\Http\Controllers\OrganizerApplicationController;
 use App\Modules\Identity\Http\Controllers\PasswordResetController;
 use App\Modules\Inventory\Http\Controllers\OrganizerTicketTypeController;
 use App\Modules\Inventory\Http\Controllers\TicketTypeController;
+use App\Modules\Orders\Http\Controllers\Admin\AdminSalesController;
 use App\Modules\Orders\Http\Controllers\Admin\PaymentGatewayAdminController;
 use App\Modules\Orders\Http\Controllers\EventPaymentGatewayController;
 use App\Modules\Orders\Http\Controllers\GuestOrderController;
 use App\Modules\Orders\Http\Controllers\OrderController;
 use App\Modules\Orders\Http\Controllers\OrganizerOrderController;
+use App\Modules\Orders\Http\Controllers\OrganizerSalesController;
 use App\Modules\Orders\Http\Controllers\PaymentCallbackController;
 use App\Modules\Orders\Http\Controllers\PaymentReturnController;
 use App\Modules\Orders\Http\Controllers\PayoutRequestController;
@@ -113,6 +115,12 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::prefix('admin')->middleware('throttle:admin')->group(function () {
         // Phase 4 slice 1: dashboard KPI counts (real counts only, per-grant; see AdminStatsController).
         Route::get('stats', [AdminStatsController::class, 'show'])->name('admin.stats.show');
+        // Phase 4 wholesale admin panel (Brief B §3A): platform-wide read lists on the shared SalesReadModel
+        // (the organizer dashboard reads the same model). Read-only; each needs its own platform-wide grant.
+        Route::get('orders', [AdminSalesController::class, 'orders'])->name('admin.orders.index');
+        Route::get('events', [AdminSalesController::class, 'events'])->name('admin.events.index');
+        Route::get('organizers', [AdminSalesController::class, 'organizers'])->name('admin.organizers.index');
+        Route::get('scans', [AdminSalesController::class, 'scans'])->name('admin.scans.index');
         Route::get('users', [UserAdminController::class, 'index'])->name('admin.users.index');
         Route::post('users/{user}/roles', [UserAdminController::class, 'changeRole'])->name('admin.users.roles');
         Route::get('devices', [DeviceAdminController::class, 'index'])->name('admin.devices.index');
@@ -215,6 +223,10 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::get('events', [OrganizerEventController::class, 'index'])->name('organizer.events.index');
         // Phase 4 first slice: KPI cards on the organizer dashboard home (real counts only).
         Route::get('stats', [OrganizerStatsController::class, 'show'])->name('organizer.stats.show');
+        // Phase 4 wholesale organizer dashboard (Brief B §3B): 30-day sales + categories, latest gate scans.
+        // Own events only; same SalesReadModel as the admin panel.
+        Route::get('sales', [OrganizerSalesController::class, 'sales'])->name('organizer.sales.show');
+        Route::get('recent-scans', [OrganizerSalesController::class, 'recentScans'])->name('organizer.recent-scans.index');
         Route::post('events', [OrganizerEventController::class, 'store'])->name('organizer.events.store');
         Route::get('events/{event}', [OrganizerEventController::class, 'show'])->name('organizer.events.show');
         Route::post('events/{event}/ticket-types', [TicketTypeController::class, 'store'])->name('organizer.ticket-types.store');

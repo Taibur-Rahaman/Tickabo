@@ -10,13 +10,16 @@
     <meta name="tickabo-api" content="{{ $apiBase }}">
     @include('panel.session')
     <meta name="tickabo-event" content="{{ $eventId }}">
+    {{-- Phase 4: which placement this is — 'organizer' (/organizer/events/{event}/theme) or 'admin'
+         (/admin/events/{event}/theme). The script uses that area's theme API only. --}}
+    <meta name="tickabo-studio-area" content="{{ $studioArea ?? 'organizer' }}">
     <link rel="stylesheet" href="/history-assets/history.css">
     <link rel="stylesheet" href="/organizer-assets/event-theme.css">
     <script src="/organizer-assets/event-theme.js" defer></script>
 </head>
 <body>
 <header class="bar">
-    <div class="brand">Tickabo · Ticket theme</div>
+    <div class="brand">Tickabo · {{ ($studioArea ?? 'organizer') === 'admin' ? 'Ticket Design Studio (admin)' : 'Ticket theme' }}</div>
     <div id="who" class="muted small"></div>
     <button id="logoutBtn" class="btn" type="button" hidden>Sign out</button>
 </header>
@@ -26,7 +29,7 @@
 <main>
     <section id="view-login">
         <h2>Sign-in</h2>
-        <p class="muted">Sign in to choose this event's ticket theme. Organizers pick their own event's theme; an admin can change any event's theme from this same page.</p>
+        <p class="muted">@if(($studioArea ?? 'organizer') === 'admin')Admin Ticket Design Studio. Sign in with a Super Admin account, or an admin account holding the ticket-theme grant.@else Sign in to choose this event's ticket theme. Organizers design their own events' tickets here.@endif</p>
         <form id="loginForm" class="stack" autocomplete="on">
             <input id="loginEmail" class="input" type="email" placeholder="Email" aria-label="Email" required>
             <input id="loginPassword" class="input" type="password" placeholder="Password" aria-label="Password" required>

@@ -7,7 +7,8 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 
 /**
- * Phase 3.4 — admin dashboard sample (owner: sample first, approve, then the rest).
+ * Phase 4 wholesale admin panel (Brief B §3A): the new admin console replaces the Phase 3.4 shell.
+ * (History: Phase 3.4 — admin dashboard sample, owner: sample first, approve, then the rest.)
  * Shell only: no data in the page, no session/cookie, sign-in through /api/auth/login,
  * bearer token in the shared panel session (PATCH-13: the panel markup comes only with a valid token). The three working sections (approval queues, users/roles,
  * devices) are driven by the existing admin APIs from the shipped script.
@@ -46,7 +47,7 @@ final class AdminDashboardController
     /** Cache-busting stamp for admin-dashboard.css / admin-dashboard.js. */
     private static function assetVersion(): string
     {
-        $mtimes = array_map(fn ($f) => is_file($p = public_path('admin-assets/'.$f)) ? filemtime($p) : 0, ['admin-dashboard.css', 'admin-dashboard.js']);
+        $mtimes = array_map(fn ($f) => is_file($p = public_path('admin-assets/'.$f)) ? filemtime($p) : 0, ['admin-dashboard.css', 'admin-dashboard.js', '../panel-assets/console.css']);
 
         return (string) max($mtimes);
     }

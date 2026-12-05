@@ -1,13 +1,18 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex">
     <title>Tickabo · Organizer</title>
-    {{-- Phase 3.3. Non-secret runtime config only. Everything shown after sign-in comes from the authenticated
-         /api/organizer/* endpoints. The two "signed-in" metas are only present on the response to a request that
-         carried an organizer's bearer token (see OrganizerDashboardController). --}}
+    {{-- Phase 4 wholesale organizer dashboard (Brief B §3B): the new dashboard from the approved
+         tickabo-organizer-dashboard-sample (v5) — sidebar, top bar, KPI cards, 30-day sales,
+         ticket categories, events, recent orders, gate scan activity, the 7-step Create Event
+         wizard — replacing the Phase 3.3 shell. Non-secret runtime config only. Everything
+         shown after sign-in comes from the authenticated /api/organizer/* endpoints, which read
+         the same records (and the same SalesReadModel) as the admin console. No sample data.
+         The two "signed-in" metas are only present on the response to a request that carried
+         an organizer's bearer token (see OrganizerDashboardController). --}}
     <meta name="tickabo-api" content="{{ $apiBase }}">
     @include('panel.session')
     <meta name="tickabo-panel" content="{{ $panelUrl }}">
@@ -23,13 +28,14 @@
     @if ($eventId)
         <meta name="tickabo-event-id" content="{{ $eventId }}">
     @endif
+    <link rel="stylesheet" href="/panel-assets/console.css">
     <link rel="stylesheet" href="/organizer-assets/dashboard.css">
     <link rel="stylesheet" href="/panel-assets/nav.css">
     <script src="/panel-assets/nav.js" defer></script>
     <script src="/organizer-assets/dashboard.js?v={{ $assetVersion }}" defer></script>
 </head>
 <body>
-{{-- The bar and the message strip stay on screen together, so a result is visible wherever the page is scrolled. --}}
+{{-- The bar is the sign-in shell's header; once signed in the console's sidebar and top bar take over (console.css). --}}
 <div class="top">
     <header class="bar">
         {{-- Owner rule (2026-11-30): Home takes the user back to the main website (ticket
@@ -43,15 +49,14 @@
         </div>
     </header>
     {{-- Phase 4 (shared nav): the shared organizer nav. Empty for visitors; the server fills it only for a
-         signed-in organizer (nav.js asks for it with the bearer token after sign-in). Organizer links only,
-         never another role's. Home in the nav goes back to the main website (ticket buying). --}}
+         signed-in organizer. In the console the sidebar carries these links, so the strip is hidden there. --}}
     <div id="panelNav" class="panel-nav-slot" data-nav-source="server" {{ $navArea === 'organizer' ? '' : 'hidden' }}>
         @includeWhen($navArea === 'organizer', 'nav.organizer')
     </div>
     <div id="banner" class="banner" role="status" aria-live="polite" hidden></div>
 </div>
 
-<main>
+<main class="shell-main">
     {{-- ---------------------------------------------------------------- sign-in --}}
     <section id="view-login" class="narrow">
         <h1>Run your events from one place.</h1>
@@ -64,66 +69,244 @@
         <p class="muted small">You stay signed in on this browser until you sign out (or the sign-in expires).</p>
     </section>
 
-    {{-- ---------------------------------------------------------------- dashboard --}}
-    <section id="view-dashboard" data-panel-part hidden>@if($signedIn)
-        <h1>Your events</h1>
-        <p id="eventsInfo" class="lead muted"></p>
+    {{-- ---------------------------------------------------------------- the console (sidebar + top bar + pages) --}}
+    <section id="view-console" data-panel-part hidden>@if($signedIn)
+    <div class="console">
+        <aside class="sidebar" aria-label="Organizer">
+            <div class="side-brand">
+                <a class="logo" href="/" aria-label="Tickabo — {{ __('panel.home') }}">T</a>
+                <div><b>Tickabo</b><span class="sub">{{ __('panel.tagline') }}</span></div>
+                <span class="tag-bn">আপনার পরবর্তী অভিজ্ঞতা শুরু হোক এখানেই।</span>
+            </div>
+            <nav class="side-nav" aria-label="Organizer">
+                <div class="side-group">{{ __('panel.g_overview') }}</div>
+                <a class="side-link" href="/organizer#dashboard" data-page="dashboard">@include('panel.icon', ['name' => 'grid']){{ __('panel.dashboard') }}</a>
+                <a class="side-link" href="/organizer#analytics" data-page="analytics">@include('panel.icon', ['name' => 'chart']){{ __('panel.analytics') }}</a>
 
-        {{-- Phase 4 first slice: KPI cards, real counts only, filled by dashboard.js from
-             GET /api/organizer/stats. No demo numbers: every value starts as "—" and is
-             replaced by a real count (0 where nothing exists yet); the check-in rate stays
-             "—" while no ticket is sold. These are display-only, never buttons. --}}
-        <div class="tiles" id="kpiTiles" aria-label="Overview">
-            <div class="tile"><b id="kpiRevenue">—</b><span>Revenue (paid orders)</span></div>
-            <div class="tile"><b id="kpiSold">—</b><span>Tickets sold</span></div>
-            <div class="tile"><b id="kpiUpcoming">—</b><span>Upcoming events</span></div>
-            <div class="tile"><b id="kpiCheckin">—</b><span>Check-in rate</span></div>
-        </div>
+                <div class="side-group">{{ __('panel.g_event_management') }}</div>
+                <a class="side-link" href="/organizer#events" data-page="events">@include('panel.icon', ['name' => 'calendar']){{ __('panel.my_events') }}</a>
+                <a class="side-link" href="/organizer#create" data-page="create">@include('panel.icon', ['name' => 'plus']){{ __('panel.create_event') }}</a>
+                <a class="side-link" href="/organizer#types" data-page="types">@include('panel.icon', ['name' => 'ticket']){{ __('panel.ticket_types') }}</a>
+                <a class="side-link" href="/organizer#studio" data-page="studio">@include('panel.icon', ['name' => 'palette']){{ __('panel.ticket_studio') }}</a>
+                <a class="side-link" href="/organizer#seating" data-page="seating">@include('panel.icon', ['name' => 'seat']){{ __('panel.seating') }}<span class="soon">{{ __('panel.coming_soon') }}</span></a>
 
-        <div class="layout">
-            <div>
-                {{-- Skeleton loading placeholders (audit #1): grey pulsing blocks matching the
-                     event-card shape, shown until the first fetch resolves. The dashboard view
-                     is shown before loadEvents runs, and loadEvents clears this list
-                     (list.textContent = '') when real events arrive. --}}
-                <ul id="eventList" class="event-list" aria-label="Your events">
-                    <li class="skel-event" aria-hidden="true"><div class="skel skel-line skel-w40"></div><div class="skel skel-line skel-w80"></div></li>
-                    <li class="skel-event" aria-hidden="true"><div class="skel skel-line skel-w40"></div><div class="skel skel-line skel-w80"></div></li>
-                    <li class="skel-event" aria-hidden="true"><div class="skel skel-line skel-w40"></div><div class="skel skel-line skel-w80"></div></li>
-                </ul>
-                <p id="eventsEmpty" class="empty" hidden>No events yet. Create your first draft with the form on this page.</p>
+                <div class="side-group">{{ __('panel.g_sales_ops') }}</div>
+                <a class="side-link" href="/organizer#orders" data-page="orders">@include('panel.icon', ['name' => 'receipt']){{ __('panel.orders') }}<span id="navOrders" class="count" hidden></span></a>
+                <a class="side-link" href="/organizer#attendees" data-page="attendees">@include('panel.icon', ['name' => 'users']){{ __('panel.attendees') }}</a>
+                <a class="side-link" href="/organizer#checkin" data-page="checkin">@include('panel.icon', ['name' => 'qr']){{ __('panel.qr_checkin') }}</a>
+                <a class="side-link" href="/organizer#coupons" data-page="coupons">@include('panel.icon', ['name' => 'star']){{ __('panel.coupons') }}<span class="soon">{{ __('panel.coming_soon') }}</span></a>
+                <a class="side-link" href="/organizer#promotions" data-page="promotions">@include('panel.icon', ['name' => 'megaphone']){{ __('panel.promotions') }}<span class="soon">{{ __('panel.coming_soon') }}</span></a>
+
+                <div class="side-group">{{ __('panel.g_finance_settings') }}</div>
+                <a class="side-link" href="/organizer#revenue" data-page="revenue">@include('panel.icon', ['name' => 'wallet']){{ __('panel.revenue_payouts') }}</a>
+                <a class="side-link" href="/organizer#team" data-page="team">@include('panel.icon', ['name' => 'user-plus']){{ __('panel.team') }}<span id="navInbox" class="count" hidden></span></a>
+                <a class="side-link" href="/organizer#settings" data-page="settings">@include('panel.icon', ['name' => 'gear']){{ __('panel.settings') }}</a>
+            </nav>
+            <div class="side-foot">
+                <span id="sideAvatar" class="avatar" aria-hidden="true"></span>
+                <div><b id="sideName"></b><span class="muted small">{{ __('panel.organizer_account') }}</span></div>
+                <div class="actions">
+                    <a class="btn small" href="/">@include('panel.icon', ['name' => 'home']){{ __('panel.home') }}</a>
+                    <a class="btn small" href="/organizer/history">History</a>
+                    <button id="consoleSignOut" class="btn small" type="button">{{ __('panel.sign_out') }}</button>
+                </div>
+            </div>
+        </aside>
+
+        <div class="console-main">
+            <header class="topbar">
+                <form id="topSearch" role="search" autocomplete="off">
+                    @include('panel.icon', ['name' => 'search'])
+                    <input id="topSearchInput" class="input" type="search" maxlength="20" placeholder="{{ __('panel.search_organizer') }}" aria-label="{{ __('panel.search_organizer') }}">
+                </form>
+                <span class="spacer"></span>
+                <span class="bell-wrap">
+                    <button id="bellBtn" class="icon-btn" type="button" aria-expanded="false" aria-controls="bellPanel" aria-label="{{ __('panel.notifications') }}">@include('panel.icon', ['name' => 'bell'])</button>
+                    <div id="bellPanel" class="popover" role="dialog" aria-label="{{ __('panel.notifications') }}" hidden><b>{{ __('panel.no_notifications') }}</b><p class="muted small">{{ __('panel.notifications_soon') }}</p></div>
+                </span>
+                <div class="who-block"><div><b id="topName"></b><span class="muted small">{{ __('panel.organizer_account') }}</span></div><span id="topAvatar" class="avatar" aria-hidden="true"></span></div>
+                <a class="btn primary" href="/organizer#create" data-goto="create">@include('panel.icon', ['name' => 'plus']){{ __('panel.create_event') }}</a>
+            </header>
+
+            <div class="pages">
+    {{-- ---------------------------------------------------------------- dashboard pages --}}
+    <section id="view-dashboard" hidden>
+        {{-- ============ Dashboard overview --}}
+        <div class="page" data-page="dashboard">
+            <div class="page-head"><div><h1>{{ __('panel.dashboard_overview') }}</h1><p class="muted">{{ __('panel.tagline') }} · <span class="tag-bn">আপনার পরবর্তী অভিজ্ঞতা শুরু হোক এখানেই।</span></p></div></div>
+            {{-- KPI cards: real counts only (GET /api/organizer/stats, the same read model as the admin console).
+                 Every value starts as "—" and is replaced by a real count (0 where nothing exists yet). --}}
+            <div class="kpis" id="kpiTiles" aria-label="Overview">
+                <div class="kpi"><div class="kpi-top">{{ __('panel.total_orders_org') }}<span class="kpi-icon">@include('panel.icon', ['name' => 'receipt'])</span></div><b class="kpi-num" id="kpiOrders">—</b><span class="muted small">Paid orders across your events</span></div>
+                <div class="kpi"><div class="kpi-top">{{ __('panel.tickets_sold') }}<span class="kpi-icon">@include('panel.icon', ['name' => 'ticket'])</span></div><b class="kpi-num" id="kpiSold">—</b><span class="muted small"><span id="kpiUpcoming">—</span> upcoming published events</span></div>
+                <div class="kpi"><div class="kpi-top">{{ __('panel.gross_revenue_org') }}<span class="kpi-icon">@include('panel.icon', ['name' => 'wallet'])</span></div><b class="kpi-num" id="kpiRevenue">—</b><span class="muted small">Revenue (paid orders), before the platform's share</span></div>
+                <div class="kpi"><div class="kpi-top">{{ __('panel.tickets_checked_in') }}<span class="kpi-icon">@include('panel.icon', ['name' => 'qr'])</span></div><b class="kpi-num" id="kpiAdmitted">—</b><span class="muted small">Check-in rate <span id="kpiCheckin">—</span> · duplicates rejected</span></div>
             </div>
 
-            <aside class="stack">
-                <form id="createForm" class="card stack" autocomplete="off">
-                    <h2>Create an event</h2>
-                    <p class="muted small">Saved as a draft. Nobody can see or buy it yet. An approval request is filed automatically when the draft is created.</p>
-                    <label id="createOrgRow" hidden>Organizer <select id="createOrg" class="input"></select></label>
-                    <label>Title <input id="createTitle" class="input" type="text" maxlength="200" required></label>
-                    <label>Venue <input id="createVenue" class="input" type="text" maxlength="200"></label>
-                    <label>Starts <input id="createStarts" class="input" type="datetime-local" required></label>
-                    <label>Ends <input id="createEnds" class="input" type="datetime-local" required></label>
-                    {{-- OD-046: where the event is listed on the public home page. The list is Event::CATEGORIES. --}}
-                    <label>Category (optional)
-                        <select id="createCategory" class="input">
-                            <option value="">No category</option>
-                            @foreach (\App\Modules\Events\Models\Event::CATEGORIES as $category)
-                                <option value="{{ $category }}">{{ ucfirst($category) }}</option>
-                            @endforeach
-                        </select>
-                    </label>
-                    <p class="muted small">Times are in this device's time zone.</p>
-                    <button class="btn primary" type="submit">Create draft</button>
-                </form>
-
-                <div class="card" id="approvalCard">
-                    <h2>Approval, then publish</h2>
-                    <p class="muted small">Creating an event files an approval request automatically. Once it is approved, publish the event from the event list below — it then appears on the public home page for ticket buyers.</p>
+            <div class="grid2">
+                <div class="card" id="salesCard">
+                    <div class="row"><h2>{{ __('panel.sales_30') }}</h2><span class="badge good" id="salesTotal">—</span></div>
+                    <p class="muted small" id="salesInfo">Daily gross from paid orders.</p>
+                    <div class="chart" aria-hidden="true">
+                        <div class="chart-axis"><span id="salesMax">৳0</span><span id="salesMid"></span><span>৳0</span></div>
+                        <div class="chart-bars" id="salesBars"></div>
+                        <div class="chart-labels"><span id="salesFrom"></span><span id="salesTo"></span></div>
+                    </div>
+                    <p class="muted small" id="salesSummary" role="status"></p>
                 </div>
+                <div class="card" id="categoriesCard">
+                    <h2>{{ __('panel.ticket_categories') }}</h2>
+                    <p class="muted small">What is actually set up on your events. Category designs live in the Ticket Design Studio.</p>
+                    <div id="categoryList"><div class="skel skel-line"></div></div>
+                </div>
+            </div>
 
+            <div class="section-head"><h2>{{ __('panel.events') }}</h2><a class="small" href="/organizer#events" data-goto="events">{{ __('panel.view_all') }}</a></div>
+            <ul id="dashEventList" class="event-list" aria-label="Your newest events"></ul>
+            <p id="dashEventsEmpty" class="empty" hidden>No events yet. <a href="/organizer#create" data-goto="create">Create your first event.</a></p>
+
+            <div class="grid2 mt">
+                <div class="card table-card">
+                    <div class="row card-head"><h2>{{ __('panel.recent_orders') }}</h2><a class="btn small" href="/organizer#orders" data-goto="orders">View all orders</a></div>
+                    <div class="scroll"><table class="table"><thead><tr><th>Order</th><th>Date</th><th>Event</th><th class="num">Total</th><th>Status</th></tr></thead><tbody id="recentOrdersBody"><tr class="skel-row" aria-hidden="true"><td colspan="5"><div class="skel skel-line"></div></td></tr></tbody></table></div>
+                </div>
+                <div class="card table-card">
+                    <div class="row card-head"><h2>{{ __('panel.gate_scan_activity') }}</h2><a class="btn small" href="/organizer#checkin" data-goto="checkin">{{ __('panel.qr_checkin') }}</a></div>
+                    <div class="scroll"><table class="table"><thead><tr><th>Ticket</th><th>What happened</th><th>Result</th></tr></thead><tbody id="recentScansBody"><tr class="skel-row" aria-hidden="true"><td colspan="3"><div class="skel skel-line"></div></td></tr></tbody></table></div>
+                </div>
+            </div>
+        </div>
+
+        {{-- ============ Analytics: composed from existing endpoints, every series named with its source --}}
+        <div class="page" data-page="analytics" hidden>
+            <div class="page-head"><h1>{{ __('panel.analytics') }}</h1></div>
+            <div class="card">
+                <h2>What your numbers are made of</h2>
+                <table class="table"><tbody>
+                    <tr><td>Paid orders</td><td class="num"><b id="anOrders">—</b></td><td class="muted small">GET /api/organizer/stats · orders with status paid</td></tr>
+                    <tr><td>Gross revenue</td><td class="num"><b id="anRevenue">—</b></td><td class="muted small">sum of paid orders</td></tr>
+                    <tr><td>Tickets sold</td><td class="num"><b id="anSold">—</b></td><td class="muted small">ticket-type sold quantities</td></tr>
+                    <tr><td>Tickets checked in</td><td class="num"><b id="anAdmitted">—</b></td><td class="muted small">distinct tickets admitted once at a gate</td></tr>
+                    <tr><td>Events (published · draft · total)</td><td class="num"><b id="anEvents">—</b></td><td class="muted small">your events</td></tr>
+                    <tr><td>Last 30 days</td><td class="num"><b id="anThirty">—</b></td><td class="muted small">GET /api/organizer/sales · paid orders by paid date (Dhaka time)</td></tr>
+                </tbody></table>
+                <p class="muted small">No other series is shown: Tickabo has no traffic or conversion data, so none is invented.</p>
+            </div>
+        </div>
+
+        {{-- ============ My events --}}
+        <div class="page" data-page="events" hidden>
+            <div class="page-head"><div><h1>{{ __('panel.my_events') }}</h1><p id="eventsInfo" class="lead muted"></p></div><a class="btn primary" href="/organizer#create" data-goto="create">{{ __('panel.create_event') }}</a></div>
+            {{-- Skeleton placeholders (audit #1): loadEvents clears this list when real events arrive. --}}
+            <ul id="eventList" class="event-list" aria-label="Your events">
+                <li class="skel-event" aria-hidden="true"><div class="skel skel-line skel-w40"></div><div class="skel skel-line skel-w80"></div></li>
+                <li class="skel-event" aria-hidden="true"><div class="skel skel-line skel-w40"></div><div class="skel skel-line skel-w80"></div></li>
+            </ul>
+            <p id="eventsEmpty" class="empty" hidden>No events yet. Create your first draft with Create Event.</p>
+            <div class="card mt" id="approvalCard">
+                <h2>Approval, then publish</h2>
+                <p class="muted small">Creating an event files an approval request automatically. Once it is approved, publish the event from its card — it then appears on the public home page for ticket buyers. An unapproved event never appears there.</p>
+            </div>
+        </div>
+
+        {{-- ============ Create Event: the 7-step wizard. Steps 1–2 here create the draft; steps 2 (gates) to 7 continue on the event's page. --}}
+        <div class="page" data-page="create" hidden>
+            <div class="page-head"><h1>{{ __('panel.create_event') }}</h1></div>
+            <ol class="steps" aria-label="Create Event steps">
+                <li aria-current="step">Basic Information</li><li aria-current="step">Date &amp; Venue</li><li>Artwork &amp; Media</li><li>Ticket Types</li><li>Ticket Design</li><li>Settings</li><li>Preview &amp; Publish</li>
+            </ol>
+            <form id="createForm" class="card grid" autocomplete="off">
+                <h2 class="span">1 · Basic information</h2>
+                <label id="createOrgRow" hidden>Organizer <select id="createOrg" class="input"></select></label>
+                <label>Title <input id="createTitle" class="input" type="text" maxlength="200" required></label>
+                {{-- OD-046: where the event is listed on the public home page. The list is Event::CATEGORIES. --}}
+                <label>Category (optional)
+                    <select id="createCategory" class="input">
+                        <option value="">No category</option>
+                        @foreach (\App\Modules\Events\Models\Event::CATEGORIES as $category)
+                            <option value="{{ $category }}">{{ ucfirst($category) }}</option>
+                        @endforeach
+                    </select>
+                </label>
+                <h2 class="span">2 · Date &amp; venue</h2>
+                <label>Venue <input id="createVenue" class="input" type="text" maxlength="200"></label>
+                <label>Starts <input id="createStarts" class="input" type="datetime-local" required></label>
+                <label>Ends <input id="createEnds" class="input" type="datetime-local" required></label>
+                <p class="muted small span">Times are in this device's time zone. Saved as a draft: nobody can see or buy it yet, and an approval request is filed automatically. Next you add gates and entry rules, artwork, ticket types, the ticket design and settings, then preview and publish.</p>
+                <div class="actions span"><button class="btn primary" type="submit">Create draft and continue</button></div>
+            </form>
+        </div>
+
+        {{-- ============ Ticket types / Studio / Attendees / QR check-in: pick an event, open its section --}}
+        <div class="page" data-page="types" hidden>
+            <div class="page-head"><div><h1>{{ __('panel.ticket_types') }}</h1><p class="muted">Ticket categories (General, VIP, …) live on each event: price, quantity, max per order and sale window.</p></div></div>
+            <div class="card table-card scroll"><table class="table"><thead><tr><th>Event</th><th>Category</th><th class="num">Price</th><th class="num">Sold / total</th><th></th></tr></thead><tbody id="typesOverviewBody"></tbody></table></div>
+        </div>
+
+        <div class="page" data-page="studio" hidden>
+            <div class="page-head"><div><h1>{{ __('panel.ticket_studio') }}</h1><p class="muted">One theme per event; every category prints on that theme with its own gradient. Open an event's Studio to pick the theme, design each category, upload the header artwork and preview the ticket.</p></div></div>
+            <div class="card table-card scroll"><table class="table"><thead><tr><th>Event</th><th>Status</th><th></th></tr></thead><tbody id="studioBody"></tbody></table></div>
+            <p class="muted small">{{ __('panel.soon_studio_pdf') }}</p>
+        </div>
+
+        <div class="page" data-page="seating" hidden>
+            <div class="page-head"><h1>{{ __('panel.seating') }}</h1></div>
+            <div class="soon-card"><div class="q-head"><b>{{ __('panel.seating') }}</b><span class="badge soon">{{ __('panel.coming_soon') }}</span></div><p class="muted">{{ __('panel.soon_seating') }}</p></div>
+        </div>
+
+        {{-- ============ Orders: every order across own events (GET /api/organizer/orders, the same rows the admin lists) --}}
+        <div class="page" data-page="orders" hidden>
+            <div class="page-head"><div><h1>{{ __('panel.orders') }}</h1><p id="allOrdersInfo" class="muted"></p></div></div>
+            <form id="allOrdersFilter" class="filters" autocomplete="off">
+                <label>Status
+                    <select id="allOrdersStatus" class="input">
+                        <option value="">All</option><option value="paid">Paid</option><option value="pending_payment">Awaiting payment</option><option value="payment_review">In review</option><option value="payment_failed">Payment failed</option><option value="expired">Expired</option><option value="cancelled">Cancelled</option><option value="refunded">Refunded</option>
+                    </select>
+                </label>
+                <label>Order code <input id="allOrdersQ" class="input mono" type="text" maxlength="20" placeholder="OR-…"></label>
+                <div class="actions"><button class="btn primary" type="submit">Show</button></div>
+            </form>
+            <div class="card table-card scroll"><table class="table"><thead><tr><th>Order</th><th>Event</th><th>Customer</th><th class="num">Tickets</th><th class="num">Total</th><th>Placed</th><th>Status</th></tr></thead><tbody id="allOrdersBody"></tbody></table></div>
+            <div class="pager"><button id="allOrdersPrev" class="btn" type="button">Newer</button><button id="allOrdersNext" class="btn" type="button">Older</button></div>
+        </div>
+
+        <div class="page" data-page="attendees" hidden>
+            <div class="page-head"><div><h1>{{ __('panel.attendees') }}</h1><p class="muted">Ticket holders per event — ticket code, category, holder, status and check-in time. Never a QR credential.</p></div></div>
+            <div class="card table-card scroll"><table class="table"><thead><tr><th>Event</th><th>Status</th><th>Dates</th><th></th></tr></thead><tbody id="attendeesBody"></tbody></table></div>
+        </div>
+
+        <div class="page" data-page="checkin" hidden>
+            <div class="page-head"><div><h1>{{ __('panel.qr_checkin') }}</h1><p class="muted">Gate scans across your events, newest first. A ticket is admitted once — online or offline; a second scan is blocked.</p></div><button id="checkinRefresh" class="btn" type="button">{{ __('panel.refresh') }}</button></div>
+            <div class="card table-card scroll"><table class="table"><thead><tr><th>When</th><th>Ticket</th><th>Event · gate</th><th>Mode</th><th>Result</th></tr></thead><tbody id="checkinBody"></tbody></table></div>
+            <div class="section-head"><h2>Per event</h2></div>
+            <div class="card table-card scroll"><table class="table"><thead><tr><th>Event</th><th>Status</th><th>Dates</th><th></th></tr></thead><tbody id="checkinEventsBody"></tbody></table></div>
+        </div>
+
+        <div class="page" data-page="coupons" hidden>
+            <div class="page-head"><h1>{{ __('panel.coupons') }}</h1></div>
+            <div class="soon-card"><div class="q-head"><b>{{ __('panel.coupons') }}</b><span class="badge soon">{{ __('panel.coming_soon') }}</span></div><p class="muted">{{ __('panel.soon_coupons') }}</p></div>
+        </div>
+        <div class="page" data-page="promotions" hidden>
+            <div class="page-head"><h1>{{ __('panel.promotions') }}</h1></div>
+            <div class="soon-card"><div class="q-head"><b>{{ __('panel.promotions') }}</b><span class="badge soon">{{ __('panel.coming_soon') }}</span></div><p class="muted">{{ __('panel.soon_promotions') }}</p></div>
+        </div>
+
+        {{-- ============ Revenue & payouts --}}
+        <div class="page" data-page="revenue" hidden>
+            <div class="page-head"><h1>{{ __('panel.revenue_payouts') }}</h1></div>
+            <div class="grid2">
+                <div class="card">
+                    <h2>How a sale is split</h2>
+                    <p class="kpi-num" id="revGross">—</p><p class="muted small">Gross from paid orders across your events.</p>
+                    <ol class="split">
+                        <li><span><b>Tickabo's platform share</b> is taken first.</span></li>
+                        <li><span><b>The payment gateway's charge</b> per transaction comes next.</span></li>
+                        <li><span><b>The rest is yours.</b> Payments go to the platform first, never straight to you; you then ask for a payout below.</span></li>
+                    </ol>
+                </div>
                 <div class="card" id="payoutCard">
                     <h2>Payouts</h2>
-                    <p class="muted small">Ask for your ticket sales to be paid out, and see past payouts.</p>
+                    <p class="muted small">1 · You ask for an amount · 2 · the platform sends the money by hand · 3 · the status moves to Processing, then Sent.</p>
                     <form id="payoutForm" class="stack" autocomplete="off">
                         <label>Amount (৳) <input id="payoutAmount" class="input" type="number" min="1" step="0.01" required></label>
                         <label>Method <input id="payoutMethod" class="input" type="text" maxlength="255" placeholder="bKash, Nagad or bank" required></label>
@@ -132,52 +315,93 @@
                         <button class="btn primary" type="submit">Request a payout</button>
                     </form>
                     <p class="muted small">Requests are paid by hand — this records the request only.</p>
-                    {{-- Skeleton loading placeholders (audit #1): grey pulsing blocks matching the
-                         payout-row shape; loadPayouts clears this list when real rows arrive. --}}
                     <ul id="payoutList" class="payout-list" aria-label="Past payout requests">
-                        <li class="skel-payout" aria-hidden="true"><div class="skel skel-line skel-w60"></div><div class="skel skel-line skel-w80"></div></li>
                         <li class="skel-payout" aria-hidden="true"><div class="skel skel-line skel-w60"></div><div class="skel skel-line skel-w80"></div></li>
                     </ul>
                     <p id="payoutsEmpty" class="empty" hidden>No payout requests yet.</p>
                 </div>
-
-                {{-- Phase 4 (D-O10): the Staff Connection Requests inbox — read-only. The same rows as the per-event
-                     Staff tab and the admin list, across all of this organizer's events. A request shows up here
-                     when the person opened one of your events' staff links, has worked one of your events before,
-                     or shows you the code on their phone. Answering happens from the event's Staff tab, not here. --}}
-                <div class="card" id="inboxCard">
-                    <h2>Staff connection requests</h2>
-                    <p class="muted small">People who signed in to the scanner app and tapped the connect button, for any of your events. A first-time request from the plain scanner, with no event and no code, is only visible to the platform admin.</p>
-                    <form id="inboxFind" class="inline" autocomplete="off">
-                        <label>Code on the person's phone <input id="inboxCode" class="input mono" type="text" maxlength="12" placeholder="SC-XXXXXX" spellcheck="false" autocapitalize="characters"></label>
-                        <button class="btn" type="submit">Find request</button>
-                        <button id="inboxRefresh" class="btn ghost" type="button">Refresh</button>
-                    </form>
-                    <div class="scroll">
-                        <table class="table">
-                            <thead><tr><th>Person</th><th>Event</th><th>Phone</th><th>Code</th><th>Asked</th><th>Status</th><th></th></tr></thead>
-                            <tbody id="inboxBody">
-                                <tr class="skel-row" aria-hidden="true"><td colspan="7"><div class="skel skel-line"></div></td></tr>
-                            </tbody>
-                        </table>
-                    </div>
-                    <p id="inboxInfo" class="muted small"></p>
-                    <p class="muted small">To answer a request, open its event and use the Staff tab there. A request with no event yet is answered from any of your events' Staff tabs with the code on the person's phone.</p>
-                </div>
-            </aside>
+            </div>
         </div>
-    @endif
+
+        {{-- ============ Team management: Gate Code model + the Staff Connection Requests inbox --}}
+        <div class="page" data-page="team" hidden>
+            <div class="page-head"><h1>{{ __('panel.team') }}</h1></div>
+            <div class="card">
+                <h2>Gate Code is the approval</h2>
+                <p class="muted small">Issue a Gate Code per event + gate (event page → Gate Codes). When a staff member types it in the scanner app, their account link, gate assignment, device registration and offline ticket list all happen automatically. Gate staff can only scan QR tickets — they can never open this panel. Revoking a staff member stops their scanner at that gate.</p>
+            </div>
+            {{-- Phase 4 (Brief B §3B): the Staff Connection Requests inbox. The SAME records as the admin console's
+                 staff connect list and each event's Staff tab: answering here updates every view. Visibility is
+                 the existing rule (DECISION-1 still open): a request shows here when the person opened one of your
+                 events' staff links, has worked one of your events before, or shows you the SC- code on their phone. --}}
+            <div class="card" id="inboxCard">
+                <h2>Staff connection requests</h2>
+                <p class="muted small">People who signed in to the scanner app and tapped the connect button, for any of your events. A first-time request from the plain scanner, with no event and no code, is only visible to the platform admin until they show you their code.</p>
+                <form id="inboxFind" class="inline" autocomplete="off">
+                    <label>Code on the person's phone <input id="inboxCode" class="input mono" type="text" maxlength="12" placeholder="SC-XXXXXX" spellcheck="false" autocapitalize="characters"></label>
+                    <button class="btn" type="submit">Find request</button>
+                    <button id="inboxRefresh" class="btn ghost" type="button">{{ __('panel.refresh') }}</button>
+                </form>
+                <div class="scroll">
+                    <table class="table">
+                        <thead><tr><th>Person</th><th>Event</th><th>Phone</th><th>Code</th><th>Asked</th><th>Status</th><th>Gate</th><th></th></tr></thead>
+                        <tbody id="inboxBody">
+                            <tr class="skel-row" aria-hidden="true"><td colspan="8"><div class="skel skel-line"></div></td></tr>
+                        </tbody>
+                    </table>
+                </div>
+                <p id="inboxInfo" class="muted small"></p>
+                <p class="muted small">Approving picks one of that event's gates; the phone that asked then sets itself up. A request with no event yet needs one of your events picked first.</p>
+            </div>
+        </div>
+
+        {{-- ============ Settings --}}
+        <div class="page" data-page="settings" hidden>
+            <div class="page-head"><h1>{{ __('panel.settings') }}</h1></div>
+            <form id="languageForm" class="card" autocomplete="off">
+                <h2>{{ __('panel.language') }}</h2>
+                <p class="muted small">{{ __('panel.language_note') }}</p>
+                <div class="inline">
+                    <label>{{ __('panel.language') }}
+                        <select id="languageSelect" class="input">
+                            <option value="en" @selected(app()->getLocale() === 'en')>{{ __('panel.lang_en') }}</option>
+                            <option value="bn" @selected(app()->getLocale() === 'bn')>{{ __('panel.lang_bn') }}</option>
+                        </select>
+                    </label>
+                    <button class="btn primary" type="submit">{{ __('panel.save_language') }}</button>
+                </div>
+            </form>
+            <div class="card">
+                <h2>{{ __('panel.account') }}</h2>
+                <table class="table"><tbody>
+                    <tr><td>Name</td><td id="setName"></td></tr>
+                    <tr><td>Email</td><td id="setEmail"></td></tr>
+                    <tr><td>Organizer profile</td><td id="setOrgs"></td></tr>
+                </tbody></table>
+                <p class="muted small">To change your password, sign out and use "Forgot your password?" on the sign-in page.</p>
+            </div>
+        </div>
     </section>
 
     {{-- ---------------------------------------------------------------- one event --}}
-    <section id="view-event" data-panel-part hidden>@if($signedIn)
+    <section id="view-event" hidden>
         <p><a id="backLink" class="back" href="{{ $panelUrl }}">All events</a></p>
-        <h1 id="evTitle"></h1>
+        <div class="event-head"><h1 id="evTitle"></h1></div>
         <p class="tags">
             <span id="evCode" class="pill mono"></span>
             <span id="evStatus" class="pill"></span>
         </p>
         <p id="evMeta" class="lead muted"></p>
+        {{-- The 7-step Create Event wizard continues here after the draft is created (?wizard=…). Each step opens the
+             tab that does it, all on existing endpoints; Back / Next move between them. Shown only in wizard mode. --}}
+        <div class="wizard" id="wizard" hidden>
+            <b>Create Event</b>
+            <ol class="steps" id="wizardSteps" aria-label="Create Event steps">
+                <li class="done">Basic Information</li><li data-step="gates">Date &amp; Venue · gates</li><li data-step="artwork">Artwork &amp; Media</li><li data-step="types">Ticket Types</li><li data-step="theme">Ticket Design</li><li data-step="gateways">Settings</li><li data-step="publish">Preview &amp; Publish</li>
+            </ol>
+            <p id="wizardHint" class="muted small"></p>
+            <div class="actions"><button id="wizardBack" class="btn" type="button">Back</button><span><button id="wizardExit" class="btn ghost" type="button">Leave the wizard</button> <button id="wizardNext" class="btn primary" type="button">Next</button></span></div>
+        </div>
         {{-- MISMATCH-047: publishing lives here, wired to the existing publish / approval-request
              endpoints by dashboard.js (renderPublishCard). No button here is ever dead: every
              control shown is backed by an API that exists and is called. --}}
@@ -207,10 +431,12 @@
             <button type="button" class="tab" data-tab="staff">Staff</button>
             <button type="button" class="tab" data-tab="orders">Orders &amp; tickets</button>
             <button type="button" class="tab" data-tab="scans">Scans</button>
+            <button type="button" class="tab" data-tab="artwork">Artwork &amp; media</button>
             <button type="button" class="tab" data-tab="theme">Ticket theme</button>
             <button type="button" class="tab" data-tab="gateways">Payment gateways</button>
         </nav>
 
+        {{-- ticket types --}}
         {{-- ticket types --}}
         <div class="panel" id="panel-types" hidden>
             <h2>Ticket types</h2>
@@ -257,6 +483,16 @@
                     <tbody id="gatesBody"></tbody>
                 </table>
             </div>
+            {{-- OD-049 (Phase 3A lane): which gate admits which ticket category. Read-only here; assignment is not built
+                 in this patch. An event cannot publish until every category has a gate. --}}
+            <h3>Gates by ticket category</h3>
+            <div class="scroll">
+                <table class="table">
+                    <thead><tr><th>Ticket category</th><th>Gates</th></tr></thead>
+                    <tbody id="bindingsBody"></tbody>
+                </table>
+            </div>
+            <p id="bindingsInfo" class="muted small"></p>
             <form id="gateForm" class="card inline" autocomplete="off">
                 <label>New gate <input id="gateName" class="input" type="text" maxlength="100" placeholder="e.g. North entrance" required></label>
                 <button class="btn primary" type="submit">Add gate</button>
@@ -416,6 +652,18 @@
             <div class="pager"><button id="scansPrev" class="btn" type="button">Newer</button><button id="scansNext" class="btn" type="button">Older</button></div>
         </div>
 
+        {{-- artwork & media (OD-046): the event's own three images, on the existing organizer artwork endpoints. --}}
+        <div class="panel" id="panel-artwork" hidden>
+            <h2>Artwork &amp; media</h2>
+            <div class="for-event"><b>Uploading for this event only</b><p class="muted small" id="artworkFor"></p></div>
+            <div class="slots">
+                <form class="slot" data-slot="header" autocomplete="off"><div class="slot-art" id="artHeader"><b>Header artwork</b><span class="muted small">Event page hero image</span></div><span class="size" id="artHeaderSize"></span><input class="input" type="file" accept="image/png,image/jpeg" aria-label="Header artwork"><div class="actions"><button class="btn primary" type="submit">Upload</button><button class="btn ghost" type="button" data-remove hidden>Remove</button></div></form>
+                <form class="slot" data-slot="footer" autocomplete="off"><div class="slot-art" id="artFooter"><b>Footer strip</b><span class="muted small">Thin banner under the ticket</span></div><span class="size" id="artFooterSize"></span><input class="input" type="file" accept="image/png,image/jpeg" aria-label="Footer strip"><div class="actions"><button class="btn primary" type="submit">Upload</button><button class="btn ghost" type="button" data-remove hidden>Remove</button></div></form>
+                <form class="slot" data-slot="promo" autocomplete="off"><div class="slot-art" id="artPromo"><b>Promo poster</b><span class="muted small">Share &amp; social artwork</span></div><span class="size" id="artPromoSize"></span><input class="input" type="file" accept="image/png,image/jpeg" aria-label="Promo poster"><div class="actions"><button class="btn primary" type="submit">Upload</button><button class="btn ghost" type="button" data-remove hidden>Remove</button></div></form>
+            </div>
+            <p class="muted small">PNG or JPG. Keep key text inside the centre safe area so nothing is clipped when the window is resized. A picture shows publicly once the event is published.</p>
+        </div>
+
         {{-- ticket theme --}}
         <div class="panel" id="panel-theme" hidden>
             <h2>Ticket theme</h2>
@@ -457,6 +705,10 @@
                 <div class="actions"><button id="gatewaysSave" class="btn primary" type="submit">Save payment gateways</button></div>
             </form>
         </div>
+    </section>
+            </div>
+        </div>
+    </div>
     @endif
     </section>
 </main>

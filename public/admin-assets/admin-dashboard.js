@@ -1,22 +1,22 @@
-/* Tickabo admin dashboard (Phase 4 slice 1: KPI cards + event-approvals queue section).
- * Vanilla JS, no build step.
+/* Tickabo admin console (Phase 4 wholesale admin panel, Brief B §3A). Vanilla JS, no build step.
+ * The new panel from the approved tickabo-admin-dashboard-sample (v2): sidebar pages, top bar search, KPI cards,
+ * pending-approval queues, recent orders and gate scans, all organizers, all events, payment gateways, users/roles/
+ * devices — every one a live read, or an honest empty state. Nothing here is sample data.
  * PATCH-13: the sign-in is the shared panel session (/panel-assets/session.js): one sign-in survives reloads, other
  * panels and tabs (token AES-GCM encrypted in IndexedDB, never Web Storage, never a URL). This page is a login
  * shell until session.js mounts its signed-in markup with the token.
- * All data comes from the authenticated API; the page itself holds nothing.
- * Super Admin sees every section; an Admin sees only the sections their grants allow —
- * a section whose list call answers 403 stays hidden. Everyone else is signed straight back out.
- * Fix 3 (OD-043): what exists stays real — activity log + staff assignments are real sections on
- * existing APIs, and each approval queue calls its real queue API. The two queue Coming Soon cards
- * are gone: both flows merged (Phases 3.1 + 3.2) and their APIs answer 200. Only the validation
- * override has no list API yet, so it has no card on this page.
+ * Super Admin sees every section; an Admin sees only the sections their grants allow — a section whose list call
+ * answers 403 stays hidden. Everyone else is signed straight back out.
+ * Synchronized with the organizer dashboard (Brief B §3C): orders, events, revenue and scans are read through the
+ * same server-side read model; approvals, connect requests, payouts and refunds are the same records. A decision
+ * made here re-reads the counts, and the 30 s sync poll picks up what an organizer did in the meantime.
  */
 (function () {
     'use strict';
     const $ = (id) => document.getElementById(id);
     const meta = (n) => (document.querySelector('meta[name="' + n + '"]') || {}).content || '';
     const API = meta('tickabo-api');
-    const S = { token: null, usersPage: 1, usersLast: 1, devicesPage: 1, devicesLast: 1, activityPage: 1, activityLast: 1, staffPage: 1, staffLast: 1, connectPage: 1, connectLast: 1, approvalsPage: 1, approvalsLast: 1, pollTimer: null };
+    const S = { token: null, page: 'dashboard', loaded: {}, ordersPage: 1, ordersLast: 1, eventsPage: 1, eventsLast: 1, organizersPage: 1, organizersLast: 1, usersPage: 1, usersLast: 1, devicesPage: 1, devicesLast: 1, activityPage: 1, activityLast: 1, staffPage: 1, staffLast: 1, connectPage: 1, connectLast: 1, approvalsPage: 1, approvalsLast: 1, pollTimer: null };
 
     function banner(text, kind) {
         const b = $('banner');
@@ -261,10 +261,17 @@
         await loadDevices();
     }
 
-    // ------------------------------------------------------------------ KPIs (Phase 4 slice 1)
+    // ------------------------------------------------------------------ KPIs (Phase 4)
     // Real counts from GET /api/admin/stats. A metric the caller may not see comes back
     // null and its card stays hidden; 403 (no grant at all) hides the whole section.
-    // No orders/revenue card: there is no admin orders endpoint, so it is left out.
+    // Orders + gross revenue come from the shared read model (paid orders only).
+
+    function money(minor) {
+        const taka = (Number(minor) || 0) / 100;
+        return '৳' + taka.toLocaleString('en-US', { maximumFractionDigits: taka % 1 ? 2 : 0 });
+    }
+
+    function pendingText(n) { return (n || 0) + ' pending'; }
 
     async function loadKpis() {
         $('section-kpis').hidden = false;
@@ -275,17 +282,33 @@
         if (handleError(r)) { $('section-kpis').hidden = true; return; }
         const d = r.data.data || {};
         let shown = 0;
-        const set = (cardId, numId, value) => {
+        const set = (cardId, numId, value, text) => {
             if (value === null || value === undefined) { $(cardId).hidden = true; return; }
-            $(numId).textContent = String(value);
+            $(numId).textContent = text === undefined ? String(value) : text;
             $(cardId).hidden = false;
             shown++;
         };
         set('kpiEventsCard', 'kpiEvents', d.events);
         set('kpiOrganizersCard', 'kpiOrganizers', d.organizers);
-        set('kpiApprovalsCard', 'kpiApprovals', d.pending_event_approvals);
-        set('kpiApplicantsCard', 'kpiApplicants', d.pending_organizer_applications);
+        set('kpiOrdersCard', 'kpiOrders', d.orders_paid);
+        set('kpiRevenueCard', 'kpiRevenue', d.gross_revenue_minor, money(d.gross_revenue_minor));
         if (!shown) $('section-kpis').hidden = true;
+        // The two queue counts sit on the queue cards (and the sidebar), not as KPI cards.
+        if (d.pending_event_approvals !== null && d.pending_event_approvals !== undefined) {
+            $('kpiApprovals').textContent = pendingText(d.pending_event_approvals);
+            sideCount('navApprovals', d.pending_event_approvals);
+        }
+        if (d.pending_organizer_applications !== null && d.pending_organizer_applications !== undefined) {
+            $('kpiApplicants').textContent = pendingText(d.pending_organizer_applications);
+            sideCount('navApplicants', d.pending_organizer_applications);
+        }
+    }
+
+    function sideCount(id, n) {
+        const el = $(id);
+        if (!el) return;
+        el.textContent = String(n || 0);
+        el.hidden = !n;
     }
 
     // ------------------------------------------------------------------ queues (Fix 3, OD-043)
@@ -305,11 +328,26 @@
         $(countId).textContent = total === 1 ? '1 pending' : total + ' pending';
         $(liveId).hidden = false;
         $(skelId).hidden = true;
+        return total;
+    }
+
+    // Payout + refund queues: the same real queue APIs their pages use; a count, never a made-up one.
+    async function loadSmallQueue(liveId, countId, path) {
+        const r = await api(path + '?status=pending&per_page=1');
+        if (r.status === 403 || r.status === 404) { $(liveId).hidden = true; return; }
+        if (handleError(r)) { $(liveId).hidden = true; return; }
+        const total = (r.data.meta && r.data.meta.total) || 0;
+        $(countId).textContent = pendingText(total);
+        $(liveId).hidden = false;
     }
 
     async function loadQueues() {
-        await loadQueue('queueApprovalsLive', 'approvalsCount', '/admin/event-approval-requests', 'queueApprovalsSkel');
-        await loadQueue('queueApplicantsLive', 'applicantsCount', '/admin/organizer-applications', 'queueApplicantsSkel');
+        const approvals = await loadQueue('queueApprovalsLive', 'approvalsCount', '/admin/event-approval-requests', 'queueApprovalsSkel');
+        const applicants = await loadQueue('queueApplicantsLive', 'applicantsCount', '/admin/organizer-applications', 'queueApplicantsSkel');
+        if (approvals !== undefined) { $('kpiApprovals').textContent = pendingText(approvals); sideCount('navApprovals', approvals); }
+        if (applicants !== undefined) { $('kpiApplicants').textContent = pendingText(applicants); sideCount('navApplicants', applicants); }
+        await loadSmallQueue('queuePayoutsLive', 'payoutsCount', '/admin/payout-requests');
+        await loadSmallQueue('queueRefundsLive', 'refundsCount', '/admin/refund-requests');
     }
 
     // ------------------------------------------------------------------ event approvals (Phase 4 slice 1, OD-037)
@@ -411,8 +449,10 @@
         if (r.status === 403) { $('section-settings').hidden = true; return; }
         if (handleError(r)) return;
         $('section-settings').hidden = false;
-        $('feeInput').value = (r.data.data && r.data.data.event_opening_fee_bdt) || 0;
-        $('feeInfo').textContent = 'Charged when an event is opened. The 10% platform fee itself is not editable here.';
+        const d = r.data.data || {};
+        $('feeInput').value = d.event_opening_fee_bdt || 0;
+        $('feeInfo').textContent = d.event_opening_fee_bdt ? 'Current fee: ৳' + d.event_opening_fee_bdt + ' per new event.' : 'No fee is set (৳0). Set one when the amount is decided.';
+        if (d.platform_fee_percent !== undefined) $('platformFeePercent').textContent = d.platform_fee_percent + '% (read-only)';
     }
 
     async function saveFee(ev) {
@@ -678,6 +718,312 @@
         await loadStaff();
     }
 
+    // ------------------------------------------------------------------ console pages (Phase 4 wholesale panel)
+    // One page at a time, picked from the sidebar (#hash). The dashboard loads at sign-in; the list pages load the
+    // first time they are opened, and again whenever they are reopened (no stale copy is kept between visits).
+
+    const PAGES = ['dashboard', 'analytics', 'organizers', 'approvals', 'events', 'studio', 'orders', 'fee', 'qr-rules', 'service-charge', 'settings', 'users', 'staff', 'activity'];
+
+    function showPage(name) {
+        if (PAGES.indexOf(name) < 0) name = 'dashboard';
+        S.page = name;
+        document.querySelectorAll('.page[data-page]').forEach((p) => { p.hidden = p.dataset.page !== name; });
+        document.querySelectorAll('.side-link').forEach((a) => {
+            if (a.dataset.page === name) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+        });
+        if (name === 'orders') loadOrders();
+        else if (name === 'events') loadEvents();
+        else if (name === 'organizers') loadOrganizers();
+        else if (name === 'studio') loadStudioEvents();
+        window.scrollTo(0, 0);
+    }
+
+    function routeFromHash() { showPage((location.hash || '#dashboard').slice(1)); }
+
+    function statusCell(tr, status, label) {
+        const td = cell(tr, label || String(status || '').replace(/_/g, ' '));
+        td.className = 'status-' + status;
+        return td;
+    }
+
+    function emptyRow(body, cols, text) {
+        const tr = body.insertRow();
+        const td = cell(tr, text, 'muted');
+        td.colSpan = cols;
+    }
+
+    function codeTitle(tr, code, title) {
+        const td = document.createElement('td');
+        const b = document.createElement('b');
+        b.textContent = title || '';
+        const sub = document.createElement('span');
+        sub.className = 'sub mono';
+        sub.textContent = code || '';
+        td.append(b, sub);
+        tr.appendChild(td);
+        return td;
+    }
+
+    // ---- orders (shared read model: the same rows the organizer's Orders page reads, platform-wide here)
+
+    function orderRow(body, o, full) {
+        const tr = body.insertRow();
+        cell(tr, o.code, 'mono');
+        cell(tr, o.paid_at ? localTime(o.paid_at) : (o.created_at ? localTime(o.created_at) : '—'));
+        codeTitle(tr, o.event && o.event.code, o.event && o.event.title);
+        if (full) cell(tr, o.customer ? (o.customer.name || '') + (o.customer.email ? ' · ' + o.customer.email : '') : '—');
+        cell(tr, o.tickets, 'num');
+        cell(tr, money(o.total_minor), 'num');
+        statusCell(tr, o.status);
+    }
+
+    async function loadRecentOrders() {
+        const body = $('recentOrdersBody');
+        $('section-recent-orders').hidden = false;
+        const r = await api('/admin/orders?per_page=5');
+        if (r.status === 403) { $('section-recent-orders').hidden = true; return; }
+        if (handleError(r)) { body.textContent = ''; return; }
+        body.textContent = '';
+        const rows = r.data.data || [];
+        if (!rows.length) emptyRow(body, 6, 'No orders yet.');
+        rows.forEach((o) => orderRow(body, o, false));
+    }
+
+    async function loadOrders() {
+        const body = $('ordersBody');
+        const p = new URLSearchParams();
+        if ($('fOrderStatus').value) p.set('status', $('fOrderStatus').value);
+        if ($('fOrderQ').value.trim()) p.set('q', $('fOrderQ').value.trim());
+        p.set('page', String(S.ordersPage));
+        p.set('per_page', '25');
+        const r = await api('/admin/orders?' + p.toString());
+        if (r.status === 403) { body.textContent = ''; $('ordersInfo').textContent = 'This account has no platform-wide orders grant.'; return; }
+        if (handleError(r)) { body.textContent = ''; return; }
+        body.textContent = '';
+        const rows = r.data.data || [];
+        S.ordersLast = (r.data.meta && r.data.meta.last_page) || 1;
+        const total = (r.data.meta && r.data.meta.total) || 0;
+        $('ordersInfo').textContent = total ? ('Page ' + S.ordersPage + ' of ' + S.ordersLast + ' · ' + total + ' orders, newest first') : 'No orders match.';
+        $('ordersPrevBtn').disabled = S.ordersPage <= 1;
+        $('ordersNextBtn').disabled = S.ordersPage >= S.ordersLast;
+        if (!rows.length) emptyRow(body, 7, 'No orders match.');
+        rows.forEach((o) => orderRow(body, o, true));
+    }
+
+    function topSearch(ev) {
+        ev.preventDefault();
+        $('fOrderQ').value = $('topSearchInput').value.trim();
+        S.ordersPage = 1;
+        if (location.hash !== '#orders') location.hash = '#orders'; else loadOrders();
+    }
+
+    // ---- gate scans (shared read model)
+
+    const RESULT_LABEL = { valid: 'Valid — entered', already_used: 'Already used — blocked', invalid: 'Not a valid ticket', wrong_event: 'Wrong event', ticket_not_active: 'Ticket not active', review_required: 'Needs review', event_ended: 'Event ended' };
+
+    async function loadRecentScans() {
+        const body = $('recentScansBody');
+        $('section-recent-scans').hidden = false;
+        const r = await api('/admin/scans?limit=8');
+        if (r.status === 403) { $('section-recent-scans').hidden = true; return; }
+        if (handleError(r)) { body.textContent = ''; return; }
+        body.textContent = '';
+        const rows = r.data.data || [];
+        if (!rows.length) emptyRow(body, 5, 'No gate scans yet.');
+        rows.forEach((v) => {
+            const tr = body.insertRow();
+            codeTitle(tr, v.ticket_type || '', v.ticket || 'Unknown ticket').querySelector('b').className = 'mono';
+            cell(tr, (v.event ? v.event.code : '') + ' · ' + (v.gate || ''));
+            cell(tr, v.mode === 'offline' ? 'Offline, synced' : 'Online');
+            statusCell(tr, v.result, RESULT_LABEL[v.result] || v.result);
+            cell(tr, v.at ? localTime(v.at) : '');
+        });
+    }
+
+    // ---- organizers
+
+    function organizerRow(body, o, joined) {
+        const tr = body.insertRow();
+        cell(tr, o.name);
+        statusCell(tr, o.status === 'active' ? 'active' : 'revoked', o.status);
+        cell(tr, o.events, 'num');
+        cell(tr, o.orders_paid, 'num');
+        cell(tr, money(o.gross_minor), 'num');
+        if (joined) cell(tr, o.created_at ? localTime(o.created_at) : '');
+    }
+
+    async function loadDashOrganizers() {
+        const body = $('dashOrganizersBody');
+        const r = await api('/admin/organizers?per_page=5');
+        if (r.status === 403) { $('section-top-organizers').hidden = true; return; }
+        if (handleError(r)) return;
+        $('section-top-organizers').hidden = false;
+        body.textContent = '';
+        const rows = r.data.data || [];
+        if (!rows.length) emptyRow(body, 5, 'No organizer accounts yet.');
+        rows.forEach((o) => organizerRow(body, o, false));
+    }
+
+    async function loadOrganizers() {
+        const body = $('organizersBody');
+        const r = await api('/admin/organizers?per_page=25&page=' + S.organizersPage);
+        if (r.status === 403) { body.textContent = ''; $('organizersInfo').textContent = 'This account has no users grant.'; return; }
+        if (handleError(r)) return;
+        body.textContent = '';
+        const rows = r.data.data || [];
+        S.organizersLast = (r.data.meta && r.data.meta.last_page) || 1;
+        const total = (r.data.meta && r.data.meta.total) || 0;
+        $('organizersInfo').textContent = total ? total + (total === 1 ? ' organizer in the system' : ' organizers in the system') : 'No organizer accounts yet.';
+        $('organizersPrevBtn').disabled = S.organizersPage <= 1;
+        $('organizersNextBtn').disabled = S.organizersPage >= S.organizersLast;
+        if (!rows.length) emptyRow(body, 6, 'No organizer accounts yet.');
+        rows.forEach((o) => organizerRow(body, o, true));
+    }
+
+    // ---- events (all, cancelled included)
+
+    function eventStatus(e) {
+        if (e.status === 'cancelled') return ['cancelled', 'Cancelled'];
+        if (e.ended) return ['ended', 'Ended'];
+        return [e.status, e.status === 'published' ? 'Published' : 'Draft'];
+    }
+
+    function eventRow(body, e, full) {
+        const tr = body.insertRow();
+        codeTitle(tr, e.code, e.title);
+        cell(tr, e.starts_at ? localTime(e.starts_at) : '');
+        cell(tr, (e.organizer ? e.organizer.name : '') + (e.venue ? ' · ' + e.venue : ''));
+        cell(tr, e.sold + ' sold of ' + e.capacity);
+        if (full) cell(tr, e.approval_status ? e.approval_status : '—');
+        const st = eventStatus(e);
+        statusCell(tr, st[0], st[1]);
+        if (full) {
+            const td = document.createElement('td');
+            const a = document.createElement('a');
+            a.className = 'btn small';
+            a.href = '/admin/events/' + e.id + '/theme';
+            a.textContent = 'Studio';
+            td.appendChild(a);
+            tr.appendChild(td);
+        }
+    }
+
+    async function loadDashEvents() {
+        const body = $('dashEventsBody');
+        const r = await api('/admin/events?per_page=5');
+        if (r.status === 403) { $('section-top-events').hidden = true; return; }
+        if (handleError(r)) return;
+        $('section-top-events').hidden = false;
+        body.textContent = '';
+        const rows = r.data.data || [];
+        const total = (r.data.meta && r.data.meta.total) || 0;
+        $('dashEventsInfo').textContent = total + (total === 1 ? ' event in the system' : ' events in the system') + ' · ' + ((r.data.meta && r.data.meta.published_now) || 0) + ' published now';
+        if (!rows.length) emptyRow(body, 5, 'No events yet.');
+        rows.forEach((e) => eventRow(body, e, false));
+    }
+
+    async function loadEvents() {
+        const body = $('eventsBody');
+        const p = new URLSearchParams();
+        if ($('fEventStatus').value) p.set('status', $('fEventStatus').value);
+        if ($('fEventQ').value.trim()) p.set('q', $('fEventQ').value.trim());
+        p.set('page', String(S.eventsPage));
+        p.set('per_page', '25');
+        const r = await api('/admin/events?' + p.toString());
+        if (r.status === 403) { body.textContent = ''; $('eventsInfo').textContent = 'This account has no platform-wide events grant.'; return; }
+        if (handleError(r)) return;
+        body.textContent = '';
+        const rows = r.data.data || [];
+        S.eventsLast = (r.data.meta && r.data.meta.last_page) || 1;
+        const total = (r.data.meta && r.data.meta.total) || 0;
+        $('eventsInfo').textContent = total ? ('Page ' + S.eventsPage + ' of ' + S.eventsLast + ' · ' + total + ' events · ' + ((r.data.meta && r.data.meta.published_now) || 0) + ' published now') : 'No events match.';
+        $('eventsPrevBtn').disabled = S.eventsPage <= 1;
+        $('eventsNextBtn').disabled = S.eventsPage >= S.eventsLast;
+        if (!rows.length) emptyRow(body, 7, 'No events match.');
+        rows.forEach((e) => eventRow(body, e, true));
+    }
+
+    // ---- Ticket Design Studio (admin placement): event picker -> /admin/events/{id}/theme
+
+    async function loadStudioEvents() {
+        const sel = $('studioEvent');
+        const r = await api('/admin/events?per_page=100');
+        sel.textContent = '';
+        const first = document.createElement('option');
+        first.value = '';
+        if (r.status === 403) { first.textContent = 'This account cannot list events'; sel.appendChild(first); return; }
+        if (handleError(r)) return;
+        const rows = (r.data.data || []).filter((e) => e.status !== 'cancelled');
+        first.textContent = rows.length ? 'Choose an event' : 'No events yet';
+        sel.appendChild(first);
+        rows.forEach((e) => { const o = document.createElement('option'); o.value = e.id; o.textContent = e.code + ' · ' + e.title; sel.appendChild(o); });
+    }
+
+    function openStudio(ev) {
+        ev.preventDefault();
+        const id = $('studioEvent').value;
+        if (!id) { banner('Choose an event first.', 'warn'); return; }
+        location.href = '/admin/events/' + encodeURIComponent(id) + '/theme';
+    }
+
+    // ---- payment gateways summary (Super Admin only; the full panel is /admin/payment-gateways)
+
+    async function loadGateways() {
+        const body = $('gatewaysBody');
+        const r = await api('/admin/payment-gateways');
+        if (r.status === 403 || r.status === 404) { $('section-gateways').hidden = true; return; }
+        if (handleError(r)) return;
+        $('section-gateways').hidden = false;
+        body.textContent = '';
+        const rows = Array.isArray(r.data.data) ? r.data.data : [];
+        if (!rows.length) emptyRow(body, 4, 'No gateway is set up.');
+        rows.forEach((g) => {
+            const tr = body.insertRow();
+            cell(tr, g.display_name || g.key);
+            cell(tr, g.kind === 'demo' ? 'Simulated (demo driver, never real money)' : (g.mode || '—'));
+            cell(tr, g.charge_percent === null || g.charge_percent === undefined ? '—' : g.charge_percent + '%');
+            statusCell(tr, g.enabled ? 'active' : 'revoked', g.enabled ? 'Enabled' : (g.configured ? 'Configured, off' : (g.driver_available === false ? 'No driver yet' : 'Not set up')));
+        });
+    }
+
+    // ---- users, roles & devices summary
+
+    async function loadDevicesPending() {
+        const r = await api('/admin/devices?status=pending&per_page=1');
+        if (r.status === 403) { $('section-roles').hidden = true; return; }
+        if (handleError(r)) return;
+        $('section-roles').hidden = false;
+        $('devicesPending').textContent = String((r.data.meta && r.data.meta.total) || 0);
+    }
+
+    // ---- who is signed in (top bar + sidebar)
+
+    function showWho(me) {
+        const name = me.name || me.email || '';
+        const roles = (me.roles || []).map((a) => a.role);
+        const role = roles.indexOf('super_admin') >= 0 ? 'Super Admin' : 'Admin';
+        const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || 'A';
+        $('who').textContent = name;
+        ['topName', 'sideName'].forEach((id) => { $(id).textContent = name; });
+        ['topRole', 'sideRole'].forEach((id) => { $(id).textContent = role; });
+        ['topAvatar', 'sideAvatar'].forEach((id) => { $(id).textContent = initials; });
+    }
+
+    // ---- language (Settings): stored on the account (PUT /api/auth/me/locale), so it survives reload + re-login
+
+    async function saveLanguage(ev) {
+        ev.preventDefault();
+        const r = await api('/auth/me/locale', { method: 'PUT', body: { locale: $('languageSelect').value } });
+        if (handleError(r)) return;
+        location.reload(); // the panel re-renders in the stored language
+    }
+
+    function toggleBell() {
+        const open = $('bellPanel').hidden;
+        $('bellPanel').hidden = !open;
+        $('bellBtn').setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+
     // ------------------------------------------------------------------ login
 
     function stopSyncPoll() {
@@ -696,6 +1042,7 @@
         $('view-login').hidden = false;
         $('view-dashboard').hidden = true;
         $('logoutBtn').hidden = true;
+        document.body.classList.remove('console-on');
         if (window.TickaboPanelNav) window.TickaboPanelNav.hide(); // Phase 4: the shared nav goes with the sign-in
         $('who').textContent = '';
         banner(msg || '', msg ? 'warn' : '');
@@ -721,13 +1068,15 @@
         try {
             const me = await api('/auth/me');
             if (!me.ok) return signedOut('Could not read your account. Please sign in again.');
-            $('who').textContent = me.data.data.name || '';
             const roles = me.data.data.roles || [];
             const isAdmin = roles.some((a) => a.role === 'super_admin' || a.role === 'admin');
             if (!isAdmin) return signedOut('This account cannot see the admin dashboard.');
+            showWho(me.data.data);
             $('view-login').hidden = true;
             $('view-dashboard').hidden = false;
             $('logoutBtn').hidden = false;
+            document.body.classList.add('console-on');
+            routeFromHash();
             // Phase 4 (shared nav): the server answers with this account's own area nav (or none).
             if (window.TickaboPanelNav) window.TickaboPanelNav.show(S.token, logout);
             banner('');
@@ -737,8 +1086,17 @@
             S.staffPage = 1;
             S.connectPage = 1;
             S.approvalsPage = 1;
+            S.ordersPage = 1;
+            S.eventsPage = 1;
+            S.organizersPage = 1;
             await loadKpis();
             await loadQueues();
+            await loadRecentOrders();
+            await loadRecentScans();
+            await loadDashOrganizers();
+            await loadDashEvents();
+            await loadGateways();
+            await loadDevicesPending();
             await loadApprovals();
             await loadUsers();
             await loadDevices();
@@ -755,6 +1113,7 @@
                 if (!S.token || document.hidden || document.getElementById('connectRow')) return;
                 loadQueues();
                 loadConnect();
+                if (S.page === 'dashboard') { loadKpis(); loadRecentOrders(); loadRecentScans(); }
             }, 30000);
         } catch (e) { banner('No connection.', 'warn'); }
     }
@@ -782,11 +1141,27 @@
         $('approvalsPrevBtn').addEventListener('click', () => { if (S.approvalsPage > 1) { closeApprovalDecision(); S.approvalsPage--; loadApprovals(); } });
         $('approvalsNextBtn').addEventListener('click', () => { if (S.approvalsPage < S.approvalsLast) { closeApprovalDecision(); S.approvalsPage++; loadApprovals(); } });
         $('feeForm').addEventListener('submit', saveFee);
+        // Phase 4 console: sidebar pages, top bar, list pages, settings.
+        document.querySelectorAll('[data-goto]').forEach((a) => a.addEventListener('click', (ev) => { ev.preventDefault(); location.hash = '#' + a.dataset.goto; }));
+        $('topSearch').addEventListener('submit', topSearch);
+        $('bellBtn').addEventListener('click', toggleBell);
+        $('consoleSignOut').addEventListener('click', logout);
+        $('ordersFilter').addEventListener('submit', (ev) => { ev.preventDefault(); S.ordersPage = 1; loadOrders(); });
+        $('ordersPrevBtn').addEventListener('click', () => { if (S.ordersPage > 1) { S.ordersPage--; loadOrders(); } });
+        $('ordersNextBtn').addEventListener('click', () => { if (S.ordersPage < S.ordersLast) { S.ordersPage++; loadOrders(); } });
+        $('eventsFilter').addEventListener('submit', (ev) => { ev.preventDefault(); S.eventsPage = 1; loadEvents(); });
+        $('eventsPrevBtn').addEventListener('click', () => { if (S.eventsPage > 1) { S.eventsPage--; loadEvents(); } });
+        $('eventsNextBtn').addEventListener('click', () => { if (S.eventsPage < S.eventsLast) { S.eventsPage++; loadEvents(); } });
+        $('organizersPrevBtn').addEventListener('click', () => { if (S.organizersPage > 1) { S.organizersPage--; loadOrganizers(); } });
+        $('organizersNextBtn').addEventListener('click', () => { if (S.organizersPage < S.organizersLast) { S.organizersPage++; loadOrganizers(); } });
+        $('studioForm').addEventListener('submit', openStudio);
+        $('languageForm').addEventListener('submit', saveLanguage);
     });
 
     document.addEventListener('DOMContentLoaded', () => {
         $('loginForm').addEventListener('submit', login);
         $('logoutBtn').addEventListener('click', logout);
+        window.addEventListener('hashchange', () => { if (S.token) routeFromHash(); });
         TickaboSession.start(enter, signedOut);
     });
 })();

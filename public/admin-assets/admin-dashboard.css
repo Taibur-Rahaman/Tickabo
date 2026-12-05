@@ -1,31 +1,9 @@
-/* Tickabo admin dashboard sample (Phase 3.4). Builds on history-assets/history.css. */
-.bar .brand { text-decoration: none; } /* the brand is the Home link (owner rule 2026-11-30) */
-.bar > div { display: flex; gap: 12px; align-items: center; } /* Home link + who + sign-out, grouped right */
-.banner.ok { border-color: var(--good); }
-.btn.small { padding: 4px 10px; font-size: .85rem; }
-.btn.approve { border-color: var(--good); color: var(--good); }
-.btn.reject { border-color: var(--bad); color: var(--bad); }
-.status-pending { color: var(--used); font-weight: 700; }
-.status-approved { color: var(--good); font-weight: 700; }
-.status-revoked { color: var(--bad); font-weight: 700; }
-.decision { display: grid; gap: 8px; padding: 10px 0; }
-.decision .input { width: 100%; max-width: 560px; }
-.panel { padding: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; margin: 14px 0; }
-.panel h3 { margin: 0 0 8px; }
-.soon-grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
-.soon-card { padding: 12px; border: 1px solid var(--line); border-radius: 8px; display: grid; gap: 6px; }
-.kpi-num { font-size: 1.6rem; font-weight: 700; }
-.tag { display: inline-block; padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; font-size: .8rem; color: var(--muted); width: fit-content; }
-
-/* Skeleton loading placeholders (audit #1): grey pulsing blocks matching the queue-card
-   and table-row shapes, shown until the first fetch resolves. Each table loader clears
-   its tbody (tbody.textContent = '') when real rows arrive, and loadQueue hides the
-   queue skeleton cards on every exit path — no separate removal step. */
-.skel { display: block; border-radius: 6px; background: var(--line); animation: skel-pulse 1.2s ease-in-out infinite; }
-.skel-line { height: 14px; margin: 8px 0; }
-.skel-w40 { width: 40%; }
-.skel-w60 { width: 60%; }
-.skel-w80 { width: 80%; }
-.skel-card { padding: 12px; border: 1px solid var(--line); border-radius: 8px; display: grid; gap: 6px; }
-@keyframes skel-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
-@media (prefers-reduced-motion: reduce) { .skel { animation: none; } }
+/* Tickabo admin console (Phase 4 wholesale admin panel). The shared look is /panel-assets/console.css
+ * (sidebar, top bar, KPI cards, tables — the same as the organizer dashboard); this file holds the
+ * admin-only details. */
+.queue-card .q-head svg { width: 20px; height: 20px; color: var(--accent); }
+#section-roles .table td { padding: 8px 0; }
+#section-roles .table td:last-child { text-align: right; }
+#approvalsTable td:nth-child(4) { text-align: right; }
+.decision select.input { width: auto; }
+#section-queues .grid2 { grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }

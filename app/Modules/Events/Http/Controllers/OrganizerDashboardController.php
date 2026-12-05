@@ -113,7 +113,7 @@ final class OrganizerDashboardController
     /** Cache-busting stamp for dashboard.css / dashboard.js. */
     private static function assetVersion(): string
     {
-        $mtimes = array_map(fn ($f) => is_file($p = public_path('organizer-assets/'.$f)) ? filemtime($p) : 0, ['dashboard.css', 'dashboard.js']);
+        $mtimes = array_map(fn ($f) => is_file($p = public_path('organizer-assets/'.$f)) ? filemtime($p) : 0, ['dashboard.css', 'dashboard.js', '../panel-assets/console.css']);
 
         return (string) max($mtimes);
     }
