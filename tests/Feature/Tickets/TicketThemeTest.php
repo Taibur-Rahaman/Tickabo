@@ -9,6 +9,8 @@ use App\Modules\Inventory\Models\TicketType;
 use App\Modules\Orders\Models\Order;
 use App\Modules\Tickets\Models\Ticket;
 use App\Modules\Tickets\Services\CredentialService;
+use App\Modules\Tickets\Services\EntryPassBuilder;
+use App\Modules\Tickets\Services\TicketRenderer;
 use App\Modules\Tickets\Themes\TicketThemes;
 use App\Modules\Tickets\Themes\BannerStore;
 use App\Support\Qr\QrEncoder;
@@ -159,11 +161,16 @@ class TicketThemeTest extends TestCase
         $this->assertStringContainsString('linear-gradient(135deg, #FFD400, ', $html);
         $this->assertStringContainsString('src="data:image/png;base64,'.base64_encode($bytes).'"', $html);
 
-        // Replace, then remove: old files do not pile up.
+        // Replace, then remove. Phase 6 (snapshot integrity): the banner the ticket above was SOLD with
+        // stays on disk — its frozen snapshot draws it — while an image no ticket was sold with is deleted,
+        // so unused files still do not pile up.
         $this->as($this->host)->post("/api/organizer/events/{$this->event->id}/ticket-theme/banner", ['banner' => $this->png(300, 300)], ['Accept' => 'application/json'])->assertCreated();
-        $this->assertFalse(Storage::disk('local')->exists($stored));
+        $replacement = $this->event->fresh()->ticket_banner_path;
+        $this->assertTrue(Storage::disk('local')->exists($stored), 'the issued ticket still has its banner');
+        $this->assertStringContainsString('src="data:image/png;base64,'.base64_encode($bytes).'"', $this->viewHtml($ticket), 'and still shows it');
         $this->as($this->host)->deleteJson("/api/organizer/events/{$this->event->id}/ticket-theme/banner")->assertOk()->assertJsonPath('data.theme.has_banner', false);
-        $this->assertSame([], Storage::disk('local')->allFiles('ticket-banners'));
+        $this->assertFalse(Storage::disk('local')->exists($replacement), 'an image no ticket was sold with is deleted');
+        $this->assertSame([$stored], Storage::disk('local')->allFiles('ticket-banners'));
     }
 
     public function test_invalid_themes_colours_and_uploads_are_rejected(): void
@@ -362,5 +369,45 @@ class TicketThemeTest extends TestCase
         $this->assertSame([], Storage::disk('local')->allFiles());
         // Rendering never needs GD (SVG on the web, QrPng for email).
         $this->assertStringContainsString('<svg', $this->viewHtml());
+    }
+
+    public function test_later_terms_edit_does_not_change_an_issued_tickets_terms(): void
+    {
+        // Portal QA #6 (Phase 6): T&Cs freeze in the ticket snapshot at sale, like the theme.
+        DB::table('events')->where('id', $this->event->id)->update(['terms' => "Frozen line one\nFrozen line two"]);
+        $type = TicketType::query()->where('event_id', $this->event->id)->firstOrFail();
+        [$ticket] = $this->paidTicket($type);
+
+        // The ticket was sold with the frozen terms.
+        $this->assertSame("Frozen line one\nFrozen line two", $ticket->fresh()->theme_snapshot['terms']);
+
+        // The admin edits the event's terms afterwards.
+        DB::table('events')->where('id', $this->event->id)->update(['terms' => 'Changed line']);
+        $event = $this->event->fresh();
+
+        // The PDF entry pass still carries the frozen terms, not the edited ones.
+        $order = Order::findOrFail($ticket->order_id);
+        $pass = app(EntryPassBuilder::class)->forOrder($order);
+        $this->assertNotNull($pass);
+        $this->assertStringContainsString('Frozen line one', $pass->terms ?? '');
+        $this->assertStringNotContainsString('Changed line', $pass->terms ?? '');
+
+        // The HTML ticket view shows the frozen lines too.
+        $details = app(TicketRenderer::class)->details($ticket->fresh(), $event);
+        $this->assertContains('Frozen line one', $details['terms']);
+        $this->assertContains('Frozen line two', $details['terms']);
+        $this->assertNotContains('Changed line', $details['terms'] ?? []);
+    }
+
+    public function test_a_ticket_whose_snapshot_predates_terms_falls_back_to_the_live_terms(): void
+    {
+        // A snapshot from before the freeze has no 'terms' key: live terms apply, like the theme fallback.
+        $snapshot = $this->ticket->fresh()->theme_snapshot ?? [];
+        unset($snapshot['terms']);
+        DB::table('tickets')->where('id', $this->ticket->id)->update(['theme_snapshot' => json_encode($snapshot)]);
+        DB::table('events')->where('id', $this->event->id)->update(['terms' => 'Live line one']);
+
+        $details = app(TicketRenderer::class)->details($this->ticket->fresh(), $this->event->fresh());
+        $this->assertContains('Live line one', $details['terms']);
     }
 }

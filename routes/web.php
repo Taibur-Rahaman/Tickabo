@@ -160,6 +160,9 @@ Route::withoutMiddleware('web')->group(function () {
 // through /api/auth/login, checks the role with /api/auth/me and reads the ticket-theme API with the
 // bearer token. No session/cookie/CSRF middleware.
 Route::get('/organizer/events/{event}/theme', [\App\Modules\Tickets\Http\Controllers\TicketThemePageController::class, 'page'])->withoutMiddleware('web')->middleware('panel.shell')->name('organizer.event-theme.page');
+// Phase 6 (Ticket Studio): the same Studio with no event in the URL — it opens on the first of the
+// caller's own events, or on Sample Fest when there are none.
+Route::get('/organizer/ticket-studio', [\App\Modules\Tickets\Http\Controllers\TicketThemePageController::class, 'studio'])->withoutMiddleware('web')->middleware('panel.shell')->name('organizer.ticket-studio.page');
 
 // Phase 4 (Brief B §3A): the admin placement of the Ticket Design Studio — the same Studio component as the organizer
 // page above, fed by the admin theme API (events.theme grant, incl. the admin-only background upload). Role separation

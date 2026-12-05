@@ -14,6 +14,18 @@ final class TicketThemes
 
     public const HEX = '/^#[0-9A-Fa-f]{6}$/';
 
+    /**
+     * Phase 6 (Ticket Studio, Custom Theme builder): the per-element colours a custom theme may carry on top
+     * of primary/accent/layout — border, theme (page) background, info-box background, terms-box background,
+     * pill/footer background and the second accent (the ADMIT ONE strip's far end). All optional; text on
+     * each box is never picked by hand: it is the readable colour for that box (contrast guard), so a custom
+     * theme can never print white on white or black on black. Built-in themes do not carry these keys.
+     */
+    public const CUSTOM_COLOR_KEYS = ['border', 'page_bg', 'grid_bg', 'terms_bg', 'pill_bg', 'accent2'];
+
+    /** Every key a custom theme stores: the original three plus the per-element colours. */
+    public const CUSTOM_KEYS = ['primary', 'accent', 'layout', 'border', 'page_bg', 'grid_bg', 'terms_bg', 'pill_bg', 'accent2'];
+
     /** Display options (OD-042, owner rules 2026-11-28): manual text colour, header fit, page size. */
     public const TEXT_COLORS = ['auto', 'white', 'black'];
 
@@ -173,7 +185,7 @@ final class TicketThemes
             $out['background_path'] = $stored['background_path'];
         }
         if (is_array($custom)) {
-            foreach (['primary', 'accent', 'layout'] as $k) {
+            foreach (self::CUSTOM_KEYS as $k) {
                 if (isset($custom[$k])) {
                     $out[$k] = $custom[$k];
                 }
@@ -351,11 +363,11 @@ final class TicketThemes
         $key = self::classKey($out, $class);
         $entry = $byClass[$key] ?? [];
         $entry['theme'] = $themeKey;
-        foreach (['primary', 'accent', 'layout'] as $k) {
+        foreach (self::CUSTOM_KEYS as $k) {
             unset($entry[$k]);
         }
         if (is_array($custom)) {
-            foreach (['primary', 'accent', 'layout'] as $k) {
+            foreach (self::CUSTOM_KEYS as $k) {
                 if (isset($custom[$k])) {
                     $entry[$k] = $custom[$k];
                 }
@@ -400,6 +412,53 @@ final class TicketThemes
         }
 
         return $color;
+    }
+
+    /**
+     * Phase 6 contrast guard for text over artwork: white or black, whichever reads on $luminance; a manual
+     * white/black choice is kept unless it would fall under 3:1 (white on white, black on black), then it
+     * flips. Shared by the PDF renderer and the HTML ticket.
+     */
+    public static function guardText(string $manual, float $luminance): string
+    {
+        $onWhite = 1.05 / ($luminance + 0.05);
+        $onBlack = ($luminance + 0.05) / 0.05;
+        if ($manual === 'white') {
+            return $onWhite >= 3.0 ? '#FFFFFF' : '#000000';
+        }
+        if ($manual === 'black') {
+            return $onBlack >= 3.0 ? '#000000' : '#FFFFFF';
+        }
+
+        return $onWhite >= $onBlack ? '#FFFFFF' : '#000000';
+    }
+
+    /**
+     * Phase 6: average relative luminance of image bytes as seen through a white glass veil of $glass
+     * percent (sampled on a 20x20 grid), or null when it cannot be read.
+     */
+    public static function imageLuminance(string $bytes, int $glass = 0): ?float
+    {
+        if (! function_exists('imagecreatefromstring') || ($img = @imagecreatefromstring($bytes)) === false) {
+            return null;
+        }
+        $w = imagesx($img);
+        $h = imagesy($img);
+        $k = max(0, min(100, $glass)) / 100;
+        $lin = fn ($v) => $v <= 0.03928 ? $v / 12.92 : (($v + 0.055) / 1.055) ** 2.4;
+        $sum = 0.0;
+        $n = 0;
+        for ($x = 0; $x < $w; $x += max(1, (int) ($w / 20))) {
+            for ($y = 0; $y < $h; $y += max(1, (int) ($h / 20))) {
+                $rgb = imagecolorat($img, $x, $y);
+                $c = array_map(fn ($v) => ($v + (255 - $v) * $k) / 255, [($rgb >> 16) & 0xFF, ($rgb >> 8) & 0xFF, $rgb & 0xFF]);
+                $sum += 0.2126 * $lin($c[0]) + 0.7152 * $lin($c[1]) + 0.0722 * $lin($c[2]);
+                $n++;
+            }
+        }
+        imagedestroy($img);
+
+        return $n > 0 ? $sum / $n : null;
     }
 
     /** Average relative luminance of the stored banner image (0 = black, 1 = white), or null. */
@@ -487,6 +546,41 @@ final class TicketThemes
         ])->values()->all();
     }
 
+    /**
+     * Phase 6 (Ticket Studio, panel 1): the full-page background presets, served from public/.
+     *
+     * @return list<array{key:string, name:string, url:string}>
+     */
+    public static function backgroundPresets(): array
+    {
+        return collect((array) config('ticket_themes.background_presets', []))->map(fn ($p) => [
+            'key' => (string) ($p['key'] ?? ''),
+            'name' => (string) ($p['name'] ?? ''),
+            'url' => '/'.ltrim((string) ($p['file'] ?? ''), '/'),
+        ])->values()->all();
+    }
+
+    /** Phase 6: the design-image thumbnail of a built-in theme for the picker, or null. */
+    public static function previewUrl(string $key): ?string
+    {
+        $file = config('ticket_themes.theme_previews.'.$key);
+
+        return is_string($file) && $file !== '' ? '/'.ltrim($file, '/') : null;
+    }
+
+    /**
+     * Phase 6: the catalogue the Studio picker shows — every built-in theme resolved, with its per-class
+     * gradients and its design thumbnail. One place for the organizer and admin responses.
+     */
+    public static function catalogue(): array
+    {
+        return collect(self::builtIn())->map(function ($t, $key) {
+            $resolved = self::resolve($key, null);
+
+            return $resolved + ['default' => $key === self::defaultKey(), 'class_gradients' => self::classGradients($resolved), 'preview_url' => self::previewUrl($key)];
+        })->values()->all();
+    }
+
     /** Resolved look for an event (or for raw columns), safe to put in inline styles. */
     public static function forEvent(?Event $event, ?string $class = null): array
     {
@@ -532,13 +626,44 @@ final class TicketThemes
     /**
      * Portal QA #6: the theme a ticket was sold with, frozen at issuance (TicketIssuer stores this
      * on the ticket). The resolved theme + the banner path at that moment, so a later theme/banner
-     * change cannot alter an already-issued ticket.
+     * change cannot alter an already-issued ticket. Phase 6: the event's T&Cs ride in the same
+     * snapshot — a later T&C edit must not alter already-issued tickets either.
      *
-     * @return array{theme: array, banner_path: ?string}
+     * @return array{theme: array, banner_path: ?string, terms: ?string}
      */
     public static function snapshotFor(?Event $event, ?string $class): array
     {
-        return ['theme' => self::forEvent($event, $class), 'banner_path' => $event?->ticket_banner_path];
+        return ['theme' => self::forEvent($event, $class), 'banner_path' => $event?->ticket_banner_path, 'terms' => self::eventTerms($event)];
+    }
+
+    /**
+     * The event's T&Cs as stored at sale time. Raw attributes, so an event without the `terms`
+     * column (migration not run yet) reads as null instead of throwing.
+     */
+    private static function eventTerms(?Event $event): ?string
+    {
+        $attrs = $event?->getAttributes() ?? [];
+        $value = $attrs['terms'] ?? null;
+        $value = is_scalar($value) ? trim((string) $value) : '';
+
+        return $value === '' ? null : $value;
+    }
+
+    /**
+     * Portal QA #6 (Phase 6): the T&Cs one ticket was sold with — frozen in its snapshot, or the
+     * event's live terms when the snapshot predates the terms field (or there is no snapshot).
+     * A snapshot that HAS the key but holds null means "no custom terms at sale", so it stays null
+     * even if the event gains terms later.
+     */
+    public static function termsForTicket(?array $snapshot, ?Event $event): ?string
+    {
+        if (is_array($snapshot) && array_key_exists('terms', $snapshot)) {
+            $value = $snapshot['terms'];
+
+            return is_string($value) && trim($value) !== '' ? trim($value) : null;
+        }
+
+        return self::eventTerms($event);
     }
 
     /**
@@ -546,12 +671,12 @@ final class TicketThemes
      * otherwise the event's live theme (tickets issued before snapshots existed, or with a snapshot
      * that predates a field the renderer needs). Same shape as snapshotFor().
      *
-     * @return array{theme: array, banner_path: ?string}
+     * @return array{theme: array, banner_path: ?string, terms: ?string}
      */
     public static function forTicket(?array $snapshot, ?Event $event, ?string $class = null): array
     {
         if (is_array($snapshot['theme'] ?? null)) {
-            return ['theme' => $snapshot['theme'], 'banner_path' => $snapshot['banner_path'] ?? $event?->ticket_banner_path];
+            return ['theme' => $snapshot['theme'], 'banner_path' => $snapshot['banner_path'] ?? $event?->ticket_banner_path, 'terms' => self::termsForTicket($snapshot, $event)];
         }
 
         return self::snapshotFor($event, $class);
@@ -691,18 +816,33 @@ final class TicketThemes
         $themes = self::builtIn();
         $fallback = $themes[self::defaultKey()] ?? [];
         if ($key === self::CUSTOM && is_array($custom)) {
+            $okHex = fn ($v) => is_string($v) && preg_match(self::HEX, $v) ? strtoupper($v) : null;
+            $customPage = $okHex($custom['page_bg'] ?? null);
+            $customGrid = $okHex($custom['grid_bg'] ?? null);
+            $customTerms = $okHex($custom['terms_bg'] ?? null);
             $base = [
                 'name' => 'Custom',
                 'layout' => $custom['layout'] ?? 'stub',
-                'page' => 'light', 'page_bg' => '#FFFFFF',
-                'grid' => 'light', 'terms' => 'light',
+                // Phase 6: a custom page / box colour decides dark or light for that part, so the text on it
+                // follows (readableOn) — the contrast guard of the Custom Theme builder.
+                'page' => $customPage !== null && self::readableOn($customPage) === '#FFFFFF' ? 'dark' : 'light',
+                'page_bg' => $customPage ?? '#FFFFFF',
+                'grid' => $customGrid !== null && self::readableOn($customGrid) === '#FFFFFF' ? 'dark' : 'light',
+                'terms' => $customTerms !== null && self::readableOn($customTerms) === '#FFFFFF' ? 'dark' : 'light',
                 'primary' => $custom['primary'] ?? null, 'accent' => $custom['accent'] ?? null,
-                'strip_from' => $custom['primary'] ?? null, 'strip_to' => $custom['accent'] ?? null,
-                'strip_fg' => null, 'title' => 'serif-italic', 'pill' => 'outline',
+                'strip_from' => $custom['primary'] ?? null, 'strip_to' => $okHex($custom['accent2'] ?? null) ?? ($custom['accent'] ?? null),
+                'strip_fg' => null, 'title' => 'serif-italic', 'pill' => $okHex($custom['pill_bg'] ?? null) !== null ? 'solid' : 'outline',
             ];
+            $extra = array_filter([
+                'border' => $okHex($custom['border'] ?? null),
+                'grid_bg' => $customGrid,
+                'terms_bg' => $customTerms,
+                'pill_bg' => $okHex($custom['pill_bg'] ?? null),
+            ], fn ($v) => $v !== null);
         } else {
             $key = isset($themes[$key]) ? $key : self::defaultKey();
             $base = $themes[$key] ?? [];
+            $extra = [];
         }
         $hex = fn ($v, $fb) => is_string($v) && preg_match(self::HEX, $v) ? strtoupper($v) : $fb;
         $enum = fn ($v, $allowed, $fb) => in_array($v, $allowed, true) ? $v : $fb;
@@ -739,7 +879,7 @@ final class TicketThemes
             'text_color_resolved' => self::resolveTextColor(['page_bg' => $pageBg], null, $opts['text_color']),
             'page_size' => $opts['page_size'],
             'fit' => $opts['fit'],
-        ];
+        ] + $extra;
     }
 
     /** Black or white, whichever has the higher WCAG contrast on $hex (always at least 4.5:1). */

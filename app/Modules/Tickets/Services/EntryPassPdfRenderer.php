@@ -3,7 +3,9 @@
 namespace App\Modules\Tickets\Services;
 
 use App\Modules\Tickets\EntryPass\EntryPass;
+use App\Modules\Tickets\EntryPass\EntryPassBackdrop;
 use App\Modules\Tickets\EntryPass\EntryPassTicket;
+use App\Modules\Tickets\Themes\TicketThemes;
 use App\Support\Pdf\PdfDocument;
 
 /**
@@ -72,7 +74,16 @@ class EntryPassPdfRenderer
         $total = count($pass->tickets);
         foreach ($pass->tickets as $i => $ticket) {
             $pdf->addPage();
-            $this->page($pdf, $pass, $ticket, $i + 1, $total);
+            // Phase 6: a page whose ticket carries its own frozen look (another category of a mixed order)
+            // is drawn in that look; a page with a full-page background is drawn layered. Everything else
+            // goes through page() exactly as before, so a no-background pass keeps its bytes.
+            $page = $ticket->look === null ? $pass : $pass->withLook($ticket->look['theme'] ?? null,
+                $ticket->look['banner'] ?? null, $ticket->look['background'] ?? null, (int) ($ticket->look['glass'] ?? 12));
+            if ($page->backgroundPng !== null) {
+                $this->layeredPage($pdf, $page, $ticket, $i + 1, $total);
+            } else {
+                $this->page($pdf, $page, $ticket, $i + 1, $total);
+            }
         }
 
         return $pdf->output();
@@ -142,8 +153,10 @@ class EntryPassPdfRenderer
         $pillW = min($width, $pdf->textWidth($titleLine, $s['title_line_size'], true) + 32);
         $pillX = $centre - $pillW / 2;
         $pillY = $y + 14;
-        $pdf->fillRect($pillX, $pillY, $pillW, 26, $primary);
-        $pdf->text($centre - $pdf->textWidth($titleLine, $s['title_line_size'], true) / 2, $pillY + 18, $titleLine, $s['title_line_size'], true, 0, $onPrimary);
+        // Phase 6: a custom theme's own pill/footer colour (absent on built-in themes: the primary, as before).
+        $pdf->fillRect($pillX, $pillY, $pillW, 26, $t['pill_bg'] ?? $primary);
+        $pdf->text($centre - $pdf->textWidth($titleLine, $s['title_line_size'], true) / 2, $pillY + 18, $titleLine, $s['title_line_size'], true, 0,
+            isset($t['pill_bg']) ? TicketThemes::readableOn($t['pill_bg']) : $onPrimary);
         $ruleY = $pillY + 13;
         $pdf->line($left, $ruleY, $pillX - 12, $ruleY, 1.5, 0, $accent);
         $pdf->line($pillX + $pillW + 12, $ruleY, $right, $ruleY, 1.5, 0, $accent);
@@ -153,8 +166,8 @@ class EntryPassPdfRenderer
         $rowH = $s['grid_row'];
         $mid = $left + $width / 2;
         $darkGrid = ($t['grid'] ?? 'dark') === 'dark';
-        $gridFill = $darkGrid ? $primary : '#FFFFFF';
-        $gridBorder = $darkGrid ? $accent : $primary;
+        $gridFill = $t['grid_bg'] ?? ($darkGrid ? $primary : '#FFFFFF');
+        $gridBorder = $t['border'] ?? ($darkGrid ? $accent : $primary);
         $gridLabel = $darkGrid ? $accent : $primary;
         $gridValue = $darkGrid ? '#FFFFFF' : '#111827';
         $gridMuted = $darkGrid ? '#D1D5DB' : '#6B7280';
@@ -227,8 +240,8 @@ class EntryPassPdfRenderer
             $termLines[$room - 1] = rtrim($termLines[$room - 1], ' .').' ...';
         }
         $boxBottom = max($bulletY + count($termLines) * 12.5, $boxTop + 8 + $s['qr_size'] + 14 + 8) + 12;
-        $pdf->fillRect($left, $boxTop, $width, $boxBottom - $boxTop, $darkTerms ? $primary : '#FFFFFF');
-        $pdf->rect($left, $boxTop, $width, $boxBottom - $boxTop, 0.75, 0, $darkTerms ? $accent : $primary);
+        $pdf->fillRect($left, $boxTop, $width, $boxBottom - $boxTop, $t['terms_bg'] ?? ($darkTerms ? $primary : '#FFFFFF'));
+        $pdf->rect($left, $boxTop, $width, $boxBottom - $boxTop, 0.75, 0, $t['border'] ?? ($darkTerms ? $accent : $primary));
         if ($darkTerms) {
             $pdf->text($left + 12, $boxTop + 20, 'Terms & Conditions', 11, true, 0, $accent);
         } else {
@@ -248,7 +261,9 @@ class EntryPassPdfRenderer
         $pdf->text($qrX + ($qr - $pdf->textWidth($caption, $s['caption_size'])) / 2, $boxTop + 8 + $qr + 14, $caption, $s['caption_size'], false, 0, $boxMuted);
 
         // Footer strip: event title left, short date right, on the theme primary.
-        $pdf->fillRect(0, $s['footer_y'], PdfDocument::A4_WIDTH, $s['footer_h'], $primary);
+        $footerFill = $t['pill_bg'] ?? $primary;
+        $onPrimary = isset($t['pill_bg']) ? TicketThemes::readableOn($t['pill_bg']) : $onPrimary;
+        $pdf->fillRect(0, $s['footer_y'], PdfDocument::A4_WIDTH, $s['footer_h'], $footerFill);
         $footerDate = $pass->shortDate !== '' ? $pass->shortDate : $pass->startsAt;
         $pdf->text($right - $pdf->textWidth($footerDate, 11) - 10, $s['footer_y'] + 18, $footerDate, 11, false, 0, $onPrimary);
         $footerTitle = $pass->eventTitle;
@@ -269,6 +284,314 @@ class EntryPassPdfRenderer
         $partnerX = $centre - $partnerW / 2;
         $pdf->text($partnerX, $partnerY, 'Ticketing Partner: ', 9, false, 0, $onPage);
         $pdf->text($partnerX + $pdf->textWidth('Ticketing Partner: ', 9), $partnerY, 'Tickabo', 9, true, 0, $darkPage ? $accent : $primary);
+    }
+
+    /**
+     * Compaction steps for the layered page (FINAL A4 SPEC, NO-HEIGHT-SHRINK RULE): the ticket always spans
+     * the full 190 mm content width; when the content is too tall for one A4 page the insides get tighter
+     * — gaps, grid rows, terms type and the QR — never the width. Level 0 is the normal look.
+     */
+    protected const LAYERED = [
+        0 => ['gap' => 14.0, 'row' => 46.0, 'title' => 20.0, 'title_lh' => 24.0, 'band' => 80.0, 'stub_h' => 150.0, 'notice' => 9.5, 'terms' => 9.5, 'terms_lh' => 12.5, 'qr' => 116.0],
+        1 => ['gap' => 10.0, 'row' => 42.0, 'title' => 18.0, 'title_lh' => 22.0, 'band' => 66.0, 'stub_h' => 134.0, 'notice' => 9.0, 'terms' => 9.0, 'terms_lh' => 11.5, 'qr' => 104.0],
+        2 => ['gap' => 7.0, 'row' => 38.0, 'title' => 16.0, 'title_lh' => 19.0, 'band' => 56.0, 'stub_h' => 120.0, 'notice' => 8.5, 'terms' => 8.5, 'terms_lh' => 10.5, 'qr' => 92.0],
+    ];
+
+    /** 10 mm side margins on A4 (FINAL A4 SPEC: ~190 mm usable width). */
+    protected const LAYERED_MARGIN = 28.35;
+
+    /** Opacity (percent) of the translucent info containers over the veiled background. */
+    protected const PANEL_OPACITY = ['grid' => 88, 'terms' => 88, 'footer' => 92];
+
+    /**
+     * Phase 6 (FINAL A4 SPEC, authoritative): the layered page of a ticket that has a full-page background.
+     *   1 background artwork over the WHOLE page; 2 the glass veil at the theme's opacity over the ticket area;
+     *   3 the header artwork ON the background (header and stub cells are transparent — no solid panel hides
+     *   the background, and the background is never repeated inside the header); 4 the translucent info
+     *   containers; 5 the ticket info; 6 the server QR; 7 the footer strip + "Ticketing Partner: Tickabo".
+     * Layers 1, 2 and 4 are pre-flattened into one opaque image (EntryPassBackdrop): the PDF has no alpha.
+     * Text over the artwork takes its colour from the backdrop under it (contrast guard: never white on
+     * white or black on black), honouring the manual white/black choice when it reads.
+     * One A4 page per ticket, content 190 mm wide; compaction (LAYERED) before anything is ever cut.
+     */
+    protected function layeredPage(PdfDocument $pdf, EntryPass $pass, EntryPassTicket $ticket, int $n, int $total): void
+    {
+        $t = $pass->theme ?? self::DEFAULT_THEME;
+        $L = null;
+        foreach (array_keys(static::LAYERED) as $level) {
+            $L = $this->layeredLayout($pdf, $pass, $ticket, $t, $level, $n, $total);
+            if ($L['fits']) {
+                break;
+            }
+        }
+        if (! $L['fits']) {
+            // Even the tightest step cannot hold every line: the terms are cut with ' ...' (as page() does).
+            $room = max(1, (int) floor(($L['terms_limit'] - $L['terms_top'] - 34 - 8) / $L['p']['terms_lh']));
+            if (count($L['terms_lines']) > $room) {
+                $L['terms_lines'] = array_slice($L['terms_lines'], 0, $room);
+                $L['terms_lines'][$room - 1] = rtrim($L['terms_lines'][$room - 1], ' .').' ...';
+            }
+            $L['terms_h'] = max(34 + count($L['terms_lines']) * $L['p']['terms_lh'] + 8, $L['p']['qr'] + 30);
+        }
+
+        $p = $L['p'];
+        $left = $L['left'];
+        $width = $L['width'];
+        $right = $left + $width;
+        $centre = PdfDocument::A4_WIDTH / 2;
+        $primary = $t['primary'];
+        $accent = $t['accent'];
+        $onPrimary = $t['on_primary'] ?? TicketThemes::readableOn($primary);
+        $onAccent = $t['on_accent'] ?? TicketThemes::readableOn($accent);
+        $border = $t['border'] ?? $accent;
+        $manual = (string) ($t['display_options']['text_color'] ?? $t['text_color'] ?? 'auto');
+        $gridFill = $t['grid_bg'] ?? ((($t['grid'] ?? 'dark') === 'dark') ? $primary : '#FFFFFF');
+        $termsFill = $t['terms_bg'] ?? ((($t['terms'] ?? 'dark') === 'dark') ? $primary : '#FFFFFF');
+        $stripFill = $t['pill_bg'] ?? $primary;
+        $pillFill = $t['pill_bg'] ?? $primary;
+        $glass = max(0, min(100, $pass->glassOpacity));
+
+        // Layers 1 + 2 + 4: background, glass veil over the ticket area, translucent containers.
+        $backdrop = EntryPassBackdrop::open((string) $pass->backgroundPng);
+        $lum = fn (float $x, float $y, float $w, float $h) => $backdrop?->luminance($x, $y, $w, $h) ?? 0.0;
+        $ticketTop = $L['top'];
+        $ticketBottom = $L['partner_y'] + 8;
+        $backdrop?->veil($left, $ticketTop, $width, $ticketBottom - $ticketTop, $glass);
+        $backdrop?->panel($left, $L['grid_top'], $width, 3 * $p['row'], $gridFill, static::PANEL_OPACITY['grid']);
+        $backdrop?->panel($left, $L['terms_top'], $width, $L['terms_h'], $termsFill, static::PANEL_OPACITY['terms']);
+        $backdrop?->panel($left, $L['strip_y'], $width, 24, $stripFill, static::PANEL_OPACITY['footer']);
+        $titleColour = self::guardText($manual, $lum($L['title_box'][0], $L['title_box'][1], $L['title_box'][2], $L['title_box'][3]));
+        $noticeColour = self::guardText($manual, $lum($left, $L['notice_top'], $width, max(1, $L['notice_h'])));
+        $partnerColour = self::guardText($manual, $lum($left, $L['partner_y'] - 10, $width, 14));
+        $pdf->pngShared($backdrop?->png() ?? (string) $pass->backgroundPng, 0, 0, PdfDocument::A4_WIDTH, PdfDocument::A4_HEIGHT);
+        unset($backdrop);
+
+        // Layer 3: the header, transparent over the background — artwork, outline, stub parts.
+        $top = $L['top'];
+        $hh = $L['header_h'];
+        if ($L['layout'] === 'stub') {
+            $artW = $L['art_w'];
+            if ($pass->bannerPng !== null) {
+                $pdf->pngShared($pass->bannerPng, $left, $top, $artW, $hh);
+            }
+            $pdf->rect($left, $top, $width, $hh, 1, 0, $border);
+            $panelX = $left + $artW;
+            $pdf->dashedLine($panelX, $top + 6, $panelX, $top + $hh - 6, 1, 0, $border);
+            $stripW = 36.0;
+            $innerW = $width - $artW - $stripW;
+            $qr = min(64.0, $innerW - 16);
+            $pdf->png($ticket->qrPng, $panelX + ($innerW - $qr) / 2, $top + 8, $qr, $qr);
+            $barW = min(48.0, $innerW - 24);
+            $barX = $panelX + ($innerW - $barW) / 2;
+            $barY = $top + 8 + $qr + 8;
+            $barH = max(20.0, $hh - ($barY - $top) - 8);
+            $this->barcode($pdf, $ticket->code, $barX, $barY, $barW, $barH);
+            $stripX = $right - $stripW;
+            $pdf->fillRect($stripX, $top, $stripW, $hh, $accent);
+            $label = 'ADMIT ONE';
+            $pdf->textUp($stripX + $stripW / 2 + 5, $top + $hh / 2 + $pdf->textWidth($label, 13, true) / 2, $label, 13, true, 0, $onAccent);
+        } else {
+            if ($pass->bannerPng !== null) {
+                $pdf->pngShared($pass->bannerPng, $left, $top, $width, $hh);
+            }
+            $pdf->rect($left, $top, $width, $hh, 1, 0, $border);
+        }
+        $ty = $L['title_y'];
+        foreach ($L['title_lines'] as $line) {
+            $pdf->text($L['title_cx'] - $pdf->textWidth($line, $p['title'], true) / 2, $ty, $line, $p['title'], true, 0, $titleColour);
+            $ty += $p['title_lh'];
+        }
+
+        // Title pill: "<TIER> - ENTRY PASS - N of M" ("1 of 1" for a single ticket).
+        $titleLine = $this->titleLine($pdf, $ticket, $n, $total);
+        $pillW = min($width, $pdf->textWidth($titleLine, $p['title'] - 7, true) + 32);
+        $pillX = $centre - $pillW / 2;
+        $pillY = $L['pill_y'];
+        $pdf->fillRect($pillX, $pillY, $pillW, 24, $pillFill);
+        $onPill = TicketThemes::readableOn($pillFill);
+        $pdf->text($centre - $pdf->textWidth($titleLine, $p['title'] - 7, true) / 2, $pillY + 16.5, $titleLine, $p['title'] - 7, true, 0, $onPill);
+        $pdf->line($left, $pillY + 12, $pillX - 12, $pillY + 12, 1.5, 0, $accent);
+        $pdf->line($pillX + $pillW + 12, $pillY + 12, $right, $pillY + 12, 1.5, 0, $accent);
+
+        // Layer 4 + 5: the detail grid on its translucent panel.
+        $gridTop = $L['grid_top'];
+        $row = $p['row'];
+        $mid = $left + $width / 2;
+        $gridValue = TicketThemes::readableOn($gridFill);
+        $gridLabel = TicketThemes::contrast($accent, $gridFill) >= 3.0 ? $accent : $gridValue;
+        $gridMuted = $gridValue;
+        $pdf->rect($left, $gridTop, $width, 3 * $row, 0.75, 0, $border);
+        $pdf->line($mid, $gridTop, $mid, $gridTop + 3 * $row, 0.5, 0, $border);
+        $pdf->line($left, $gridTop + $row, $right, $gridTop + $row, 0.5, 0, $border);
+        $pdf->line($left, $gridTop + 2 * $row, $right, $gridTop + 2 * $row, 0.5, 0, $border);
+        $colW = $width / 2 - 20;
+        $lx = $left + 10;
+        $rx = $mid + 10;
+        $ly = $row <= 40 ? 12 : 14;
+        $vy = $row <= 40 ? 25 : 29;
+        $sy = $row <= 40 ? 35 : 41;
+        $cell = function (float $x, float $y, string $label, string $value, ?string $sub, bool $bold = false) use ($pdf, $gridLabel, $gridValue, $gridMuted, $colW, $ly, $vy, $sy) {
+            $pdf->text($x, $y + $ly, $label, 7.5, true, 0, $gridLabel);
+            $pdf->text($x, $y + $vy, self::fit($pdf, $value, $colW, 11, $bold), 11, $bold, 0, $gridValue);
+            if ($sub !== null && $sub !== '') {
+                $pdf->text($x, $y + $sy, self::fit($pdf, $sub, $colW, 9), 9, false, 0, $gridMuted);
+            }
+        };
+        $date = $pass->shortDate !== '' ? $pass->shortDate : $pass->startsAt;
+        $city = $pass->city !== '' ? $pass->city : ($pass->venue !== '' ? self::cityFromVenue($pass->venue) : '—');
+        $cell($lx, $gridTop, 'TICKET ID', $ticket->code, null, true);
+        $cell($rx, $gridTop, 'GATE', $ticket->gate ?? '—', null);
+        $cell($lx, $gridTop + $row, 'ORDER ID', $pass->orderCode, null);
+        $cell($rx, $gridTop + $row, 'DATE & VENUE', $date, $pass->venue);
+        $cell($lx, $gridTop + 2 * $row, 'TICKET HOLDER', $pass->holderName !== '' ? $pass->holderName : '—', $pass->holderPhone);
+        $cell($rx, $gridTop + 2 * $row, 'CITY', $city !== '' ? $city : '—', null);
+
+        // Non-transferable notice, full width, on the veiled background.
+        $y = $L['notice_top'] + $p['notice'];
+        foreach ($L['notice_lines'] as $line) {
+            $pdf->text($left, $y, $line, $p['notice'], false, 0, $noticeColour);
+            $y += $p['notice'] + 3;
+        }
+
+        // Terms panel with the QR beside it (the QR stays black on white with its quiet zone).
+        $boxTop = $L['terms_top'];
+        $boxH = $L['terms_h'];
+        $termsText = TicketThemes::readableOn($termsFill);
+        $termsHead = TicketThemes::contrast($accent, $termsFill) >= 3.0 ? $accent : $termsText;
+        $pdf->rect($left, $boxTop, $width, $boxH, 0.75, 0, $border);
+        $pdf->text($left + 12, $boxTop + 20, 'Terms & Conditions', 11, true, 0, $termsHead);
+        $ty = $boxTop + 34;
+        foreach ($L['terms_lines'] as $line) {
+            $pdf->text($left + 12, $ty, $line, $p['terms'], false, 0, $termsText);
+            $ty += $p['terms_lh'];
+        }
+        $qr = $p['qr'];
+        $qrX = $right - $qr - 12;
+        $pdf->line($qrX - 10, $boxTop + 10, $qrX - 10, $boxTop + $boxH - 10, 0.5, 0, $border);
+        $pdf->png($ticket->qrPng, $qrX, $boxTop + 10, $qr, $qr);
+        $caption = 'Scan at the gate';
+        $pdf->text($qrX + ($qr - $pdf->textWidth($caption, 8)) / 2, $boxTop + 10 + $qr + 13, $caption, 8, false, 0, $termsText);
+
+        // Layer 7: footer strip (event title | date) and the partner line.
+        $stripY = $L['strip_y'];
+        $onStrip = TicketThemes::readableOn($stripFill);
+        $pdf->rect($left, $stripY, $width, 24, 0.75, 0, $border);
+        $footerDate = $pass->shortDate !== '' ? $pass->shortDate : $pass->startsAt;
+        $pdf->text($right - $pdf->textWidth($footerDate, 10) - 10, $stripY + 16, $footerDate, 10, false, 0, $onStrip);
+        $avail = $width - $pdf->textWidth($footerDate, 10) - 40;
+        $pdf->text($left + 10, $stripY + 16, self::fit($pdf, $pass->eventTitle, $avail, 10), 10, false, 0, $onStrip);
+        $partnerY = $L['partner_y'];
+        $partnerW = $pdf->textWidth('Ticketing Partner: ', 9) + $pdf->textWidth('Tickabo', 9, true);
+        $partnerX = $centre - $partnerW / 2;
+        $pdf->text($partnerX, $partnerY, 'Ticketing Partner: ', 9, false, 0, $partnerColour);
+        $pdf->text($partnerX + $pdf->textWidth('Ticketing Partner: ', 9), $partnerY, 'Tickabo', 9, true, 0, $partnerColour);
+    }
+
+    /**
+     * Positions for one compaction level of the layered page. Pure measuring, no drawing.
+     *
+     * @return array<string, mixed>
+     */
+    protected function layeredLayout(PdfDocument $pdf, EntryPass $pass, EntryPassTicket $ticket, array $t, int $level, int $n, int $total): array
+    {
+        $p = static::LAYERED[$level];
+        $left = static::LAYERED_MARGIN;
+        $width = PdfDocument::A4_WIDTH - 2 * $left;
+        $top = static::LAYERED_MARGIN;
+        $layout = ($t['layout'] ?? 'banner') === 'stub' ? 'stub' : 'banner';
+        $banner = $pass->bannerPng !== null;
+        $artW = $layout === 'stub' ? $width - 150.0 : $width;
+        // The header artwork keeps its 2.25:1 slot aspect (EntryPassBuilder crops it to 1200x533): never stretched.
+        $headerH = $banner ? $artW / 2.25 : ($layout === 'stub' ? $p['stub_h'] : $p['band']);
+        $titleInside = ! $banner;
+        $titleW = $titleInside ? $artW - 24 : $width;
+        $titleLines = $pdf->wrap($pass->eventTitle, $titleW, $p['title'], true);
+        if (count($titleLines) > 2) {
+            $titleLines = [$titleLines[0], rtrim(PdfDocument::head($titleLines[1], max(1, mb_strlen($titleLines[1]) - 4))).' ...'];
+        }
+        $titleBlock = count($titleLines) * $p['title_lh'];
+        if ($titleInside) {
+            $titleY = $top + ($headerH - $titleBlock) / 2 + $p['title'] - 2;
+            $titleBox = [$left, $top, $artW, $headerH];
+            $afterHeader = $top + $headerH;
+            $titleCx = $left + $artW / 2;
+        } else {
+            $titleY = $top + $headerH + $p['gap'] + $p['title'];
+            $titleBox = [$left, $top + $headerH, $width, $titleBlock + $p['gap']];
+            $afterHeader = $top + $headerH + $p['gap'] + $titleBlock;
+            $titleCx = PdfDocument::A4_WIDTH / 2;
+        }
+        $pillY = $afterHeader + $p['gap'];
+        $gridTop = $pillY + 24 + $p['gap'];
+        $noticeTop = $gridTop + 3 * $p['row'] + $p['gap'] * 0.7;
+        $noticeLines = $pdf->wrap(self::NOTICE, $width, $p['notice']);
+        $noticeH = count($noticeLines) * ($p['notice'] + 3);
+        $termsTop = $noticeTop + $noticeH + $p['gap'] * 0.6;
+        $termsLines = [];
+        $termsW = $width - $p['qr'] - 46;
+        foreach (preg_split('/\R/u', $pass->terms ?? self::GENERIC_TERMS) ?: [] as $paragraph) {
+            $paragraph = trim($paragraph);
+            if ($paragraph === '') {
+                continue;
+            }
+            foreach ($pdf->wrap('• '.ltrim($paragraph, "•-* \t"), $termsW, $p['terms']) as $i => $line) {
+                $termsLines[] = $i === 0 ? $line : '   '.$line;
+            }
+        }
+        $termsH = max(34 + count($termsLines) * $p['terms_lh'] + 8, $p['qr'] + 30);
+        $partnerY = PdfDocument::A4_HEIGHT - static::LAYERED_MARGIN + 4;
+        $stripY = $partnerY - 14 - 24;
+        $termsLimit = $stripY - $p['gap'];
+
+        return [
+            'p' => $p, 'level' => $level, 'layout' => $layout, 'left' => $left, 'width' => $width, 'top' => $top,
+            'art_w' => $artW, 'header_h' => $headerH, 'title_lines' => $titleLines, 'title_y' => $titleY,
+            'title_box' => $titleBox, 'title_cx' => $titleCx, 'pill_y' => $pillY, 'grid_top' => $gridTop,
+            'notice_top' => $noticeTop, 'notice_lines' => $noticeLines, 'notice_h' => $noticeH,
+            'terms_top' => $termsTop, 'terms_lines' => $termsLines, 'terms_h' => $termsH, 'terms_limit' => $termsLimit,
+            'strip_y' => $stripY, 'partner_y' => $partnerY,
+            'fits' => $termsTop + $termsH <= $termsLimit,
+        ];
+    }
+
+    /** Contrast guard for text over the backdrop (one rule for the PDF and the HTML ticket). */
+    protected static function guardText(string $manual, float $luminance): string
+    {
+        return TicketThemes::guardText($manual, $luminance);
+    }
+
+    /** $text cut with an ellipsis to fit $width (a long name or title never runs out of its cell). */
+    protected static function fit(PdfDocument $pdf, string $text, float $width, float $size, bool $bold = false): string
+    {
+        if ($pdf->textWidth($text, $size, $bold) <= $width) {
+            return $text;
+        }
+        $cut = mb_strlen($text);
+        while ($cut > 1 && $pdf->textWidth(PdfDocument::head($text, $cut).'…', $size, $bold) > $width) {
+            $cut--;
+        }
+
+        return rtrim(PdfDocument::head($text, $cut)).'…';
+    }
+
+    /** Decorative bars from the ticket code on a white card (the QR is what admits anyone). */
+    protected function barcode(PdfDocument $pdf, string $code, float $x, float $y, float $w, float $h): void
+    {
+        $pdf->fillRect($x, $y, $w, $h, '#FFFFFF');
+        $cursor = $x + 3;
+        $maxX = $x + $w - 3;
+        $chars = str_split($code !== '' ? $code : 'X');
+        $i = 0;
+        while ($cursor < $maxX - 1) {
+            $c = ord($chars[$i % count($chars)]);
+            $bar = 1 + ($c % 3);
+            if ($cursor + $bar > $maxX) {
+                break;
+            }
+            $pdf->fillRect($cursor, $y + 3, $bar, $h - 6, '#000000');
+            $cursor += $bar + 1 + (($c >> 2) % 2);
+            $i++;
+        }
     }
 
     /**

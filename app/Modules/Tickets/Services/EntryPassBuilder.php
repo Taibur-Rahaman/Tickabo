@@ -8,6 +8,7 @@ use App\Modules\Identity\Models\User;
 use App\Modules\Inventory\Models\TicketType;
 use App\Modules\Orders\Models\Order;
 use App\Modules\Tickets\EntryPass\EntryPass;
+use App\Modules\Tickets\EntryPass\EntryPassBackdrop;
 use App\Modules\Tickets\EntryPass\EntryPassTicket;
 use App\Modules\Tickets\Models\Ticket;
 use App\Modules\Tickets\Themes\TicketThemes;
@@ -24,7 +25,7 @@ use RuntimeException;
  *   returns as qr.value and what the Task 10 email embeds. QR construction (A6) is unchanged.
  * - The raw credential exists only in memory here; it goes into the PNG and nowhere else.
  * - Optional lines are filled only from data that exists: the holder's phone only if the account stores one,
- *   the event's terms only if the event carries them, the gate only if the ticket's category is bound to one
+ *   the ticket's frozen terms (sale-time snapshot, Phase 6) only if they exist, the gate only if the ticket's category is bound to one
  *   (OD-049: the comma-joined names of the ACTIVE gates bound to the ticket's type; null when none).
  * - Task 28 (OD-035): a guest order has no account, so the holder name and phone are the buyer's own
  *   (orders.buyer_name / buyer_phone). Everything else on the pass, the QR included, is built the same way.
@@ -94,11 +95,44 @@ final class EntryPassBuilder
             unset($raw);
         }
 
-        // Portal QA #6: the pass renders with the first ticket's sale-time snapshot, not the event's
-        // live theme — a later theme change must not alter already-issued tickets.
+        // Portal QA #6: every page renders with its ticket's sale-time snapshot, not the event's live
+        // theme — a later theme change must not alter already-issued tickets. Phase 6: the snapshot also
+        // carries the full-page background (path + fit/position) and the glass opacity, so the layered page
+        // is frozen too. The pass look is the first ticket's; a page whose frozen look differs (another
+        // category of a mixed order: VIP next to General) carries its own look and is drawn in it.
+        $looks = [];
+        $lookOf = function (Ticket $t) use (&$looks, $event, $types): array {
+            $class = (string) ($types[$t->ticket_type_id] ?? '') !== '' ? (string) $types[$t->ticket_type_id] : null;
+            $frozen = TicketThemes::forTicket($t->theme_snapshot, $event, $class);
+            $key = sha1(json_encode($frozen) ?: '');
+            if (! isset($looks[$key])) {
+                $theme = $frozen['theme'];
+                $looks[$key] = [
+                    'key' => $key,
+                    'theme' => $theme,
+                    'banner' => $this->bannerPngFromPath($frozen['banner_path']),
+                    'background' => $this->backgroundPngFromPath(is_string($theme['background_path'] ?? null) ? $theme['background_path'] : null,
+                        (string) ($theme['background_fit'] ?? 'cover'), (string) ($theme['background_position'] ?? 'center'), (string) ($theme['page_bg'] ?? '#FFFFFF')),
+                    'glass' => max(0, min(100, (int) ($theme['glass_opacity'] ?? TicketThemes::GLASS_OPACITY_DEFAULT))),
+                ];
+            }
+
+            return $looks[$key];
+        };
         $first = $tickets[0] ?? null;
-        $firstClass = $first !== null && (string) ($types[$first->ticket_type_id] ?? '') !== '' ? (string) $types[$first->ticket_type_id] : null;
-        $frozen = TicketThemes::forTicket($first?->theme_snapshot, $event, $firstClass);
+        $passLook = $first !== null ? $lookOf($first) : ['key' => '', 'theme' => null, 'banner' => null, 'background' => null, 'glass' => TicketThemes::GLASS_OPACITY_DEFAULT];
+        foreach ($entries as $i => $entry) {
+            $look = $lookOf($tickets[$i]);
+            if ($look['key'] !== $passLook['key']) {
+                $entries[$i] = new EntryPassTicket($entry->code, $entry->ticketType, $entry->gate, $entry->qrPng,
+                    ['theme' => $look['theme'], 'banner' => $look['banner'], 'background' => $look['background'], 'glass' => $look['glass']]);
+            }
+        }
+
+        // Portal QA #6 (Phase 6): the T&Cs come from the first ticket's sale-time snapshot, like the
+        // theme — a later T&C edit must not alter already-issued tickets. Tickets issued before the
+        // freeze fall back to the event's live terms (TicketThemes::termsForTicket).
+        $passTerms = $first !== null ? TicketThemes::termsForTicket($first->theme_snapshot, $event) : self::optional($event, 'terms');
 
         return new EntryPass(
             orderCode: (string) $order->public_code,
@@ -107,15 +141,17 @@ final class EntryPassBuilder
             eventTitle: (string) $event->title,
             venue: (string) ($event->venue ?? ''),
             startsAt: $startsAt ? $startsAt->format('l, j F Y, g:i A').' ('.$tz.')' : '',
-            terms: self::optional($event, 'terms'),
+            terms: $passTerms,
             tickets: $entries,
             // OD-042 (Fix 1 rebase): the theme resolves per ticket class — a per-category saved design wins
             // for that class. The pass is one order, so the first ticket's class decides the pass theme;
             // a multi-class order still renders every page in that one theme.
-            theme: $frozen['theme'],
-            bannerPng: $this->bannerPngFromPath($frozen['banner_path']),
+            theme: $passLook['theme'],
+            bannerPng: $passLook['banner'],
             shortDate: $shortDate,
             city: self::city($event->venue),
+            backgroundPng: $passLook['background'],
+            glassOpacity: $passLook['glass'],
         );
     }
 
@@ -128,6 +164,28 @@ final class EntryPassBuilder
         $parts = explode(',', $venue);
 
         return trim((string) end($parts));
+    }
+
+    /**
+     * Phase 6 (FINAL A4 SPEC, layer 1): the frozen full-page background flattened to an opaque RGB PNG at the
+     * A4 aspect, cover/contain + position applied (EntryPassBackdrop::flatten). Null when there is none, it
+     * cannot be read, or GD is missing: the page is then drawn as the solid-colour design. Never throws.
+     */
+    private function backgroundPngFromPath(?string $path, string $fit, string $position, string $pageBg): ?string
+    {
+        if ($path === null || ! TicketThemes::isBackgroundPath($path) || ! EntryPassBackdrop::available()) {
+            return null;
+        }
+        try {
+            $disk = Storage::disk((string) config('ticket_themes.background.disk', 'local'));
+            if (! $disk->exists($path)) {
+                return null;
+            }
+
+            return EntryPassBackdrop::flatten((string) $disk->get($path), $fit, $position, preg_match(TicketThemes::HEX, $pageBg) ? $pageBg : '#FFFFFF');
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     /**

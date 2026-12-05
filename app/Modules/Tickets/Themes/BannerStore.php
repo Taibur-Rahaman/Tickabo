@@ -53,7 +53,7 @@ final class BannerStore
         });
         $event->refresh();
         if ($old && $old !== $name) {
-            Storage::disk(config('ticket_themes.background.disk'))->delete($old);
+            self::deleteUnlessIssued(config('ticket_themes.background.disk'), $old);
         }
 
         return $name;
@@ -86,7 +86,7 @@ final class BannerStore
             return false;
         }
         $event->refresh();
-        Storage::disk(config('ticket_themes.background.disk'))->delete($path);
+        self::deleteUnlessIssued(config('ticket_themes.background.disk'), $path);
 
         return true;
     }
@@ -124,10 +124,27 @@ final class BannerStore
         $old = $event->ticket_banner_path;
         $event->forceFill(['ticket_banner_path' => $name])->save();
         if ($old && $old !== $name) {
-            Storage::disk(config('ticket_themes.banner.disk'))->delete($old);
+            self::deleteUnlessIssued(config('ticket_themes.banner.disk'), $old);
         }
 
         return $name;
+    }
+
+    /**
+     * Phase 6 (snapshot integrity): an image an already-issued ticket was sold with stays on disk. Every
+     * ticket freezes its look at sale (theme_snapshot: the banner path and the background path), and its
+     * PDF and HTML view draw that frozen look — so replacing or removing the event's image must never pull
+     * it out from under an issued ticket. The file is deleted only when no ticket snapshot names it. The
+     * stored names end in 32 random characters, so the file name alone identifies the image.
+     */
+    public static function deleteUnlessIssued(?string $disk, string $path): void
+    {
+        $file = basename($path);
+        if ($file !== '' && preg_match('/^[A-Za-z0-9]{32}\.(png|jpg|webp)$/', $file)
+            && \App\Modules\Tickets\Models\Ticket::query()->where('theme_snapshot', 'like', '%'.$file.'%')->exists()) {
+            return;
+        }
+        Storage::disk($disk)->delete($path);
     }
 
     /** Shared GD validate + re-encode + store; returns the stored path (does not touch the model). */
@@ -203,7 +220,7 @@ final class BannerStore
         if (! $event->ticket_banner_path) {
             return false;
         }
-        Storage::disk(config('ticket_themes.banner.disk'))->delete($event->ticket_banner_path);
+        self::deleteUnlessIssued(config('ticket_themes.banner.disk'), $event->ticket_banner_path);
         $event->forceFill(['ticket_banner_path' => null])->save();
 
         return true;

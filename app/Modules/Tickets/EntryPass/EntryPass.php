@@ -27,7 +27,23 @@ final class EntryPass
         public readonly ?string $bannerPng = null, // flattened RGB PNG bytes for the header, or null (theme band)
         public readonly string $shortDate = '',    // e.g. "5 Dec 2026, 7:00 PM (Asia/Dhaka)"; '' falls back to startsAt
         public readonly string $city = '',         // derived from the venue; '' falls back to the venue
+        // Phase 6 (FINAL A4 SPEC, layer 1 + 2): the full-page background flattened to an opaque RGB PNG at
+        // the page aspect (cover/contain + position already applied), or null = the solid-colour page. The
+        // glass veil is applied by the renderer at this opacity (0-100). In memory only, like the QRs.
+        public readonly ?string $backgroundPng = null,
+        public readonly int $glassOpacity = 12,
     ) {}
+
+    /**
+     * The same pass drawn in another look: one page of a mixed-category order renders in its own
+     * category's frozen design (a VIP page in the VIP design), everything else unchanged.
+     */
+    public function withLook(?array $theme, ?string $bannerPng, ?string $backgroundPng, int $glassOpacity): self
+    {
+        return new self($this->orderCode, $this->holderName, $this->holderPhone, $this->eventTitle, $this->venue,
+            $this->startsAt, $this->terms, $this->tickets, $theme, $bannerPng, $this->shortDate, $this->city,
+            $backgroundPng, $glassOpacity);
+    }
 
     /** @return list<string> public ticket codes, page order */
     public function codes(): array

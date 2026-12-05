@@ -80,6 +80,27 @@ return [
         ['key' => 'header-background-sunset', 'name' => 'Sunset moon', 'file' => 'ticket-assets/header-backgrounds/header-background-sunset.png', 'for_themes' => ['purple-stub', 'purple-full']],
     ],
 
+    // Phase 6 (Ticket Studio): the picker shows each theme as its design image, 1:1 with the five owner
+    // designs (downscaled copies of design-sources/01..05; the "SAMPLE" ribbon is the owner's own marking).
+    // Picker thumbnails only — never drawn on a ticket.
+    'theme_previews' => [
+        'purple-stub' => 'ticket-assets/theme-previews/purple-stub.jpg',
+        'purple-full' => 'ticket-assets/theme-previews/purple-full.jpg',
+        'maroon-gold' => 'ticket-assets/theme-previews/maroon-gold.jpg',
+        'red-black' => 'ticket-assets/theme-previews/red-black.jpg',
+        'white-red' => 'ticket-assets/theme-previews/white-red.jpg',
+    ],
+
+    // Phase 6 (Ticket Studio, panel 1): full-page background presets. The owner's two text-free artworks
+    // (already shipped for the header slot) are full-page portrait art at the A4 aspect, so they double as
+    // page backgrounds. Picking one copies it through BannerStore::storeBackground exactly like an upload
+    // (same validation + GD re-encode), on the ADMIN route only — background changes stay Admin + Moderator.
+    // "White" in the Studio is simply no background (the theme's own page colour).
+    'background_presets' => [
+        ['key' => 'purple-night', 'name' => 'Purple Night', 'file' => 'ticket-assets/header-backgrounds/header-background-purple.png'],
+        ['key' => 'sunset', 'name' => 'Sunset', 'file' => 'ticket-assets/header-backgrounds/header-background-sunset.png'],
+    ],
+
     // Full-page background (FINAL A4 TICKET SPEC, owner 2026-11-28 ~09:10 +06, authoritative): layer 1
     // of the ticket page. The background artwork covers the ENTIRE page (A4 210x297 mm, ~190 mm
     // usable width, 10 mm margins each side) — never a narrow container in the middle of a wide
@@ -87,7 +108,7 @@ return [
     // AdminTicketThemeController::uploadBackground); the organizer never gets this endpoint.
     // Backgrounds are stored like header banners (BannerStore::storeBackground, same GD re-encode,
     // private disk, embedded never linked) but at print width: store_max_width 2480 keeps the A4
-    // 300-DPI width. No background presets exist yet — designer presets arrive with the assets.
+    // 300-DPI width. Presets: 'background_presets' above.
     'background' => [
         'max_kb' => 3072,                  // same as the header banner
         'min_px' => 64,                    // shortest side

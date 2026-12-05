@@ -9,6 +9,7 @@ use App\Modules\Tickets\Http\Controllers\CustomerTicketController;
 use App\Modules\Tickets\Services\TicketRenderer;
 use App\Modules\Tickets\Themes\BannerStore;
 use App\Modules\Tickets\Themes\ThemeSave;
+use App\Modules\Tickets\Themes\TicketStudio;
 use App\Modules\Tickets\Themes\TicketThemes;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -38,6 +39,26 @@ final class AdminTicketThemeController
         private readonly TicketRenderer $renderer,
         private readonly AuditLogger $audit,
     ) {}
+
+    /** Phase 6 (Ticket Studio): the event dropdown for the admin side — every active/upcoming event. */
+    public function studioEvents(Request $request): JsonResponse
+    {
+        if ($denied = $this->deny($request, 'ticket_studio.events')) {
+            return $denied;
+        }
+
+        return response()->json(['data' => TicketStudio::events(null)]);
+    }
+
+    /** Phase 6: the Sample Fest preview (no event, nothing stored). */
+    public function samplePreview(Request $request): Response|JsonResponse
+    {
+        if ($denied = $this->deny($request, 'ticket_studio.sample')) {
+            return $denied;
+        }
+
+        return CustomerTicketController::htmlResponse(TicketStudio::samplePreview($this->renderer, $request));
+    }
 
     public function show(Request $request, string $event): JsonResponse
     {
@@ -160,6 +181,54 @@ final class AdminTicketThemeController
         return response()->json(['data' => $this->present($model->fresh())]);
     }
 
+    /**
+     * Phase 6 (Ticket Studio, panel 1): a full-page background PRESET (Purple Night / Sunset). Same
+     * Admin + Moderator gate as the upload, and the preset file goes through the same BannerStore
+     * validation + GD re-encode, so a preset can never bring an unvalidated file in. Optional `class`.
+     */
+    public function usePresetBackground(Request $request, string $event): JsonResponse
+    {
+        if ($denied = $this->deny($request, 'ticket_theme.background')) {
+            return $denied;
+        }
+        $model = $this->event($event);
+        $presets = collect(TicketThemes::backgroundPresets())->keyBy('key');
+        $data = $request->validate(['preset' => ['required', 'string', Rule::in($presets->keys()->all())], 'class' => ThemeSave::classRule()]);
+        $class = isset($data['class']) ? TicketThemes::cleanClassName($data['class']) : null;
+        if ($class !== null && TicketThemes::classLimitReached($model->ticket_theme_colors, $class)) {
+            throw ValidationException::withMessages(['class' => 'This event already has '.TicketThemes::CLASS_DESIGNS_MAX.' saved category designs.']);
+        }
+        $path = public_path(ltrim($presets[$data['preset']]['url'], '/'));
+        $this->banners->storeBackground($model, new UploadedFile($path, basename($path), 'image/png', null, true), $class);
+        $this->audit->record('event.ticket_background_preset', 'success', $request->user()->id, 'event', $model->id,
+            ['preset' => $data['preset'], 'by_admin' => true] + ($class !== null ? ['class' => $class] : []));
+
+        return response()->json(['data' => $this->present($model->fresh())], 201);
+    }
+
+    /**
+     * Phase 6 (Brief D): the event's Terms & Conditions, ADMIN ONLY (the organizer API has no such route).
+     * One term per line; empty = back to the standard terms. Printed on the PDF and the HTML ticket.
+     */
+    public function updateTerms(Request $request, string $event): JsonResponse
+    {
+        if ($denied = $this->deny($request, 'ticket_terms.update')) {
+            return $denied;
+        }
+        $model = $this->event($event);
+        $data = $request->validate(['terms' => ['present', 'nullable', 'string', 'max:5000']]);
+        $lines = array_values(array_filter(array_map('trim', preg_split('/\R/u', (string) ($data['terms'] ?? '')) ?: []), fn ($l) => $l !== ''));
+        if (count($lines) > 30) {
+            throw ValidationException::withMessages(['terms' => 'At most 30 terms.']);
+        }
+        $terms = $lines === [] ? null : implode("\n", $lines);
+        $model->forceFill(['terms' => $terms])->save();
+        $this->audit->record('event.ticket_terms_updated', 'success', $request->user()->id, 'event', $model->id,
+            ['by_admin' => true, 'lines' => count($lines)]);
+
+        return response()->json(['data' => $this->present($model->fresh())]);
+    }
+
     public function preview(Request $request, string $event): Response
     {
         if ($denied = $this->deny($request, 'ticket_theme.preview')) {
@@ -167,39 +236,14 @@ final class AdminTicketThemeController
         }
         $model = $this->event($event);
 
-        return CustomerTicketController::htmlResponse($this->renderer->preview($model, ThemeSave::previewClass($model, $request->query('class'))));
+        return CustomerTicketController::htmlResponse(ThemeSave::preview($this->renderer, $model, $request));
     }
 
     private function present(Event $event): array
     {
-        $theme = TicketThemes::forEvent($event);
-
-        return [
-            'event_id' => $event->id,
-            'theme' => $theme,
-            'explicit' => $event->ticket_theme !== null,
-            'has_banner' => (bool) $event->ticket_banner_path,
-            'has_background' => TicketThemes::backgroundPath($event->ticket_theme_colors) !== null,
-            // FINAL A4 TICKET SPEC: the admin side CAN upload the full-page background.
-            'can_upload_background' => true,
-            'asset_specs' => TicketThemes::assetSpecs(),
-            'header_background_presets' => TicketThemes::headerBackgroundPresets(),
-            'display_options' => $options = TicketThemes::displayOptions($event->ticket_theme_colors),
-            // The colour of text placed over the header image (banner-aware). Named apart from
-            // `theme.text_color_resolved`, which is the BODY text colour and follows the page
-            // background: the two used to share one name and could disagree.
-            'header_text_color' => TicketThemes::resolveTextColor($theme, $event->ticket_banner_path, $options['text_color']),
-            // Per-category saved designs (OD-042): same shape as the organizer response.
-            'classes' => ThemeSave::classNames($event),
-            'class_designs' => TicketThemes::classDesigns($event->ticket_theme_colors),
-            'class_backgrounds' => TicketThemes::classBackgrounds($event->ticket_theme_colors),
-            'themes' => collect(TicketThemes::builtIn())->map(function ($t, $key) {
-                $resolved = TicketThemes::resolve($key, null);
-
-                return $resolved + ['default' => $key === TicketThemes::defaultKey(), 'class_gradients' => TicketThemes::classGradients($resolved)];
-            })->values()->all(),
-            'class_gradients' => TicketThemes::classGradients($theme),
-        ];
+        // Phase 6: one builder for both sides (ThemeSave::present). The admin side CAN upload the
+        // full-page background and edit the terms.
+        return ThemeSave::present($event, admin: true);
     }
 
     private function event(string $eventId): Event
