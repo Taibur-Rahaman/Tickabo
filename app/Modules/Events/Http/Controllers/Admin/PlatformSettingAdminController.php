@@ -29,7 +29,13 @@ final class PlatformSettingAdminController
             return $denied;
         }
 
-        return response()->json(['data' => ['event_opening_fee_bdt' => PlatformSetting::feeBdt()]]);
+        // Phase 4 admin panel (Brief B §3A): the platform fee % rides along READ-ONLY. It is config/env
+        // (PLATFORM_FEE_PERCENT), not a setting: nothing here or in update() can change it.
+        return response()->json(['data' => [
+            'event_opening_fee_bdt' => PlatformSetting::feeBdt(),
+            'platform_fee_percent' => (float) config('tickabo.payments.platform_fee_percent', 10),
+            'platform_fee_editable' => false,
+        ]]);
     }
 
     public function update(Request $request): JsonResponse

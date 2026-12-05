@@ -12,6 +12,9 @@
     const meta = (n) => (document.querySelector('meta[name="' + n + '"]') || {}).content || '';
     const API = meta('tickabo-api');
     const EVENT = meta('tickabo-event');
+    // Phase 4 (Brief B §3A): which Studio placement this is. The organizer page uses the organizer theme API only;
+    // the admin page (/admin/events/{event}/theme) uses the admin theme API only (OD-037 role separation).
+    const AREA = meta('tickabo-studio-area') === 'admin' ? 'admin' : 'organizer';
     const S = { token: null, isAdmin: false, data: null };
 
     function banner(text, kind) {
@@ -465,15 +468,21 @@
             if (handleError(me)) return;
             const profile = me.data.data || {};
             const roles = (Array.isArray(profile.roles) ? profile.roles : []).map((x) => x && x.role);
-            S.isAdmin = roles.includes('super_admin') || roles.includes('admin');
+            const isAdminRole = roles.includes('super_admin') || roles.includes('admin');
             const isOrganizer = roles.includes('organizer');
-            if (!S.isAdmin && !isOrganizer) {
-                // PATCH-13: refuse the page, keep the browser's sign-in (it is shared with the other pages; revoking
-                // it here would sign this account out of /account too). The API refuses this account anyway.
-                return signedOut('This page is for organizers and admins only.');
+            S.isAdmin = AREA === 'admin';
+            // PATCH-13: refuse the page, keep the browser's sign-in (it is shared with the other pages; revoking
+            // it here would sign this account out of /account too). The API refuses this account anyway.
+            if (AREA === 'admin' && !isAdminRole) {
+                return signedOut('This Studio is the admin placement. Organizers open their event\u2019s Studio from the organizer dashboard.');
+            }
+            if (AREA === 'organizer' && !isOrganizer) {
+                return signedOut(isAdminRole
+                    ? 'This is the organizer Studio. Admins open the Studio from the admin console (Ticket Design Studio).'
+                    : 'This page is for organizers and admins only.');
             }
             $('who').textContent = profile.name || '';
-            $('backLink').href = S.isAdmin ? '/admin' : '/organizer';
+            $('backLink').href = S.isAdmin ? '/admin#studio' : '/organizer#studio';
             $('backLink').textContent = S.isAdmin ? '\u2190 Back to the admin dashboard' : '\u2190 Back to the organizer dashboard';
             banner('');
             show('view-picker');

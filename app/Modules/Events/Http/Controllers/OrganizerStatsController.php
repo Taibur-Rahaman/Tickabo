@@ -3,13 +3,10 @@
 namespace App\Modules\Events\Http\Controllers;
 
 use App\Modules\Audit\Services\AuditLogger;
-use App\Modules\Events\Models\Event;
 use App\Modules\Identity\Services\AccessControl;
-use App\Modules\Orders\Models\Order;
-use App\Modules\Validation\Models\ValidationEvent;
+use App\Modules\Orders\Services\SalesReadModel;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 
 /**
  * Phase 4 first slice (organizer dashboard): the KPI cards on GET /organizer.
@@ -27,7 +24,11 @@ use Illuminate\Support\Facades\DB;
  */
 final class OrganizerStatsController
 {
-    public function __construct(private readonly AccessControl $access, private readonly AuditLogger $audit) {}
+    public function __construct(
+        private readonly AccessControl $access,
+        private readonly AuditLogger $audit,
+        private readonly SalesReadModel $sales,
+    ) {}
 
     public function show(Request $request): JsonResponse
     {
@@ -39,38 +40,20 @@ final class OrganizerStatsController
             return response()->json(['message' => 'Forbidden.'], 403);
         }
 
-        // One subquery carries the scope into every count, so no count can leak
-        // another organizer's events. Null scope (super admin) means "all events".
-        $events = Event::query()->when($scope !== null, fn ($q) => $q->whereIn('organizer_id', $scope));
-        $eventIds = (clone $events)->select('id');
-
-        $total = (clone $events)->count();
-        $published = (clone $events)->where('status', Event::STATUS_PUBLISHED)->count();
-        $draft = (clone $events)->where('status', Event::STATUS_DRAFT)->count();
-        $upcoming = (clone $events)
-            ->where('status', Event::STATUS_PUBLISHED)
-            ->where('starts_at', '>', now())
-            ->count();
-
-        $sold = (int) DB::table('ticket_types')->whereIn('event_id', $eventIds)->sum('sold_quantity');
-        $revenue = (int) DB::table('orders')
-            ->whereIn('event_id', $eventIds)
-            ->where('status', Order::STATUS_PAID)
-            ->sum('total_minor');
-        $admitted = (int) DB::table('validation_events')
-            ->whereIn('event_id', $eventIds)
-            ->where('result', ValidationEvent::RESULT_VALID)
-            ->whereNotNull('authoritative_ticket_id')
-            ->distinct()
-            ->count('authoritative_ticket_id');
+        // Phase 4 (Brief B §3C): the counts come from the shared read model the admin panel uses too, so both
+        // dashboards compute every number the same way. The scope carries into every count (null = all events).
+        $t = $this->sales->totals($scope);
+        $sold = $t['tickets_sold'];
+        $admitted = $t['tickets_admitted'];
 
         return response()->json(['data' => [
-            'events_total' => $total,
-            'events_published' => $published,
-            'events_draft' => $draft,
-            'events_upcoming' => $upcoming,
+            'events_total' => $t['events_total'],
+            'events_published' => $t['events_published'],
+            'events_draft' => $t['events_draft'],
+            'events_upcoming' => $t['events_upcoming'],
+            'orders_paid' => $t['orders_paid'],
             'tickets_sold' => $sold,
-            'revenue_paid_minor' => $revenue,
+            'revenue_paid_minor' => $t['revenue_paid_minor'],
             'revenue_currency' => 'BDT',
             'tickets_admitted' => $admitted,
             // Null while nothing is sold: no rate exists yet, so none is shown.

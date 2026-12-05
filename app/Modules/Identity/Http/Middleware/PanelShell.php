@@ -3,6 +3,8 @@
 namespace App\Modules\Identity\Http\Middleware;
 
 use App\Modules\Identity\Models\User;
+use App\Modules\Identity\Support\UserLocale;
+use Carbon\Carbon;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\View;
@@ -29,8 +31,18 @@ final class PanelShell
 {
     public function handle(Request $request, Closure $next): Response
     {
-        $signedIn = self::user($request) !== null;
+        $user = self::user($request);
+        $signedIn = $user !== null;
         View::share('signedIn', $signedIn);
+        // Phase 4 language (Brief B §2 rule 11): a signed-in panel renders in the account's stored language
+        // (users.locale, set from Settings via PUT /api/auth/me/locale). The panel mount request carries the bearer
+        // token but no cookie, so the account — not the browser — decides; the choice survives reload, sign-out
+        // and sign-in on any device. Anonymous shells keep SetLocale's cookie / ?lang= choice.
+        if ($user !== null) {
+            $locale = UserLocale::normalize($user->locale);
+            app()->setLocale($locale);
+            Carbon::setLocale($locale);
+        }
 
         $response = $next($request);
 

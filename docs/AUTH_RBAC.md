@@ -155,3 +155,21 @@ Owner decision 2026-11-30 (~12:37 +06): login-shell + token handoff. Cookie SPA 
 **Not covered.** Script running on the origin (XSS) can use the stored key, as on the scanner; the strict CSP (`script-src 'self'`, no inline script) is the defence. Without IndexedDB/Web Crypto (some private modes) the token falls back to page memory (pre-PATCH-13 behaviour).
 
 **Scanner.** Untouched: `/scanner` keeps bearer + device tokens in its own encrypted store and its offline snapshot/sync. For Brief A (Phase 3A): the sign-in form, the encrypted persistence and the server-side revoke are reusable as they are. The server-side *mount* is not, on its own: it needs the network, so an offline reload of a mounted `/scanner` would get the shell without its scan UI. Brief A must keep the scan UI available offline (for example: mount online, and when the mount request fails with no network, fall back to the service-worker-cached signed-in page for a device that already holds a stored sign-in). That is a decision for Brief A, flagged to the PM, not made here.
+
+## Dashboard read lists (Phase 4 wholesale panels, Brief B)
+
+The new admin console and organizer dashboard read through one shared read model (`App\Modules\Orders\Services\SalesReadModel`), so both panels compute every order, revenue, ticket and scan figure the same way. All routes are read-only.
+
+| Route | Who | Notes |
+|---|---|---|
+| `GET /api/admin/orders` | Super Admin, or an Admin with a platform-wide `orders.view` grant | `?status=`, `?q=` an exact order (OR-…) or ticket (TK-…) code |
+| `GET /api/admin/events` | Super Admin, or an Admin with platform-wide `events.search` | every event, **cancelled included** (unlike `GET /api/admin/homepage/events`) |
+| `GET /api/admin/organizers` | Super Admin, or an Admin with `admin.users.view` | events, paid orders and paid gross per organizer |
+| `GET /api/admin/scans` | Super Admin, or an Admin with platform-wide `events.view` | latest gate scans; never a credential |
+| `GET /api/admin/stats` | per-metric grants (unchanged) | adds `orders_paid`, `gross_revenue_minor`, `tickets_sold` — platform-wide `orders.view` only |
+| `GET /api/organizer/sales` | organizer, own events (`orders.view` scope) | 1–90 daily buckets (Asia/Dhaka) of paid gross + ticket categories |
+| `GET /api/organizer/recent-scans` | organizer, own events (`events.view` scope) | same rows as `GET /api/admin/scans`, scoped |
+
+The four admin lists also require the Admin or Super Admin role: `orders.view` and `events.view` are organizer defaults too, so a grant alone never opens a platform-wide list. A refusal is 403 + an `admin.access_denied` audit row. Revenue is paid orders only. `GET /api/admin/platform-settings` also returns `platform_fee_percent` (config `PLATFORM_FEE_PERCENT`) read-only; nothing writes it.
+
+The Ticket Design Studio has two placements on one component: `/organizer/events/{event}/theme` (organizer theme API) and `/admin/events/{event}/theme` (admin theme API, `events.theme` grant, admin-only background upload). Neither page uses the other's API.

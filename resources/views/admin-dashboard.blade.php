@@ -1,21 +1,21 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex">
     <title>Tickabo · Admin dashboard</title>
-    {{-- Admin dashboard (Phase 4 slice 1: KPI cards + event-approvals queue section on the
-         existing Phase 3.4 shell). Non-secret runtime config only. All data comes from the
-         authenticated API after sign-in; the page itself holds nothing. No orders/revenue
-         figure is shown: there is no admin orders endpoint (D-A16), so that card is left
-         out rather than faked. Sign-in still does not persist across reloads — the token
-         lives in page JS memory only until the PATCH-13 login-shell + token handoff lands.
-         The two approval queues call their real queue APIs (Phase 3.1 / 3.2, both merged);
-         only the validation override has no list API yet, so it has no card on this page. --}}
+    {{-- Phase 4 wholesale admin panel (Brief B §3A): the new admin console from the approved
+         tickabo-admin-dashboard-sample (v2) — left sidebar, top bar, KPI cards, queues, tables —
+         replacing the Phase 3.4 shell. Non-secret runtime config only. All data comes from the
+         authenticated API after sign-in; the page itself holds nothing, and nothing here is
+         sample data: every number, list and card is a live read or an honest empty state.
+         Coming Soon only for what does not exist in the system (Analytics, QR Security Rules,
+         notifications). The two old "Coming soon — Phase 3.1/3.2, not merged yet" queue cards
+         stay removed (both flows are merged). --}}
     <meta name="tickabo-api" content="{{ $apiBase }}">
     @include('panel.session')
-    <link rel="stylesheet" href="/history-assets/history.css">
+    <link rel="stylesheet" href="/panel-assets/console.css">
     <link rel="stylesheet" href="/admin-assets/admin-dashboard.css">
     <link rel="stylesheet" href="/panel-assets/nav.css">
     <script src="/panel-assets/nav.js" defer></script>
@@ -34,15 +34,15 @@
 </header>
 
 {{-- Phase 4 (shared nav): the shared admin nav. Empty for visitors; the server fills it only for a signed-in
-     Super Admin or Admin (nav.js asks for it with the bearer token after sign-in). Admin links only, never
-     another role's. Home in the nav goes back to the main website (ticket buying). --}}
+     Super Admin or Admin. In the console the sidebar carries every one of these links, so the strip is hidden
+     there (console.css); it stays the nav of every other admin page. --}}
 <div id="panelNav" class="panel-nav-slot" data-nav-source="server" {{ $navArea === 'admin' ? '' : 'hidden' }}>
     @includeWhen($navArea === 'admin', 'nav.admin')
 </div>
 
-<div id="banner" class="banner" hidden></div>
+<div id="banner" class="banner" role="status" aria-live="polite" hidden></div>
 
-<main>
+<main class="shell-main">
     <section id="view-login">
         <h2>Admin sign-in</h2>
         <p class="muted">Sign in with your Super Admin or admin account. Other accounts cannot see this dashboard.</p>
@@ -55,204 +55,437 @@
     </section>
 
     <section id="view-dashboard" data-panel-part hidden>@if($signedIn)
-        <h2>Admin dashboard</h2>
-        <p class="muted small">Live counts and queues from the platform. Sections you are not granted stay hidden.</p>
+    <div class="console">
+        {{-- ============================================================ sidebar (sample v2 order) --}}
+        <aside class="sidebar" aria-label="{{ __('panel.admin_console') }}">
+            <div class="side-brand">
+                <a class="logo" href="/" aria-label="Tickabo — {{ __('panel.home') }}">T</a>
+                <div><b>Tickabo</b><span class="sub">{{ __('panel.admin_console') }}</span></div>
+            </div>
+            <nav class="side-nav" aria-label="{{ __('panel.admin_console') }}">
+                <div class="side-group">{{ __('panel.g_overview') }}</div>
+                <a class="side-link" href="#dashboard" data-page="dashboard">@include('panel.icon', ['name' => 'grid']){{ __('panel.dashboard') }}</a>
+                <a class="side-link" href="#analytics" data-page="analytics">@include('panel.icon', ['name' => 'chart']){{ __('panel.analytics') }}<span class="soon">{{ __('panel.coming_soon') }}</span></a>
 
-        <section id="section-kpis" class="panel" hidden>
-            <h3>At a glance</h3>
-            <p class="muted small">Real counts from the live platform — a card hides when your account may not see that number. No orders or revenue figure is shown yet: there is no admin orders endpoint, so that card is left out rather than faked.</p>
-            <div class="soon-grid">
-                <div id="kpiEventsCard" class="soon-card" hidden><b>Events</b><span class="kpi-num" id="kpiEvents">—</span><span class="muted small">Not cancelled</span></div>
-                <div id="kpiOrganizersCard" class="soon-card" hidden><b>Organizers</b><span class="kpi-num" id="kpiOrganizers">—</span><span class="muted small">Accounts holding the organizer role</span></div>
-                <div id="kpiApprovalsCard" class="soon-card" hidden><b>Event approvals pending</b><span class="kpi-num" id="kpiApprovals">—</span><span class="muted small"><a href="/admin/event-approvals">Open the queue</a></span></div>
-                <div id="kpiApplicantsCard" class="soon-card" hidden><b>Organizer applicants pending</b><span class="kpi-num" id="kpiApplicants">—</span><span class="muted small"><a href="/admin/organizer-applications">Open the queue</a></span></div>
-                <div id="kpiSkel" class="skel-card" aria-hidden="true" hidden><div class="skel skel-line skel-w60"></div><div class="skel skel-line skel-w80"></div></div>
-            </div>
-        </section>
+                <div class="side-group">{{ __('panel.g_organizers') }}</div>
+                <a class="side-link" href="/admin/organizer-applications">@include('panel.icon', ['name' => 'user-plus']){{ __('panel.organizer_applications') }}<span id="navApplicants" class="count" hidden></span></a>
+                <a class="side-link" href="#organizers" data-page="organizers">@include('panel.icon', ['name' => 'users']){{ __('panel.all_organizers') }}</a>
 
-        <section id="section-queues" class="panel">
-            <h3>Approval queues</h3>
-            <p class="muted small">Pending event approvals and organizer applicants, counted live from their queues.</p>
-            <div class="soon-grid">
-                <div id="queueApprovalsLive" class="queue-card" hidden><b>Event approvals</b><p class="muted small"><span id="approvalsCount"></span> · <a href="/admin/event-approvals">Open the queue</a></p></div>
-                <div id="queueApplicantsLive" class="queue-card" hidden><b>Organizer applicants</b><p class="muted small"><span id="applicantsCount"></span> · <a href="/admin/organizer-applications">Open the queue</a></p></div>
-                {{-- Skeleton loading placeholders (audit #1): grey pulsing blocks matching the
-                     queue-card shape. loadQueues shows one per queue while its first fetch
-                     resolves and hides it on every exit path (live or no grant),
-                     so no stale card is shown as a loading state. --}}
-                <div id="queueApprovalsSkel" class="skel-card" aria-hidden="true" hidden><div class="skel skel-line skel-w60"></div><div class="skel skel-line skel-w80"></div></div>
-                <div id="queueApplicantsSkel" class="skel-card" aria-hidden="true" hidden><div class="skel skel-line skel-w60"></div><div class="skel skel-line skel-w80"></div></div>
-            </div>
-        </section>
+                <div class="side-group">{{ __('panel.g_events') }}</div>
+                <a class="side-link" href="#approvals" data-page="approvals">@include('panel.icon', ['name' => 'check']){{ __('panel.event_approvals') }}<span id="navApprovals" class="count" hidden></span></a>
+                <a class="side-link" href="#events" data-page="events">@include('panel.icon', ['name' => 'calendar']){{ __('panel.all_events') }}</a>
+                <a class="side-link" href="#studio" data-page="studio">@include('panel.icon', ['name' => 'palette']){{ __('panel.ticket_studio') }}</a>
 
-        {{-- Phase 4 slice 1 (OD-037): the pending event-approval requests themselves, decided
-             here on the dashboard — record the manual fee payment, then approve, or reject.
-             Same API calls as the full queue page (/admin/event-approvals); that page stays
-             the full list with its status filter. --}}
-        <section id="section-approvals" class="panel" hidden>
-            <h3>Event approvals</h3>
-            <p class="muted small">Pending requests to open an event, with the admin-set fee. Record the manual payment first when the fee is above zero, then approve — the organizer can then publish. <a href="/admin/event-approvals">Open the full queue</a></p>
-            <p id="approvalsInfo" class="muted small"></p>
-            <div class="scroll">
-                <table class="table" id="approvalsTable">
-                    <thead><tr><th>When</th><th>Event</th><th>Organizer</th><th>Fee (৳)</th><th>Paid</th><th>Payment note</th><th>Status</th><th>Actions</th></tr></thead>
-                    <tbody id="approvalsBody">
-                        <tr class="skel-row" aria-hidden="true"><td colspan="8"><div class="skel skel-line"></div></td></tr>
-                        <tr class="skel-row" aria-hidden="true"><td colspan="8"><div class="skel skel-line"></div></td></tr>
-                        <tr class="skel-row" aria-hidden="true"><td colspan="8"><div class="skel skel-line"></div></td></tr>
-                    </tbody>
-                </table>
-            </div>
-            <div class="pager">
-                <button id="approvalsPrevBtn" class="btn" type="button">Newer</button>
-                <button id="approvalsNextBtn" class="btn" type="button">Older</button>
-            </div>
-        </section>
+                <div class="side-group">{{ __('panel.g_sales') }}</div>
+                <a class="side-link" href="#orders" data-page="orders">@include('panel.icon', ['name' => 'cart']){{ __('panel.orders') }}</a>
+                <a class="side-link" href="/refund-requests">@include('panel.icon', ['name' => 'refund']){{ __('panel.refund_requests') }}</a>
+                <a class="side-link" href="/payout-requests">@include('panel.icon', ['name' => 'wallet']){{ __('panel.payout_requests') }}</a>
+                <a class="side-link" href="#fee" data-page="fee">@include('panel.icon', ['name' => 'percent']){{ __('panel.platform_fee') }}</a>
 
-        {{-- OD-046: the public home page is edited on its own admin page (texts, pictures, social links, featured
-             events). A link only: that page checks the home page grant itself and says so when it is missing. --}}
-        <section id="section-site" class="panel">
-            <h3>Public site</h3>
-            <div class="soon-grid">
-                <div class="queue-card"><b>Home page</b><p class="muted small">Texts, pictures, social links and featured events · <a href="/admin/homepage">Open the editor</a></p></div>
-            </div>
-        </section>
+                <div class="side-group">{{ __('panel.g_system') }}</div>
+                <a class="side-link" href="/admin/payment-gateways">@include('panel.icon', ['name' => 'card']){{ __('panel.payment_gateways') }}</a>
+                <a class="side-link" href="#qr-rules" data-page="qr-rules">@include('panel.icon', ['name' => 'qr']){{ __('panel.qr_rules') }}<span class="soon">{{ __('panel.coming_soon') }}</span></a>
+                <a class="side-link" href="/admin/homepage">@include('panel.icon', ['name' => 'layout']){{ __('panel.homepage_layout') }}</a>
+                <a class="side-link" href="#service-charge" data-page="service-charge">@include('panel.icon', ['name' => 'bag']){{ __('panel.service_charge') }}</a>
+                <a class="side-link" href="#settings" data-page="settings">@include('panel.icon', ['name' => 'gear']){{ __('panel.settings') }}</a>
 
-        {{-- Portal QA #14: the event-opening fee (GET/PUT /api/admin/platform-settings, Super Admin only)
-             had an API but no UI anywhere. Super Admin only: anyone else gets 403 and the section stays hidden. --}}
-        <section id="section-settings" class="panel" hidden>
-            <h3>Platform settings</h3>
-            <form id="feeForm" class="filters" autocomplete="off">
-                <label>Event-opening fee (৳)
-                    <input id="feeInput" class="input" type="number" min="0" max="100000000" step="1" aria-label="Event-opening fee in taka">
-                </label>
-                <div class="actions"><button class="btn primary" type="submit">Save fee</button></div>
-            </form>
-            <p id="feeInfo" class="muted small"></p>
-        </section>
+                {{-- Keep-list (Brief B §3A): working admin tools the sample's sidebar has no slot for. They stay,
+                     grouped here, so nothing the old panel did silently disappears. --}}
+                <div class="side-group">{{ __('panel.g_access') }}</div>
+                <a class="side-link" href="#users" data-page="users">@include('panel.icon', ['name' => 'phone']){{ __('panel.users_devices') }}</a>
+                <a class="side-link" href="#staff" data-page="staff">@include('panel.icon', ['name' => 'shield']){{ __('panel.staff_scanners') }}<span id="navConnect" class="count" hidden></span></a>
+                <a class="side-link" href="#activity" data-page="activity">@include('panel.icon', ['name' => 'activity']){{ __('panel.activity_log') }}</a>
+            </nav>
+            <div class="side-foot">
+                <span id="sideAvatar" class="avatar" aria-hidden="true"></span>
+                <div><b id="sideName"></b><span id="sideRole" class="muted small"></span></div>
+                <div class="actions">
+                    <a class="btn small" href="/">@include('panel.icon', ['name' => 'home']){{ __('panel.home') }}</a>
+                    <button id="consoleSignOut" class="btn small" type="button">{{ __('panel.sign_out') }}</button>
+                </div>
+            </div>
+        </aside>
 
-        <section id="section-users" class="panel" hidden>
-            <h3>Users &amp; roles</h3>
-            <form id="userSearch" class="filters" autocomplete="off">
-                <label>Search
-                    <input id="qUser" class="input" type="text" placeholder="Name or email" aria-label="Search users">
-                </label>
-                <div class="actions"><button class="btn primary" type="submit">Search</button></div>
-            </form>
-            <p id="usersInfo" class="muted small"></p>
-            <div class="scroll">
-                <table class="table" id="usersTable">
-                    <thead><tr><th>Name</th><th>Email</th><th>Status</th><th>Roles</th><th>Joined</th><th>Change role</th></tr></thead>
-                    <tbody id="usersBody">
-                        {{-- Skeleton rows (audit #1): shown until the first fetch resolves; the
-                             loader unhides this section before fetching and clears the body
-                             when real rows arrive. --}}
-                        <tr class="skel-row" aria-hidden="true"><td colspan="6"><div class="skel skel-line"></div></td></tr>
-                        <tr class="skel-row" aria-hidden="true"><td colspan="6"><div class="skel skel-line"></div></td></tr>
-                        <tr class="skel-row" aria-hidden="true"><td colspan="6"><div class="skel skel-line"></div></td></tr>
-                    </tbody>
-                </table>
-            </div>
-            <div class="pager">
-                <button id="usersPrevBtn" class="btn" type="button">Newer</button>
-                <button id="usersNextBtn" class="btn" type="button">Older</button>
-            </div>
-        </section>
+        <div class="console-main">
+            {{-- ============================================================ top bar --}}
+            <header class="topbar">
+                <form id="topSearch" role="search" autocomplete="off">
+                    @include('panel.icon', ['name' => 'search'])
+                    <input id="topSearchInput" class="input" type="search" maxlength="20" placeholder="{{ __('panel.search_admin') }}" aria-label="{{ __('panel.search_admin') }}">
+                </form>
+                <span class="spacer"></span>
+                {{-- No notifications system exists: the bell opens an honest note, never a fake count. --}}
+                <span class="bell-wrap">
+                    <button id="bellBtn" class="icon-btn" type="button" aria-expanded="false" aria-controls="bellPanel" aria-label="{{ __('panel.notifications') }}">@include('panel.icon', ['name' => 'bell'])</button>
+                    <div id="bellPanel" class="popover" role="dialog" aria-label="{{ __('panel.notifications') }}" hidden><b>{{ __('panel.no_notifications') }}</b><p class="muted small">{{ __('panel.notifications_soon') }}</p></div>
+                </span>
+                <div class="who-block"><div><b id="topName"></b><span id="topRole" class="muted small"></span></div><span id="topAvatar" class="avatar" aria-hidden="true"></span></div>
+            </header>
 
-        <section id="section-devices" class="panel" hidden>
-            <h3>Devices</h3>
-            <form id="deviceFilters" class="filters" autocomplete="off">
-                <label>Status
-                    <select id="fDeviceStatus">
-                        <option value="">Everything</option>
-                        <option value="pending" selected>Pending</option>
-                        <option value="approved">Approved</option>
-                        <option value="revoked">Revoked</option>
-                    </select>
-                </label>
-                <div class="actions"><button class="btn primary" type="submit">Show</button></div>
-            </form>
-            <p id="devicesInfo" class="muted small"></p>
-            <div class="scroll">
-                <table class="table" id="devicesTable">
-                    <thead><tr><th>Name</th><th>Organizer</th><th>Status</th><th>Public key</th><th>Approved</th><th>Last seen</th><th>Actions</th></tr></thead>
-                    <tbody id="devicesBody">
-                        {{-- Skeleton rows (audit #1): shown until the first fetch resolves; see usersBody. --}}
-                        <tr class="skel-row" aria-hidden="true"><td colspan="7"><div class="skel skel-line"></div></td></tr>
-                        <tr class="skel-row" aria-hidden="true"><td colspan="7"><div class="skel skel-line"></div></td></tr>
-                        <tr class="skel-row" aria-hidden="true"><td colspan="7"><div class="skel skel-line"></div></td></tr>
-                    </tbody>
-                </table>
-            </div>
-            <div class="pager">
-                <button id="devicesPrevBtn" class="btn" type="button">Newer</button>
-                <button id="devicesNextBtn" class="btn" type="button">Older</button>
-            </div>
-        </section>
+            <div class="pages">
+            {{-- ============================================================ Dashboard --}}
+            <div class="page" data-page="dashboard">
+                <div class="page-head">
+                    <div><h1>{{ __('panel.dashboard_overview') }}</h1><p class="muted">{{ __('panel.tagline') }}</p></div>
+                    <span class="note-chip">Live data · no sample figures</span>
+                </div>
 
-        <section id="section-activity" class="panel" hidden>
-            <h3>Activity log</h3>
-            <p id="activityInfo" class="muted small"></p>
-            <div class="scroll">
-                <table class="table" id="activityTable">
-                    <thead><tr><th>When</th><th>Action</th><th>Result</th><th>Actor</th><th>Resource</th></tr></thead>
-                    <tbody id="activityBody">
-                        {{-- Skeleton rows (audit #1): shown until the first fetch resolves; see usersBody. --}}
-                        <tr class="skel-row" aria-hidden="true"><td colspan="5"><div class="skel skel-line"></div></td></tr>
-                        <tr class="skel-row" aria-hidden="true"><td colspan="5"><div class="skel skel-line"></div></td></tr>
-                        <tr class="skel-row" aria-hidden="true"><td colspan="5"><div class="skel skel-line"></div></td></tr>
-                    </tbody>
-                </table>
-            </div>
-            <div class="pager">
-                <button id="activityPrevBtn" class="btn" type="button">Newer</button>
-                <button id="activityNextBtn" class="btn" type="button">Older</button>
-            </div>
-        </section>
+                <section id="section-kpis" hidden>
+                    <div class="kpis">
+                        <div id="kpiEventsCard" class="kpi" hidden><div class="kpi-top">{{ __('panel.total_events') }}<span class="kpi-icon">@include('panel.icon', ['name' => 'calendar'])</span></div><span class="kpi-num" id="kpiEvents">—</span><span class="muted small" id="kpiEventsNote">Every event except cancelled ones.</span></div>
+                        <div id="kpiOrganizersCard" class="kpi" hidden><div class="kpi-top">{{ __('panel.total_organizers') }}<span class="kpi-icon">@include('panel.icon', ['name' => 'users'])</span></div><span class="kpi-num" id="kpiOrganizers">—</span><span class="muted small">Accounts holding the organizer role.</span></div>
+                        <div id="kpiOrdersCard" class="kpi" hidden><div class="kpi-top">{{ __('panel.total_orders') }}<span class="kpi-icon">@include('panel.icon', ['name' => 'cart'])</span></div><span class="kpi-num" id="kpiOrders">—</span><span class="muted small">Paid orders across the platform.</span></div>
+                        <div id="kpiRevenueCard" class="kpi" hidden><div class="kpi-top">{{ __('panel.gross_revenue') }}<span class="kpi-icon">@include('panel.icon', ['name' => 'wallet'])</span></div><span class="kpi-num" id="kpiRevenue">—</span><span class="muted small" id="kpiRevenueNote">Paid orders only, before the platform fee.</span></div>
+                        <div id="kpiSkel" class="skel-card" aria-hidden="true" hidden><div class="skel skel-line skel-w60"></div><div class="skel skel-line skel-w80"></div></div>
+                    </div>
+                </section>
 
-        {{-- OD-047: "connect me as staff" requests from the scanner app, platform-wide. Stays hidden without the
-             platform-wide staff.manage grant (the list answers 403). Organizers answer requests for their own events. --}}
-        <section id="section-connect" class="panel" hidden>
-            <h3>Staff connect requests</h3>
-            <p class="muted small">People who signed in to the scanner app and tapped the connect button. Approve one with an event code and one of that event's gates: the phone that asked then sets itself up. To cancel someone who is already connected, revoke their assignment below.</p>
-            <p id="connectInfo" class="muted small"></p>
-            <div class="scroll">
-                <table class="table" id="connectTable">
-                    <thead><tr><th>Person</th><th>Phone</th><th>Code</th><th>Asked for</th><th>Status</th><th>Actions</th></tr></thead>
-                    <tbody id="connectBody">
-                        {{-- Skeleton rows (audit #1): shown until the first fetch resolves; see usersBody. --}}
-                        <tr class="skel-row" aria-hidden="true"><td colspan="6"><div class="skel skel-line"></div></td></tr>
-                        <tr class="skel-row" aria-hidden="true"><td colspan="6"><div class="skel skel-line"></div></td></tr>
-                        <tr class="skel-row" aria-hidden="true"><td colspan="6"><div class="skel skel-line"></div></td></tr>
-                    </tbody>
-                </table>
-            </div>
-            <div class="pager">
-                <button id="connectPrevBtn" class="btn" type="button">Newer</button>
-                <button id="connectNextBtn" class="btn" type="button">Older</button>
-            </div>
-        </section>
+                <section id="section-queues">
+                    <div class="section-head"><h2>{{ __('panel.pending_approvals') }}</h2><span class="muted small">{{ __('panel.pending_approvals_note') }}</span></div>
+                    <div class="grid2">
+                        <div id="queueApplicantsLive" class="queue-card" hidden>
+                            <div class="q-head"><b>@include('panel.icon', ['name' => 'user-plus'])Organizer applications</b><span class="badge" id="kpiApplicants">—</span></div>
+                            <p class="muted small" id="kpiApplicantsCard">Organizer applicants waiting for review · <span id="applicantsCount"></span> · <a href="/admin/organizer-applications">Open the queue</a></p>
+                        </div>
+                        <div id="queueApprovalsLive" class="queue-card" hidden>
+                            <div class="q-head"><b>@include('panel.icon', ['name' => 'check'])Event approvals</b><span class="badge" id="kpiApprovals">—</span></div>
+                            <p class="muted small" id="kpiApprovalsCard">Events waiting for approval and the opening fee · <span id="approvalsCount"></span> · <a href="/admin/event-approvals">Open the queue</a></p>
+                        </div>
+                        <div id="queuePayoutsLive" class="queue-card" hidden>
+                            <div class="q-head"><b>@include('panel.icon', ['name' => 'wallet'])Payout requests</b><span class="badge" id="payoutsCount">—</span></div>
+                            <p class="muted small">Organizers ask from their dashboard; the money is sent by hand, then marked processing → sent. <a href="/payout-requests">Open the queue</a></p>
+                        </div>
+                        <div id="queueRefundsLive" class="queue-card" hidden>
+                            <div class="q-head"><b>@include('panel.icon', ['name' => 'refund'])Refund requests</b><span class="badge" id="refundsCount">—</span></div>
+                            <p class="muted small">Buyers' refund requests. Approving refunds the paid order. <a href="/refund-requests">Open the queue</a></p>
+                        </div>
+                        <div id="queueApprovalsSkel" class="skel-card" aria-hidden="true" hidden><div class="skel skel-line skel-w60"></div><div class="skel skel-line skel-w80"></div></div>
+                        <div id="queueApplicantsSkel" class="skel-card" aria-hidden="true" hidden><div class="skel skel-line skel-w60"></div><div class="skel skel-line skel-w80"></div></div>
+                    </div>
+                </section>
 
-        <section id="section-staff" class="panel" hidden>
-            <h3>Staff assignments</h3>
-            <p id="staffInfo" class="muted small"></p>
-            <div class="scroll">
-                <table class="table" id="staffTable">
-                    <thead><tr><th>Staff</th><th>Event</th><th>Gate</th><th>Device</th><th>Status</th><th>Actions</th></tr></thead>
-                    <tbody id="staffBody">
-                        {{-- Skeleton rows (audit #1): shown until the first fetch resolves; see usersBody. --}}
-                        <tr class="skel-row" aria-hidden="true"><td colspan="6"><div class="skel skel-line"></div></td></tr>
-                        <tr class="skel-row" aria-hidden="true"><td colspan="6"><div class="skel skel-line"></div></td></tr>
-                        <tr class="skel-row" aria-hidden="true"><td colspan="6"><div class="skel skel-line"></div></td></tr>
-                    </tbody>
-                </table>
-            </div>
-            <div class="pager">
-                <button id="staffPrevBtn" class="btn" type="button">Newer</button>
-                <button id="staffNextBtn" class="btn" type="button">Older</button>
-            </div>
-        </section>
+                <section id="section-recent-orders" hidden>
+                    <div class="section-head"><h2>{{ __('panel.recent_orders') }}</h2><a class="small" href="#orders" data-goto="orders">{{ __('panel.view_all') }}</a></div>
+                    <div class="card table-card scroll">
+                        <table class="table"><thead><tr><th>Order</th><th>Date &amp; time</th><th>Event</th><th class="num">Tickets</th><th class="num">Amount</th><th>Status</th></tr></thead>
+                            <tbody id="recentOrdersBody"><tr class="skel-row" aria-hidden="true"><td colspan="6"><div class="skel skel-line"></div></td></tr></tbody></table>
+                    </div>
+                </section>
 
+                <section id="section-recent-scans" hidden>
+                    <div class="section-head"><h2>{{ __('panel.recent_scans') }}</h2><span class="muted small">Newest first, every event</span></div>
+                    <div class="card table-card scroll">
+                        <table class="table"><thead><tr><th>Ticket</th><th>Event · gate</th><th>Mode</th><th>Result</th><th>Date</th></tr></thead>
+                            <tbody id="recentScansBody"><tr class="skel-row" aria-hidden="true"><td colspan="5"><div class="skel skel-line"></div></td></tr></tbody></table>
+                    </div>
+                </section>
+
+                <section id="section-top-organizers" hidden>
+                    <div class="section-head"><h2>All organizers</h2><a class="small" href="#organizers" data-goto="organizers">{{ __('panel.view_all') }}</a></div>
+                    <div class="card table-card scroll">
+                        <table class="table"><thead><tr><th>Organizer</th><th>Status</th><th class="num">Events</th><th class="num">Orders</th><th class="num">Gross</th></tr></thead>
+                            <tbody id="dashOrganizersBody"></tbody></table>
+                    </div>
+                </section>
+
+                <section id="section-top-events" hidden>
+                    <div class="section-head"><h2>All events</h2><span id="dashEventsInfo" class="muted small"></span></div>
+                    <div class="card table-card scroll">
+                        <table class="table"><thead><tr><th>Event</th><th>Date &amp; time</th><th>Organizer · venue</th><th>Tickets</th><th>Status</th></tr></thead>
+                            <tbody id="dashEventsBody"></tbody></table>
+                    </div>
+                </section>
+
+                <section id="section-gateways" hidden>
+                    <div class="section-head"><h2>Payment gateways</h2><a class="small" href="/admin/payment-gateways">Managed on the Super Admin gateway page</a></div>
+                    <div class="card table-card scroll">
+                        <table class="table"><thead><tr><th>Gateway</th><th>Mode</th><th>Charge</th><th>Status</th></tr></thead>
+                            <tbody id="gatewaysBody"></tbody></table>
+                    </div>
+                </section>
+
+                <section id="section-roles" hidden>
+                    <div class="section-head"><h2>{{ __('panel.users_devices') }}</h2><a class="small" href="#users" data-goto="users">Backed by the live admin APIs</a></div>
+                    <div class="grid2">
+                        <div class="card"><h3>Roles in the system</h3><p class="muted small">The five roles that exist in code. A role is granted from Users &amp; roles.</p>
+                            <table class="table"><tbody>
+                                <tr><td><b>Super Admin</b></td><td class="muted">Everything, including payment gateways and the fee</td></tr>
+                                <tr><td><b>Admin</b></td><td class="muted">Only the sections their grants allow</td></tr>
+                                <tr><td><b>Organizer</b></td><td class="muted">Their own events, orders, staff and payouts</td></tr>
+                                <tr><td><b>Gate Staff</b></td><td class="muted">The scanner only — never a panel</td></tr>
+                                <tr><td><b>Customer / Guest</b></td><td class="muted">Buys tickets; guest orders are claimable after email verification</td></tr>
+                            </tbody></table></div>
+                        <div class="card"><h3>Scanner devices</h3><p class="muted small">Gate staff enter a one-time Gate Code in the scanner: account link, gate assignment and device registration happen automatically. Devices waiting for approval: <b id="devicesPending">—</b>.</p>
+                            <p><a class="btn small" href="#users" data-goto="users">Open devices</a></p></div>
+                    </div>
+                </section>
+
+                <section id="section-site">
+                    <div class="section-head"><h2>Public site</h2></div>
+                    <div class="grid2">
+                        <div class="queue-card"><b>Home page</b><p class="muted small">Texts, pictures, social links and featured events · <a href="/admin/homepage">Open the editor</a></p></div>
+                    </div>
+                </section>
+            </div>
+
+            {{-- ============================================================ Analytics (Coming Soon in the sample too) --}}
+            <div class="page" data-page="analytics" hidden>
+                <div class="page-head"><h1>{{ __('panel.analytics') }}</h1></div>
+                <div class="soon-card"><div class="q-head"><b>{{ __('panel.analytics') }}</b><span class="badge soon">{{ __('panel.coming_soon') }}</span></div><p class="muted">{{ __('panel.soon_analytics') }}</p><p class="muted small">Missing: an aggregates endpoint. The live counts are on the <a href="#dashboard" data-goto="dashboard">dashboard</a>.</p></div>
+            </div>
+
+            {{-- ============================================================ All organizers --}}
+            <div class="page" data-page="organizers" hidden>
+                <div class="page-head"><div><h1>{{ __('panel.all_organizers') }}</h1><p id="organizersInfo" class="muted"></p></div><a class="btn" href="/admin/organizer-applications">{{ __('panel.organizer_applications') }}</a></div>
+                <div class="card table-card scroll" id="section-organizers">
+                    <table class="table"><thead><tr><th>Organizer</th><th>Status</th><th class="num">Events</th><th class="num">Paid orders</th><th class="num">Gross</th><th>Joined</th></tr></thead>
+                        <tbody id="organizersBody"></tbody></table>
+                </div>
+                <div class="pager"><button id="organizersPrevBtn" class="btn" type="button">Previous</button><button id="organizersNextBtn" class="btn" type="button">Next</button></div>
+            </div>
+
+            {{-- ============================================================ Event approvals (decided here) --}}
+            <div class="page" data-page="approvals" hidden>
+                <div class="page-head"><div><h1>{{ __('panel.event_approvals') }}</h1><p class="muted">Pending requests to open an event, with the admin-set fee.</p></div><a class="btn" href="/admin/event-approvals">Open the full queue</a></div>
+                {{-- Phase 4 slice 1 (OD-037): record the manual fee payment, then approve, or reject. Same API calls
+                     as the full queue page (/admin/event-approvals), which keeps its status filter. --}}
+                <section id="section-approvals" class="panel" hidden>
+                    <p class="muted small">Record the manual payment first when the fee is above zero, then approve — the organizer can then publish. The fee flow stays manual: the organizer requests, an admin contacts them, the payment is sorted by talking, then approved here.</p>
+                    <p id="approvalsInfo" class="muted small"></p>
+                    <div class="scroll">
+                        <table class="table" id="approvalsTable">
+                            <thead><tr><th>When</th><th>Event</th><th>Organizer</th><th>Fee (৳)</th><th>Paid</th><th>Payment note</th><th>Status</th><th>Actions</th></tr></thead>
+                            <tbody id="approvalsBody">
+                                <tr class="skel-row" aria-hidden="true"><td colspan="8"><div class="skel skel-line"></div></td></tr>
+                                <tr class="skel-row" aria-hidden="true"><td colspan="8"><div class="skel skel-line"></div></td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="pager">
+                        <button id="approvalsPrevBtn" class="btn" type="button">Newer</button>
+                        <button id="approvalsNextBtn" class="btn" type="button">Older</button>
+                    </div>
+                </section>
+            </div>
+
+            {{-- ============================================================ All events --}}
+            <div class="page" data-page="events" hidden>
+                <div class="page-head"><div><h1>{{ __('panel.all_events') }}</h1><p id="eventsInfo" class="muted"></p></div></div>
+                <form id="eventsFilter" class="filters" autocomplete="off">
+                    <label>Status <select id="fEventStatus"><option value="">All, cancelled included</option><option value="draft">Draft</option><option value="published">Published</option><option value="cancelled">Cancelled</option></select></label>
+                    <label>Title or EV code <input id="fEventQ" class="input" type="text" maxlength="100"></label>
+                    <div class="actions"><button class="btn primary" type="submit">Show</button></div>
+                </form>
+                <div class="card table-card scroll" id="section-events">
+                    <table class="table"><thead><tr><th>Event</th><th>Date &amp; time</th><th>Organizer · venue</th><th>Tickets</th><th>Approval</th><th>Status</th><th></th></tr></thead>
+                        <tbody id="eventsBody"></tbody></table>
+                    <p class="table-note">Source: GET /api/admin/events — every event, cancelled ones included.</p>
+                </div>
+                <div class="pager"><button id="eventsPrevBtn" class="btn" type="button">Previous</button><button id="eventsNextBtn" class="btn" type="button">Next</button></div>
+            </div>
+
+            {{-- ============================================================ Ticket Design Studio (admin placement) --}}
+            <div class="page" data-page="studio" hidden>
+                <div class="page-head"><div><h1>{{ __('panel.ticket_studio') }}</h1><p class="muted">Pick an event, then open its Studio: themes, per-category design, header artwork and the admin-only full-page background.</p></div></div>
+                <form id="studioForm" class="card filters" autocomplete="off">
+                    <label>Event <select id="studioEvent" class="input"><option value="">Loading events…</option></select></label>
+                    <div class="actions"><button class="btn primary" type="submit">Open the Studio</button></div>
+                </form>
+                <p class="muted small">Needs the events.theme grant (Super Admin always). {{ __('panel.soon_studio_pdf') }}</p>
+            </div>
+
+            {{-- ============================================================ Orders --}}
+            <div class="page" data-page="orders" hidden>
+                <div class="page-head"><div><h1>{{ __('panel.orders') }}</h1><p id="ordersInfo" class="muted"></p></div></div>
+                <form id="ordersFilter" class="filters" autocomplete="off">
+                    <label>Status <select id="fOrderStatus"><option value="">All</option><option value="paid">Paid</option><option value="pending_payment">Awaiting payment</option><option value="payment_review">In review</option><option value="payment_failed">Payment failed</option><option value="expired">Expired</option><option value="cancelled">Cancelled</option><option value="refunded">Refunded</option></select></label>
+                    <label>Order or ticket code <input id="fOrderQ" class="input mono" type="text" maxlength="20" placeholder="OR-… or TK-…"></label>
+                    <div class="actions"><button class="btn primary" type="submit">Show</button></div>
+                </form>
+                <div class="card table-card scroll" id="section-orders">
+                    <table class="table"><thead><tr><th>Order</th><th>Date &amp; time</th><th>Event</th><th>Customer</th><th class="num">Tickets</th><th class="num">Amount</th><th>Status</th></tr></thead>
+                        <tbody id="ordersBody"></tbody></table>
+                </div>
+                <div class="pager"><button id="ordersPrevBtn" class="btn" type="button">Newer</button><button id="ordersNextBtn" class="btn" type="button">Older</button></div>
+            </div>
+
+            {{-- ============================================================ Platform fee settings --}}
+            <div class="page" data-page="fee" hidden>
+                <div class="page-head"><h1>{{ __('panel.platform_fee') }}</h1></div>
+                {{-- Portal QA #14 + DECISION-6 default (B-D4): the event-opening fee is admin-set through the existing
+                     platform-settings API (Super Admin only). No amount is invented: it stays at whatever an admin saved
+                     (0 = no fee set). The 10% platform fee is config, shown read-only. --}}
+                <section id="section-settings" class="panel" hidden>
+                    <h3>Event-opening fee</h3>
+                    <p class="muted small">Charged by hand when an organizer opens a new event: the organizer requests, an admin contacts them, the payment is sorted by talking, then the admin records it and approves. 0 means no fee is set.</p>
+                    <form id="feeForm" class="filters" autocomplete="off">
+                        <label>Event-opening fee (৳)
+                            <input id="feeInput" class="input" type="number" min="0" max="100000000" step="1" aria-label="Event-opening fee in taka">
+                        </label>
+                        <div class="actions"><button class="btn primary" type="submit">Save fee</button></div>
+                    </form>
+                    <p id="feeInfo" class="muted small"></p>
+                </section>
+                <section class="panel">
+                    <h3>Platform fee</h3>
+                    <p><span class="kpi-num" id="platformFeePercent">—</span></p>
+                    <p class="muted small">Taken first from each ticket sale, then the gateway charge; the rest is the organizer's. Read-only: it is set in the server configuration, not here. Shown to admins only — never on a public page.</p>
+                </section>
+            </div>
+
+            {{-- ============================================================ QR security rules (Coming Soon) --}}
+            <div class="page" data-page="qr-rules" hidden>
+                <div class="page-head"><h1>{{ __('panel.qr_rules') }}</h1></div>
+                <div class="soon-card"><div class="q-head"><b>{{ __('panel.qr_rules') }}</b><span class="badge soon">{{ __('panel.coming_soon') }}</span></div><p class="muted">{{ __('panel.soon_qr_rules') }}</p><p class="muted small">Missing: a rules model, table and list endpoint. Single admission itself is enforced by the scanner today: a ticket is admitted once, online or offline.</p></div>
+            </div>
+
+            {{-- ============================================================ Service charge (lives per gateway) --}}
+            <div class="page" data-page="service-charge" hidden>
+                <div class="page-head"><h1>{{ __('panel.service_charge') }}</h1></div>
+                <div class="card"><p>The service charge is set per payment gateway: whether the customer pays the gateway charge, and its percent. It lives on the gateway page, not here.</p>
+                    <p><a class="btn primary" href="/admin/payment-gateways">Open payment gateways</a></p>
+                    <p class="muted small">Super Admin only.</p></div>
+            </div>
+
+            {{-- ============================================================ Settings --}}
+            <div class="page" data-page="settings" hidden>
+                <div class="page-head"><h1>{{ __('panel.settings') }}</h1></div>
+                <form id="languageForm" class="card" autocomplete="off">
+                    <h3>{{ __('panel.language') }}</h3>
+                    <p class="muted small">{{ __('panel.language_note') }}</p>
+                    <div class="filters">
+                        <label>{{ __('panel.language') }}
+                            <select id="languageSelect" class="input">
+                                <option value="en" @selected(app()->getLocale() === 'en')>{{ __('panel.lang_en') }}</option>
+                                <option value="bn" @selected(app()->getLocale() === 'bn')>{{ __('panel.lang_bn') }}</option>
+                            </select>
+                        </label>
+                        <div class="actions"><button class="btn primary" type="submit">{{ __('panel.save_language') }}</button></div>
+                    </div>
+                </form>
+                <div class="card"><h3>Platform settings</h3><p class="muted small">The platform-settings store holds one value today: the event-opening fee, on <a href="#fee" data-goto="fee">{{ __('panel.platform_fee') }}</a>. No other setting exists, so none is shown.</p></div>
+            </div>
+
+            {{-- ============================================================ Users, roles & devices --}}
+            <div class="page" data-page="users" hidden>
+                <div class="page-head"><h1>{{ __('panel.users_devices') }}</h1></div>
+                <section id="section-users" class="panel" hidden>
+                    <h3>Users &amp; roles</h3>
+                    <form id="userSearch" class="filters" autocomplete="off">
+                        <label>Search
+                            <input id="qUser" class="input" type="text" placeholder="Name or email" aria-label="Search users">
+                        </label>
+                        <div class="actions"><button class="btn primary" type="submit">Search</button></div>
+                    </form>
+                    <p id="usersInfo" class="muted small"></p>
+                    <div class="scroll">
+                        <table class="table" id="usersTable">
+                            <thead><tr><th>Name</th><th>Email</th><th>Status</th><th>Roles</th><th>Joined</th><th>Change role</th></tr></thead>
+                            <tbody id="usersBody">
+                                <tr class="skel-row" aria-hidden="true"><td colspan="6"><div class="skel skel-line"></div></td></tr>
+                                <tr class="skel-row" aria-hidden="true"><td colspan="6"><div class="skel skel-line"></div></td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="pager">
+                        <button id="usersPrevBtn" class="btn" type="button">Newer</button>
+                        <button id="usersNextBtn" class="btn" type="button">Older</button>
+                    </div>
+                </section>
+
+                <section id="section-devices" class="panel" hidden>
+                    <h3>Devices</h3>
+                    <form id="deviceFilters" class="filters" autocomplete="off">
+                        <label>Status
+                            <select id="fDeviceStatus">
+                                <option value="">Everything</option>
+                                <option value="pending" selected>Pending</option>
+                                <option value="approved">Approved</option>
+                                <option value="revoked">Revoked</option>
+                            </select>
+                        </label>
+                        <div class="actions"><button class="btn primary" type="submit">Show</button></div>
+                    </form>
+                    <p id="devicesInfo" class="muted small"></p>
+                    <div class="scroll">
+                        <table class="table" id="devicesTable">
+                            <thead><tr><th>Name</th><th>Organizer</th><th>Status</th><th>Public key</th><th>Approved</th><th>Last seen</th><th>Actions</th></tr></thead>
+                            <tbody id="devicesBody">
+                                <tr class="skel-row" aria-hidden="true"><td colspan="7"><div class="skel skel-line"></div></td></tr>
+                                <tr class="skel-row" aria-hidden="true"><td colspan="7"><div class="skel skel-line"></div></td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="pager">
+                        <button id="devicesPrevBtn" class="btn" type="button">Newer</button>
+                        <button id="devicesNextBtn" class="btn" type="button">Older</button>
+                    </div>
+                </section>
+            </div>
+
+            {{-- ============================================================ Staff & scanners --}}
+            <div class="page" data-page="staff" hidden>
+                <div class="page-head"><h1>{{ __('panel.staff_scanners') }}</h1></div>
+                {{-- OD-047: "connect me as staff" requests from the scanner app, platform-wide. The SAME records the
+                     organizer's Staff Connection Requests inbox reads: answering here updates the organizer's view. --}}
+                <section id="section-connect" class="panel" hidden>
+                    <h3>Staff connect requests</h3>
+                    <p class="muted small">People who signed in to the scanner app and tapped the connect button. Approve one with an event code and one of that event's gates: the phone that asked then sets itself up. Organizers see the same requests for their own events. To cancel someone who is already connected, revoke their assignment below.</p>
+                    <p id="connectInfo" class="muted small"></p>
+                    <div class="scroll">
+                        <table class="table" id="connectTable">
+                            <thead><tr><th>Person</th><th>Phone</th><th>Code</th><th>Asked for</th><th>Status</th><th>Actions</th></tr></thead>
+                            <tbody id="connectBody">
+                                <tr class="skel-row" aria-hidden="true"><td colspan="6"><div class="skel skel-line"></div></td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="pager">
+                        <button id="connectPrevBtn" class="btn" type="button">Newer</button>
+                        <button id="connectNextBtn" class="btn" type="button">Older</button>
+                    </div>
+                </section>
+
+                <section id="section-staff" class="panel" hidden>
+                    <h3>Staff assignments</h3>
+                    <p id="staffInfo" class="muted small"></p>
+                    <div class="scroll">
+                        <table class="table" id="staffTable">
+                            <thead><tr><th>Staff</th><th>Event</th><th>Gate</th><th>Device</th><th>Status</th><th>Actions</th></tr></thead>
+                            <tbody id="staffBody">
+                                <tr class="skel-row" aria-hidden="true"><td colspan="6"><div class="skel skel-line"></div></td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="pager">
+                        <button id="staffPrevBtn" class="btn" type="button">Newer</button>
+                        <button id="staffNextBtn" class="btn" type="button">Older</button>
+                    </div>
+                </section>
+            </div>
+
+            {{-- ============================================================ Activity log --}}
+            <div class="page" data-page="activity" hidden>
+                <div class="page-head"><h1>{{ __('panel.activity_log') }}</h1></div>
+                <section id="section-activity" class="panel" hidden>
+                    <p id="activityInfo" class="muted small"></p>
+                    <div class="scroll">
+                        <table class="table" id="activityTable">
+                            <thead><tr><th>When</th><th>Action</th><th>Result</th><th>Actor</th><th>Resource</th></tr></thead>
+                            <tbody id="activityBody">
+                                <tr class="skel-row" aria-hidden="true"><td colspan="5"><div class="skel skel-line"></div></td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="pager">
+                        <button id="activityPrevBtn" class="btn" type="button">Newer</button>
+                        <button id="activityNextBtn" class="btn" type="button">Older</button>
+                    </div>
+                </section>
+            </div>
+            </div>
+        </div>
+    </div>
     @endif
     </section>
 </main>

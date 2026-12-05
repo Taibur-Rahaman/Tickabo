@@ -1,0 +1,263 @@
+<?php
+
+namespace App\Modules\Orders\Services;
+
+use App\Modules\Events\Models\Event;
+use App\Modules\Orders\Models\Order;
+use App\Modules\Validation\Models\ValidationEvent;
+use Carbon\CarbonImmutable;
+use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Phase 4 (Brief B §3C): the shared read spine behind both dashboards.
+ *
+ * The admin panel and the organizer dashboard read events, orders, revenue, ticket sales and gate scans through
+ * this one class, so the two panels can never compute the same number two different ways. Every method takes an
+ * organizer scope: null = platform-wide (Super Admin / Admin with a platform-wide grant), a list of organizer ids
+ * = only those organizers' events. Callers decide the scope from AccessControl; this class never decides access.
+ *
+ * Rules (the same ones OrganizerStatsController used before it moved here):
+ *  - revenue is the sum of PAID orders only (pending, failed, expired, review, cancelled and refunded add nothing);
+ *  - tickets sold is the inventory sold_quantity sum;
+ *  - tickets checked in is the count of distinct tickets with an authoritative valid scan (single admission);
+ *  - no number is ever invented: an empty platform reads as zeros, never as sample data.
+ * Read-only: nothing here writes, caches or copies state, so a change made in one panel shows in the other on its
+ * next read.
+ */
+final class SalesReadModel
+{
+    /** The time zone daily sales buckets use (the platform's events default to it). */
+    public const ZONE = 'Asia/Dhaka';
+
+    /**
+     * Headline counts for the scope.
+     *
+     * @param  list<string>|null  $scope
+     * @return array<string, int>
+     */
+    public function totals(?array $scope): array
+    {
+        $events = $this->events($scope);
+        $eventIds = (clone $events)->select('id');
+
+        $paid = DB::table('orders')->whereIn('event_id', $eventIds)->where('status', Order::STATUS_PAID);
+
+        return [
+            'events_total' => (clone $events)->count(),
+            'events_published' => (clone $events)->where('status', Event::STATUS_PUBLISHED)->count(),
+            'events_draft' => (clone $events)->where('status', Event::STATUS_DRAFT)->count(),
+            'events_cancelled' => (clone $events)->where('status', Event::STATUS_CANCELLED)->count(),
+            'events_upcoming' => (clone $events)->where('status', Event::STATUS_PUBLISHED)->where('starts_at', '>', now())->count(),
+            'orders_paid' => (clone $paid)->count(),
+            'revenue_paid_minor' => (int) (clone $paid)->sum('total_minor'),
+            'tickets_sold' => (int) DB::table('ticket_types')->whereIn('event_id', $eventIds)->sum('sold_quantity'),
+            'tickets_admitted' => (int) DB::table('validation_events')
+                ->whereIn('event_id', $eventIds)
+                ->where('result', ValidationEvent::RESULT_VALID)
+                ->whereNotNull('authoritative_ticket_id')
+                ->distinct()
+                ->count('authoritative_ticket_id'),
+        ];
+    }
+
+    /**
+     * The order rows both panels list (newest first), with the ticket count per order. The organizer list
+     * (GET /api/organizer/orders) and the admin list (GET /api/admin/orders) both use this query.
+     *
+     * @param  list<string>|null  $scope
+     */
+    public function ordersQuery(?array $scope): Builder
+    {
+        $tickets = DB::table('order_items')->selectRaw('COALESCE(SUM(quantity), 0)')->whereColumn('order_items.order_id', 'o.id');
+
+        return DB::table('orders as o')
+            ->join('events as e', 'e.id', '=', 'o.event_id')
+            // Task 28 (OD-035): a guest order has no users row. LEFT JOIN so it still lists, with the buyer's name and
+            // email in the same two fields an account order shows (the phone is not exposed here).
+            ->leftJoin('users as u', 'u.id', '=', 'o.user_id')
+            ->select(['o.id', 'o.public_code', 'o.status', 'o.total_minor', 'o.currency', 'o.created_at', 'o.paid_at',
+                'e.id as event_id', 'e.public_code as event_code', 'e.title as event_title',
+                DB::raw('COALESCE(u.name, o.buyer_name) as customer_name'), DB::raw('COALESCE(u.email, o.buyer_email) as customer_email')])
+            ->selectSub($tickets, 'ticket_count')
+            ->when($scope !== null, fn ($q) => $q->whereIn('e.organizer_id', $scope))
+            ->orderByDesc('o.created_at')->orderBy('o.id');
+    }
+
+    /** One order row as both panels present it. Never a QR credential, never the buyer's phone. */
+    public static function presentOrder(object $r): array
+    {
+        return [
+            'code' => $r->public_code, 'status' => $r->status, 'total_minor' => (int) $r->total_minor, 'currency' => $r->currency,
+            'tickets' => (int) ($r->ticket_count ?? 0),
+            'event' => ['id' => $r->event_id, 'code' => $r->event_code, 'title' => $r->event_title],
+            'customer' => ['name' => $r->customer_name, 'email' => $r->customer_email],
+            'created_at' => self::iso($r->created_at), 'paid_at' => self::iso($r->paid_at),
+        ];
+    }
+
+    /**
+     * Gross from paid orders per day for the last $days days (Asia/Dhaka calendar days, oldest first). Every day of
+     * the window is present, so a day with no sales reads 0 rather than being left out.
+     *
+     * @param  list<string>|null  $scope
+     * @return list<array{date: string, gross_minor: int, orders: int, tickets: int}>
+     */
+    public function dailyGross(?array $scope, int $days): array
+    {
+        $days = max(1, min(90, $days));
+        $today = CarbonImmutable::now(self::ZONE)->startOfDay();
+        $from = $today->subDays($days - 1);
+        $series = [];
+        for ($d = $from; $d <= $today; $d = $d->addDay()) {
+            $series[$d->format('Y-m-d')] = ['date' => $d->format('Y-m-d'), 'gross_minor' => 0, 'orders' => 0, 'tickets' => 0];
+        }
+
+        $rows = $this->ordersQuery($scope)
+            ->where('o.status', Order::STATUS_PAID)
+            ->whereRaw('COALESCE(o.paid_at, o.created_at) >= ?', [$from->utc()->format('Y-m-d H:i:s')])
+            ->get();
+        foreach ($rows as $r) {
+            // Bucketed in PHP so SQLite and MariaDB agree on the calendar day.
+            $day = Carbon::parse($r->paid_at ?? $r->created_at, 'UTC')->setTimezone(self::ZONE)->format('Y-m-d');
+            if (! isset($series[$day])) {
+                continue;
+            }
+            $series[$day]['gross_minor'] += (int) $r->total_minor;
+            $series[$day]['orders']++;
+            $series[$day]['tickets'] += (int) $r->ticket_count;
+        }
+
+        return array_values($series);
+    }
+
+    /**
+     * Ticket categories (ticket types) with their capacity and sales, per event, newest event first.
+     *
+     * @param  list<string>|null  $scope
+     * @return list<array<string, mixed>>
+     */
+    public function categories(?array $scope, int $limit = 50): array
+    {
+        return DB::table('ticket_types as tt')
+            ->join('events as e', 'e.id', '=', 'tt.event_id')
+            ->when($scope !== null, fn ($q) => $q->whereIn('e.organizer_id', $scope))
+            ->where('e.status', '!=', Event::STATUS_CANCELLED)
+            ->orderByDesc('e.starts_at')->orderBy('tt.name')
+            ->limit($limit)
+            ->get(['tt.id', 'tt.name', 'tt.status', 'tt.price_minor', 'tt.total_quantity', 'tt.sold_quantity', 'e.id as event_id', 'e.public_code', 'e.title'])
+            ->map(fn ($r) => [
+                'id' => $r->id, 'name' => $r->name, 'status' => $r->status, 'price_minor' => (int) $r->price_minor,
+                'total' => (int) $r->total_quantity, 'sold' => (int) $r->sold_quantity,
+                'event' => ['id' => $r->event_id, 'code' => $r->public_code, 'title' => $r->title],
+            ])->values()->all();
+    }
+
+    /**
+     * The latest gate scans (newest first). Ticket code, gate, result and mode — never a credential.
+     *
+     * @param  list<string>|null  $scope
+     * @return list<array<string, mixed>>
+     */
+    public function recentScans(?array $scope, int $limit = 10): array
+    {
+        return DB::table('validation_events as v')
+            ->join('events as e', 'e.id', '=', 'v.event_id')
+            ->join('gates as g', 'g.id', '=', 'v.gate_id')
+            ->leftJoin('tickets as t', 't.id', '=', 'v.ticket_id')
+            ->leftJoin('ticket_types as tt', 'tt.id', '=', 't.ticket_type_id')
+            ->when($scope !== null, fn ($q) => $q->whereIn('e.organizer_id', $scope))
+            ->orderByDesc('v.server_received_at')->orderBy('v.id')
+            ->limit(max(1, min(50, $limit)))
+            ->get(['v.id', 'v.result', 'v.mode', 'v.server_received_at', 'v.authoritative_ticket_id', 't.public_code as ticket_code',
+                'tt.name as ticket_type', 'g.name as gate_name', 'e.public_code as event_code', 'e.title as event_title'])
+            ->map(fn ($r) => [
+                'id' => $r->id,
+                'ticket' => $r->ticket_code,
+                'ticket_type' => $r->ticket_type,
+                'result' => $r->result,
+                'admitted' => $r->authoritative_ticket_id !== null,
+                'mode' => $r->mode,
+                'gate' => $r->gate_name,
+                'event' => ['code' => $r->event_code, 'title' => $r->event_title],
+                'at' => self::iso($r->server_received_at),
+            ])->values()->all();
+    }
+
+    /**
+     * Every organizer with its event count, paid orders and paid gross (admin only: platform-wide).
+     *
+     * @return array{data: list<array<string, mixed>>, total: int}
+     */
+    public function organizers(int $page, int $perPage): array
+    {
+        $events = DB::table('events')->selectRaw('COUNT(*)')->whereColumn('events.organizer_id', 'org.id');
+        $orders = DB::table('orders')->join('events', 'events.id', '=', 'orders.event_id')
+            ->whereColumn('events.organizer_id', 'org.id')->where('orders.status', Order::STATUS_PAID);
+        $query = DB::table('organizers as org')
+            ->select(['org.id', 'org.name', 'org.status', 'org.created_at'])
+            ->selectSub($events, 'events_count')
+            ->selectSub((clone $orders)->selectRaw('COUNT(*)'), 'orders_paid')
+            ->selectSub((clone $orders)->selectRaw('COALESCE(SUM(orders.total_minor), 0)'), 'gross_minor')
+            ->orderBy('org.created_at')->orderBy('org.id');
+        $total = (clone $query)->count();
+        $rows = $query->forPage($page, $perPage)->get();
+
+        return ['total' => $total, 'data' => $rows->map(fn ($r) => [
+            'id' => $r->id, 'name' => $r->name, 'status' => $r->status,
+            'events' => (int) $r->events_count, 'orders_paid' => (int) $r->orders_paid,
+            'gross_minor' => (int) $r->gross_minor, 'created_at' => self::iso($r->created_at),
+        ])->values()->all()];
+    }
+
+    /**
+     * Events with their organizer, capacity and sales. Unlike GET /api/admin/homepage/events this list INCLUDES
+     * cancelled events (with their status), so the admin's All Events page shows every event that exists.
+     *
+     * @param  list<string>|null  $scope
+     */
+    public function eventsQuery(?array $scope): Builder
+    {
+        $capacity = DB::table('ticket_types')->selectRaw('COALESCE(SUM(total_quantity), 0)')->whereColumn('ticket_types.event_id', 'e.id');
+        $sold = DB::table('ticket_types')->selectRaw('COALESCE(SUM(sold_quantity), 0)')->whereColumn('ticket_types.event_id', 'e.id');
+        $approval = DB::table('event_approval_requests')->select('status')->whereColumn('event_approval_requests.event_id', 'e.id')
+            ->orderByDesc('created_at')->limit(1);
+        $gates = DB::table('gates')->selectRaw('COUNT(*)')->whereColumn('gates.event_id', 'e.id')->where('gates.status', 'active');
+
+        return DB::table('events as e')
+            ->join('organizers as org', 'org.id', '=', 'e.organizer_id')
+            ->select(['e.id', 'e.public_code', 'e.title', 'e.venue', 'e.status', 'e.starts_at', 'e.ends_at', 'e.category', 'org.id as organizer_id', 'org.name as organizer_name'])
+            ->selectSub($capacity, 'capacity')
+            ->selectSub($sold, 'sold')
+            ->selectSub($approval, 'approval_status')
+            ->selectSub($gates, 'active_gates')
+            ->when($scope !== null, fn ($q) => $q->whereIn('e.organizer_id', $scope))
+            ->orderByDesc('e.starts_at')->orderBy('e.id');
+    }
+
+    public static function presentEvent(object $r): array
+    {
+        $ends = $r->ends_at ? Carbon::parse($r->ends_at, 'UTC') : null;
+
+        return [
+            'id' => $r->id, 'code' => $r->public_code, 'title' => $r->title, 'venue' => $r->venue,
+            'status' => $r->status, 'ended' => $ends !== null && $ends->isPast(), 'category' => $r->category,
+            'starts_at' => self::iso($r->starts_at), 'ends_at' => self::iso($r->ends_at),
+            'organizer' => ['id' => $r->organizer_id, 'name' => $r->organizer_name],
+            'capacity' => (int) $r->capacity, 'sold' => (int) $r->sold, 'active_gates' => (int) $r->active_gates,
+            'approval_status' => $r->approval_status,
+        ];
+    }
+
+    /** @param  list<string>|null  $scope */
+    private function events(?array $scope): \Illuminate\Database\Eloquent\Builder
+    {
+        return Event::query()->when($scope !== null, fn ($q) => $q->whereIn('organizer_id', $scope));
+    }
+
+    private static function iso(mixed $v): ?string
+    {
+        return $v ? Carbon::parse($v, 'UTC')->toIso8601ZuluString() : null;
+    }
+}

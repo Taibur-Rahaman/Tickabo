@@ -161,6 +161,11 @@ Route::withoutMiddleware('web')->group(function () {
 // bearer token. No session/cookie/CSRF middleware.
 Route::get('/organizer/events/{event}/theme', [\App\Modules\Tickets\Http\Controllers\TicketThemePageController::class, 'page'])->withoutMiddleware('web')->middleware('panel.shell')->name('organizer.event-theme.page');
 
+// Phase 4 (Brief B §3A): the admin placement of the Ticket Design Studio — the same Studio component as the organizer
+// page above, fed by the admin theme API (events.theme grant, incl. the admin-only background upload). Role separation
+// (OD-037): admins get their own page; the organizer page is never reused for them. Same shell pattern.
+Route::get('/admin/events/{event}/theme', [\App\Modules\Tickets\Http\Controllers\TicketThemePageController::class, 'adminPage'])->withoutMiddleware('web')->middleware('panel.shell')->name('admin.event-theme.page');
+
 // Task 27 (OD-034): Super Admin payment-gateway panel. Public shell with no data in it, like /organizer/history: it
 // signs in through /api/auth/login and reads /api/admin/payment-gateways with the bearer token, which only a Super
 // Admin can use. No session/cookie/CSRF middleware.

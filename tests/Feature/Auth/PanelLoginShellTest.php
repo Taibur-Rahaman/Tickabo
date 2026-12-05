@@ -49,6 +49,8 @@ class PanelLoginShellTest extends TestCase
         'organizer.dashboard.page' => ['/organizer-assets/dashboard.js', 'createForm'],
         'organizer.dashboard.event.page' => ['/organizer-assets/dashboard.js', 'createForm'],
         'organizer.event-theme.page' => ['/organizer-assets/event-theme.js', 'themeGrid'],
+        // Phase 4 (Brief B §3A): the admin placement of the same Studio component.
+        'admin.event-theme.page' => ['/organizer-assets/event-theme.js', 'themeGrid'],
         'admin.payment-gateways.page' => ['/admin-assets/payment-gateways.js', 'editForm'],
         'admin.login.page' => ['/admin-assets/admin-login.js', null], // the admin sign-in itself: no panel part
     ];
@@ -94,6 +96,7 @@ class PanelLoginShellTest extends TestCase
             'organizer.dashboard.page' => ['/organizer', $this->owner],
             'organizer.dashboard.event.page' => ['/organizer/events/'.$e->public_code, $this->owner],
             'organizer.event-theme.page' => ["/organizer/events/{$e->id}/theme", $this->owner],
+            'admin.event-theme.page' => ["/admin/events/{$e->id}/theme", $this->super],
             'admin.payment-gateways.page' => ['/admin/payment-gateways', $this->super],
             'admin.login.page' => ['/admin/login', $this->super],
         ];

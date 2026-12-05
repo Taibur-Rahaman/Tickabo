@@ -1,4 +1,9 @@
-/* Tickabo organizer dashboard (Phase 3.3). Vanilla JS, no build step.
+/* Tickabo organizer dashboard (Phase 4 wholesale panel, Brief B §3B; first built in Phase 3.3). Vanilla JS, no build step.
+ *
+ * Phase 4: the new console from the approved organizer sample — sidebar pages (#hash on /organizer), top bar, KPI
+ * cards, 30-day sales + ticket categories, events, recent orders, gate scan activity, the 7-step Create Event wizard,
+ * an Artwork & media tab, and a Staff Connection Requests inbox that answers requests (same records as the admin
+ * console). Every number is a live read from /api/organizer/*; nothing is sample data.
  *
  * One script serves both pages, /organizer and /organizer/events/{EV code}. Moving between them is done with
  * history.pushState. PATCH-13: the sign-in is the shared panel session (/panel-assets/session.js: token AES-GCM
@@ -18,7 +23,10 @@
     const PANEL = new URL(meta('tickabo-panel'), location.href).pathname.replace(/\/+$/, '');
     const EVENT_CODE = /^EV-[A-HJKMNP-Z2-9]{6}$/;
     const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    const TABS = ['types', 'gates', 'codes', 'staff', 'orders', 'scans', 'theme', 'gateways'];
+    const TABS = ['types', 'gates', 'codes', 'staff', 'orders', 'scans', 'artwork', 'theme', 'gateways'];
+    const PAGES = ['dashboard', 'analytics', 'events', 'create', 'types', 'studio', 'seating', 'orders', 'attendees', 'checkin', 'coupons', 'promotions', 'revenue', 'team', 'settings'];
+    // The 7-step Create Event wizard: steps 1-2 are the create form; the rest are event-page tabs.
+    const WIZARD = ['gates', 'artwork', 'types', 'theme', 'gateways', 'publish'];
 
     const S = {
         token: null, me: null, organizer: false, events: [],
@@ -28,6 +36,7 @@
         staffPage: 1, ordersPage: 1, ticketsPage: 1, scansPage: 1,
         connectCode: '',     // OD-047: the code typed to find a connect request; sent again with the answer
         inboxCode: '',       // Phase 4: the same code, for the dashboard inbox across all own events
+        page: 'dashboard', allOrdersPage: 1, allOrdersLast: 1, wizard: null,
         catalogue: null,
         connectTimer: null,  // Admin–organizer sync (Phase 4, p4-4): the staff-tab poll; null when it is not running
         themeData: null,     // J1: the last GET …/ticket-theme body (classes + class_designs)
@@ -191,8 +200,20 @@
     // ------------------------------------------------------------------ sign-in, routing
 
     function show(view) {
-        ['login', 'dashboard', 'event'].forEach((v) => { $('view-' + v).hidden = v !== view; });
+        // The console (sidebar + top bar) holds both the dashboard pages and the event page; after a sign-out its
+        // markup is unmounted, so every element is looked up defensively.
+        const set = (id, hidden) => { const n = $(id); if (n) n.hidden = hidden; };
+        set('view-login', view !== 'login');
+        set('view-console', view === 'login');
+        set('view-dashboard', view !== 'dashboard');
+        set('view-event', view !== 'event');
         $('logoutBtn').hidden = view === 'login';
+        document.body.classList.toggle('console-on', view !== 'login');
+        document.querySelectorAll('.side-link').forEach((a) => {
+            if (view === 'dashboard' && a.dataset.page === S.page) a.setAttribute('aria-current', 'page');
+            else if (view === 'event' && a.dataset.page === 'events') a.setAttribute('aria-current', 'page');
+            else a.removeAttribute('aria-current');
+        });
     }
 
     // PATCH-13: the server answered 401, so this token is dead everywhere: drop it from the shared session too.
@@ -315,12 +336,14 @@
     // ------------------------------------------------------------------ dashboard
 
     async function openDashboard() {
+        S.page = pageFromHash();
         show('dashboard');
+        showPage(S.page);
         if (!S.me) {
             const me = await api('/auth/me');
             if (fail(me)) return;
             S.me = me.data.data || {};
-            $('who').textContent = S.me.name || S.me.email || '';
+            showWho(S.me);
             const orgs = (S.me.organizer_memberships || []).filter((o) => o.status === 'active');
             options('createOrg', orgs.map((o) => ({ value: o.id, label: o.name })));
             $('createOrgRow').hidden = orgs.length < 2;
@@ -328,8 +351,12 @@
         }
         const loaded = await loadEvents();
         if (loaded) await loadKpiStats();
+        if (loaded) await loadSales();
+        if (loaded) await loadRecentOrders();
+        if (loaded) await loadRecentScans();
         if (loaded) await loadPayouts();
         if (loaded) await loadInbox();
+        if (loaded) await loadPageData(S.page);
         if (loaded && !(S.me.organizer_memberships || []).some((o) => o.status === 'active')) {
             banner('Your organizer profile is not active, so new events cannot be created here.', 'warn');
         }
@@ -364,8 +391,17 @@
         $('kpiRevenue').textContent = money(s.revenue_paid_minor || 0);
         $('kpiSold').textContent = String(s.tickets_sold || 0);
         $('kpiUpcoming').textContent = String(s.events_upcoming || 0);
+        $('kpiOrders').textContent = String(s.orders_paid || 0);
+        $('kpiAdmitted').textContent = String(s.tickets_admitted || 0);
         $('kpiCheckin').textContent = (s.check_in_rate === null || s.check_in_rate === undefined)
             ? '—' : Math.round(s.check_in_rate * 100) + '%';
+        $('revGross').textContent = money(s.revenue_paid_minor || 0);
+        $('anOrders').textContent = String(s.orders_paid || 0);
+        $('anRevenue').textContent = money(s.revenue_paid_minor || 0);
+        $('anSold').textContent = String(s.tickets_sold || 0);
+        $('anAdmitted').textContent = String(s.tickets_admitted || 0);
+        $('anEvents').textContent = (s.events_published || 0) + ' · ' + (s.events_draft || 0) + ' · ' + (s.events_total || 0);
+        sideCount('navOrders', s.orders_paid || 0);
         return true;
     }
 
@@ -384,6 +420,7 @@
             const actions = el('div', { class: 'event-actions actions' }, publishButtons(e, loadEvents));
             actions.appendChild(manage);
             list.appendChild(el('li', { class: 'event' }, [
+                el('span', { class: 'event-thumb', 'aria-hidden': 'true', text: e.title }),
                 el('div', { class: 'event-main' }, [
                     el('h2', { class: 'event-title', text: e.title }),
                     el('div', { class: 'tags' }, [pill(e.public_code, 'mono')].concat(statusTags(e))),
@@ -393,6 +430,7 @@
             ]));
         });
         $('eventsEmpty').hidden = S.events.length > 0;
+        renderEventPages();
         options('payoutEvent', S.events.map((e) => ({ value: e.id, label: e.title })), 'Any event');
         const n = S.events.length;
         $('eventsInfo').textContent = n === 0 ? 'Nothing here yet.' : (n >= 100 ? 'Your 100 newest events.' : n + (n === 1 ? ' event' : ' events') + ', newest first.');
@@ -414,15 +452,15 @@
             } });
             if (fail(r)) return;
             $('createForm').reset();
-            if (await loadEvents()) {
-                await loadKpiStats(); // the new draft changes the event counts
-                // MISMATCH-047: creating the draft files its approval request automatically,
-                // so the banner says so (the create response carries the filed request).
-                const filed = r.data.data.approval_request && r.data.data.approval_request.status === 'pending';
-                banner('Draft created: ' + r.data.data.public_code + '. '
-                    + (filed ? 'An approval request was filed automatically. ' : '')
-                    + 'Open it to add ticket types and gates.', 'ok');
-            }
+            // MISMATCH-047: creating the draft files its approval request automatically,
+            // so the banner says so (the create response carries the filed request).
+            const filed = r.data.data.approval_request && r.data.data.approval_request.status === 'pending';
+            const code = r.data.data.public_code;
+            // Phase 4 wizard: steps 1-2 are done; step 2 continues with the gates on the new event's page.
+            await go(PANEL + '/events/' + code + '?wizard=gates');
+            banner('Draft created: ' + code + '. '
+                + (filed ? 'An approval request was filed automatically. ' : '')
+                + 'Now add the gates, then follow the steps.', 'ok');
         });
     }
 
@@ -578,7 +616,7 @@
         $('evMeta').textContent = '';
         if (!S.me) {
             const me = await api('/auth/me');
-            if (me.ok) { S.me = me.data.data || {}; $('who').textContent = S.me.name || S.me.email || ''; }
+            if (me.ok) { S.me = me.data.data || {}; showWho(S.me); }
         }
         const r = await api(eventApi());
         if (fail(r)) return;
@@ -592,7 +630,9 @@
         $('evMeta').textContent = range(e.starts_at, e.ends_at) + (e.venue ? ', ' + e.venue : '');
         $('evCategory').value = e.category || '';
         renderPublishCard();
-        await selectTab(S.tab);
+        S.wizard = WIZARD.indexOf(new URLSearchParams(location.search).get('wizard')) >= 0 ? new URLSearchParams(location.search).get('wizard') : null;
+        if (S.wizard) await wizardStep(S.wizard);
+        else { $('wizard').hidden = true; await selectTab(S.tab); }
     }
 
     /** Re-reads the open event (status + approval request) and re-renders its header + publish card. */
@@ -645,7 +685,7 @@
 
     const loaders = {
         types: loadTypes, gates: loadGatesTab, codes: loadCodes, staff: loadStaff,
-        orders: loadOrdersTab, scans: loadScansTab, theme: loadTheme, gateways: loadGateways,
+        orders: loadOrdersTab, scans: loadScansTab, artwork: loadArtwork, theme: loadTheme, gateways: loadGateways,
     };
 
     async function selectTab(name) {
@@ -792,8 +832,22 @@
 
     // ---- gates
 
+    /** OD-049 (Phase 3A lane): which gates admit which ticket category — read-only here. */
+    async function loadBindings() {
+        const r = await api(eventApi('/ticket-type-gates'));
+        if (!r.ok) { $('bindingsInfo').textContent = ''; rows('bindingsBody', [], 'Gate assignment is not available.', () => {}); return; }
+        const list = r.data.data || [];
+        rows('bindingsBody', list, 'No ticket categories yet.', (tr, b) => {
+            cell(tr, b.ticket_type.name);
+            cell(tr, b.gates.length ? b.gates.map((g) => g.name).join(', ') : pill('No gate yet', 'warn'));
+        });
+        const missing = list.filter((b) => !b.gates.length).length;
+        $('bindingsInfo').textContent = missing ? missing + (missing === 1 ? ' category has' : ' categories have') + ' no gate yet — the event cannot be published until every category has one.' : '';
+    }
+
     async function loadGatesTab() {
         if (!(await fetchGates())) return false;
+        await loadBindings();
         rows('gatesBody', S.gates, 'No gates yet. Add one for each entrance.', (tr, g) => {
             if (S.editingGate === g.id) {
                 const input = el('input', { class: 'input', type: 'text', maxlength: '100', value: g.name, 'aria-label': 'Gate name' });
@@ -964,17 +1018,18 @@
         await busy($('connectFind'), loadConnect);
     }
 
-    // ---- staff connection requests inbox (Phase 4, D-O10 — read-only)
+    // ---- staff connection requests inbox (Phase 4, Brief B §3B)
 
-    /** The same visible rows as the per-event Staff tab, across all of the organizer's own events. Re-read on
-        every dashboard open and on Refresh, so a request answered in the admin panel (or another tab) does not
-        sit stale here. DECISION-1 visibility is unchanged: a first-timer with no event and no code stays
-        invisible. This inbox never answers: Approve/Decline live in the event's Staff tab. */
+    /** The same visible rows as the per-event Staff tab and the admin console, across all of the organizer's own
+        events. Re-read on every open and on Refresh, so a request answered in the admin console (or another tab) does
+        not sit stale here. DECISION-1 visibility is unchanged (pending decision): a first-timer with no event and no
+        code stays invisible here. Approve / Decline call the existing per-event endpoints — the one shared record. */
     async function loadInbox() {
         const r = await api('/organizer/connect-requests' + (S.inboxCode ? '?code=' + encodeURIComponent(S.inboxCode) : ''));
         if (fail(r)) return false;
         const meta = r.data.meta || {};
         const list = r.data.data || [];
+        const own = S.events.filter((e) => e.status !== 'cancelled');
         rows('inboxBody', list, 'No connect requests are waiting.', (tr, c) => {
             cell(tr, el('span', {}, [c.user.name || 'Unknown', el('span', { class: 'sub', text: c.user.email || '' })]));
             const ev = c.requested_event || c.event;
@@ -983,14 +1038,75 @@
             cell(tr, c.code, 'mono');
             cell(tr, when(c.created_at), 'small');
             cell(tr, c.status === 'approved' ? 'Approved — waiting for the phone' : 'Waiting', 'small');
-            const open = document.createElement('td');
-            open.className = 'actions-cell';
-            if (ev) open.appendChild(el('a', { class: 'btn small', href: PANEL + '/events/' + ev.code, text: 'Open event', 'aria-label': 'Open ' + ev.title, on: { click: (e) => { e.preventDefault(); go(PANEL + '/events/' + ev.code); } } }));
-            tr.appendChild(open);
+            const actions = el('td', { class: 'actions-cell' });
+            if (c.status === 'approved') {
+                cell(tr, (c.gate && c.gate.name) || '', 'small');
+                const target = c.event || c.requested_event;
+                if (target) actions.appendChild(el('button', { class: 'btn small danger', type: 'button', text: 'Take back', on: { click: () => inboxDecline(c, target.id, true) } }));
+            } else {
+                // Gate picker: this event's active gates; a request with no event yet first needs one of your events.
+                const evPick = el('select', { class: 'input', 'aria-label': 'Event for ' + (c.user.name || 'this person') });
+                const gatePick = el('select', { class: 'input', 'aria-label': 'Gate for ' + (c.user.name || 'this person') });
+                const fillGates = async (eventId) => {
+                    gatePick.textContent = '';
+                    gatePick.appendChild(el('option', { value: '', text: eventId ? 'Loading gates…' : 'Pick an event' }));
+                    if (!eventId) return;
+                    const g = await api('/organizer/events/' + eventId + '/gates');
+                    const gates = g.ok ? (g.data.data || []).filter((x) => x.status === 'active') : [];
+                    gatePick.textContent = '';
+                    gatePick.appendChild(el('option', { value: '', text: gates.length ? 'Choose a gate' : 'Add a gate first' }));
+                    gates.forEach((x) => gatePick.appendChild(el('option', { value: x.id, text: x.name })));
+                    if (gates.length === 1) gatePick.value = gates[0].id;
+                };
+                const box = el('span', {});
+                if (!ev) {
+                    evPick.appendChild(el('option', { value: '', text: own.length ? 'Choose an event' : 'No events yet' }));
+                    own.forEach((e) => evPick.appendChild(el('option', { value: e.id, text: e.title })));
+                    evPick.addEventListener('change', () => fillGates(evPick.value));
+                    box.appendChild(evPick);
+                }
+                box.appendChild(gatePick);
+                cell(tr, box);
+                fillGates(ev ? ev.id : '');
+                const eventId = () => (ev ? ev.id : evPick.value);
+                actions.appendChild(el('button', { class: 'btn small primary', type: 'button', text: 'Approve', 'aria-label': 'Approve ' + (c.user.name || 'this person'), on: { click: () => inboxApprove(c, eventId(), gatePick.value) } }));
+                actions.appendChild(document.createTextNode(' '));
+                actions.appendChild(el('button', { class: 'btn small danger', type: 'button', text: 'Decline', 'aria-label': 'Decline ' + (c.user.name || 'this person'), on: { click: () => inboxDecline(c, eventId(), false) } }));
+            }
+            tr.appendChild(actions);
         });
-        $('inboxInfo').textContent = list.length === 0 ? '' : list.length + (list.length === 1 ? ' request' : ' requests') + ' waiting across your events.';
+        const waiting = list.filter((c) => c.status !== 'approved').length;
+        sideCount('navInbox', waiting);
+        $('inboxInfo').textContent = list.length === 0 ? '' : list.length + (list.length === 1 ? ' request' : ' requests') + ' across your events.';
         if (S.inboxCode && meta.code_found === false) banner('No waiting request has that code. Check it on the person\'s phone.', 'warn');
         return true;
+    }
+
+    async function inboxApprove(c, eventId, gateId) {
+        if (!eventId) { banner('Pick the event this person will work at.', 'warn'); return; }
+        if (!gateId) { banner('Choose the gate this person will scan at.', 'warn'); return; }
+        const body = { gate_id: gateId };
+        if (S.inboxCode) body.code = S.inboxCode;
+        const r = await api('/organizer/events/' + eventId + '/connect-requests/' + c.id + '/approve', { method: 'POST', body });
+        if (fail(r)) return;
+        S.inboxCode = '';
+        $('inboxCode').value = '';
+        if (await loadInbox()) banner('Approved ' + (c.user.name || 'the request') + '. Their phone finishes the setup by itself; the admin console shows the same answer.', 'ok');
+    }
+
+    async function inboxDecline(c, eventId, takeBack) {
+        if (!eventId) { banner('Pick the event this request is about first.', 'warn'); return; }
+        const who = c.user.name || 'this person';
+        const reason = await askReason(takeBack ? 'Take back the yes for ' + who + '?' : 'Decline ' + who + '?',
+            takeBack ? 'Their phone has not finished the setup yet, so nothing was granted. They can ask again.' : 'They are told the request was declined (not your reason) and can ask again.');
+        if (!reason) return;
+        const body = { reason };
+        if (S.inboxCode) body.code = S.inboxCode;
+        const r = await api('/organizer/events/' + eventId + '/connect-requests/' + c.id + '/decline', { method: 'POST', body });
+        if (fail(r)) return;
+        S.inboxCode = '';
+        $('inboxCode').value = '';
+        if (await loadInbox()) banner(takeBack ? 'Taken back. Nothing was granted.' : 'Request declined.', 'ok');
     }
 
     async function findInbox(ev) {
@@ -1351,6 +1467,349 @@
         });
     }
 
+    // ------------------------------------------------------------------ console pages (Phase 4 wholesale panel)
+
+    function pageFromHash() {
+        const name = (location.hash || '').slice(1);
+        return PAGES.indexOf(name) >= 0 ? name : 'dashboard';
+    }
+
+    function showPage(name) {
+        S.page = PAGES.indexOf(name) >= 0 ? name : 'dashboard';
+        document.querySelectorAll('#view-dashboard .page[data-page]').forEach((p) => { p.hidden = p.dataset.page !== S.page; });
+        document.querySelectorAll('.side-link').forEach((a) => {
+            if (a.dataset.page === S.page && route().name === 'dashboard') a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+        });
+    }
+
+    /** Loads what a page needs beyond the overview (lists that would be wasteful to fetch up front). */
+    async function loadPageData(name) {
+        if (name === 'orders') await loadAllOrders();
+        else if (name === 'checkin') await loadCheckin();
+        else if (name === 'team') await loadInbox();
+    }
+
+    /** Sidebar / "View all" / Create Event: a page of the dashboard, from anywhere in the panel. */
+    async function goPage(name) {
+        if (route().name === 'event' || location.pathname.replace(/\/+$/, '') !== PANEL) {
+            history.pushState({}, '', PANEL + '#' + name);
+            banner('');
+            await render();
+            window.scrollTo(0, 0);
+            return;
+        }
+        if (location.hash !== '#' + name) history.pushState({}, '', PANEL + '#' + name);
+        showPage(name);
+        window.scrollTo(0, 0);
+        await loadPageData(name);
+    }
+
+    function sideCount(id, n) {
+        const node = $(id);
+        if (!node) return;
+        node.textContent = String(n || 0);
+        node.hidden = !n;
+    }
+
+    function showWho(me) {
+        const name = me.name || me.email || '';
+        const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || 'O';
+        $('who').textContent = name;
+        ['topName', 'sideName', 'setName'].forEach((id) => { if ($(id)) $(id).textContent = name; });
+        ['topAvatar', 'sideAvatar'].forEach((id) => { if ($(id)) $(id).textContent = initials; });
+        if ($('setEmail')) $('setEmail').textContent = me.email || '';
+        if ($('setOrgs')) $('setOrgs').textContent = (me.organizer_memberships || []).map((o) => o.name + ' (' + o.status + ')').join(', ') || 'None';
+    }
+
+    function eventLink(e, tab, text, cls) {
+        const href = PANEL + '/events/' + e.public_code;
+        return el('a', { class: 'btn small ' + (cls || ''), href, text, 'aria-label': text + ' — ' + e.title, on: { click: (ev) => { ev.preventDefault(); if (tab) S.tab = tab; go(PANEL + '/events/' + e.public_code); } } });
+    }
+
+    /** The per-event tables on Ticket Design Studio, Attendees and QR Check-in, plus the overview's newest events. */
+    function renderEventPages() {
+        const live = S.events.filter((e) => e.status !== 'cancelled');
+        const dash = $('dashEventList');
+        dash.textContent = '';
+        S.events.slice(0, 3).forEach((e) => {
+            dash.appendChild(el('li', { class: 'event' }, [
+                el('span', { class: 'event-thumb', 'aria-hidden': 'true', text: e.title }),
+                el('div', { class: 'event-main' }, [
+                    el('h3', { class: 'event-title', text: e.title }),
+                    el('div', { class: 'tags' }, [pill(e.public_code, 'mono')].concat(statusTags(e))),
+                    el('p', { class: 'event-meta muted small', text: range(e.starts_at, e.ends_at) + (e.venue ? ', ' + e.venue : '') }),
+                ]),
+                el('div', { class: 'event-actions actions' }, [eventLink(e, null, 'Manage', '')]),
+            ]));
+        });
+        $('dashEventsEmpty').hidden = S.events.length > 0;
+        rows('studioBody', live, 'No events yet.', (tr, e) => {
+            cell(tr, el('span', {}, [e.title, el('span', { class: 'sub mono', text: e.public_code })]));
+            cell(tr, statusTags(e)[0]);
+            const a = cell(tr, '', 'actions-cell');
+            a.appendChild(el('a', { class: 'btn small primary', href: PANEL + '/events/' + e.id + '/theme', text: 'Open the Studio', 'aria-label': 'Open the Studio for ' + e.title }));
+            a.appendChild(eventLink(e, 'theme', 'Quick theme', ''));
+        });
+        rows('attendeesBody', live, 'No events yet.', (tr, e) => {
+            cell(tr, el('span', {}, [e.title, el('span', { class: 'sub mono', text: e.public_code })]));
+            cell(tr, statusTags(e)[0]);
+            cell(tr, range(e.starts_at, e.ends_at), 'small');
+            cell(tr, '', 'actions-cell').appendChild(eventLink(e, 'orders', 'Ticket holders', ''));
+        });
+        rows('checkinEventsBody', live, 'No events yet.', (tr, e) => {
+            cell(tr, el('span', {}, [e.title, el('span', { class: 'sub mono', text: e.public_code })]));
+            cell(tr, statusTags(e)[0]);
+            cell(tr, range(e.starts_at, e.ends_at), 'small');
+            const a = cell(tr, '', 'actions-cell');
+            a.appendChild(eventLink(e, 'scans', 'Scans', ''));
+            a.appendChild(eventLink(e, 'codes', 'Gate Codes', ''));
+        });
+    }
+
+    // ---- 30-day sales + ticket categories (GET /api/organizer/sales — the same read model as the admin console)
+
+    async function loadSales() {
+        const r = await api('/organizer/sales?days=30');
+        if (!r.ok) { $('salesInfo').textContent = 'Sales could not be read just now.'; return false; }
+        const d = r.data.data || {};
+        const series = d.series || [];
+        const max = series.reduce((m, p) => Math.max(m, p.gross_minor), 0);
+        const bars = $('salesBars');
+        bars.textContent = '';
+        series.forEach((p) => {
+            const bar = el('span', { class: 'chart-bar' + (p.gross_minor ? '' : ' zero'), title: p.date + ': ' + money(p.gross_minor) + ' · ' + p.orders + ' orders' });
+            // Height through the CSSOM (CSP: no inline style attribute in markup).
+            bar.style.height = max ? Math.max(2, Math.round(p.gross_minor / max * 100)) + '%' : '0';
+            bars.appendChild(bar);
+        });
+        $('salesMax').textContent = money(max);
+        $('salesMid').textContent = max ? money(Math.round(max / 2)) : '';
+        const fmt = (iso) => { const t = new Date(iso + 'T00:00:00'); return isNaN(t) ? iso : t.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }); };
+        if (series.length) { $('salesFrom').textContent = fmt(series[0].date); $('salesTo').textContent = fmt(series[series.length - 1].date); }
+        $('salesTotal').textContent = money(d.total_minor || 0) + ' total';
+        $('anThirty').textContent = money(d.total_minor || 0);
+        const days = series.filter((p) => p.gross_minor > 0);
+        $('salesInfo').textContent = 'Daily gross from paid orders · ' + (series.length ? fmt(series[0].date) + ' – ' + fmt(series[series.length - 1].date) : '');
+        $('salesSummary').textContent = days.length
+            ? 'Sales landed on ' + days.length + (days.length === 1 ? ' day: ' : ' days: ') + days.slice(-4).map((p) => fmt(p.date) + ' — ' + money(p.gross_minor) + ' (' + p.orders + (p.orders === 1 ? ' order, ' : ' orders, ') + p.tickets + (p.tickets === 1 ? ' ticket)' : ' tickets)')).join('; ') + '. Every other day in the window is ৳0.'
+            : 'No paid orders in the last 30 days.';
+        renderCategories(d.categories || []);
+        return true;
+    }
+
+    function renderCategories(cats) {
+        const box = $('categoryList');
+        box.textContent = '';
+        if (!cats.length) { box.appendChild(el('p', { class: 'muted small', text: 'No ticket categories are set up yet. Add them on an event\'s Ticket types tab.' })); }
+        cats.slice(0, 8).forEach((c) => {
+            const meter = el('div', { class: 'meter' }, [el('span')]);
+            meter.firstChild.style.width = c.total ? Math.min(100, Math.round(c.sold / c.total * 100)) + '%' : '0';
+            box.appendChild(el('div', { class: 'cat-row' }, [
+                el('span', { class: 'cat-swatch', 'aria-hidden': 'true' }),
+                el('div', {}, [el('b', { text: c.name }), el('span', { class: 'sub muted small', text: money(c.price_minor) + ' · ' + c.event.title }), meter]),
+                el('div', { class: 'num' }, [el('b', { text: String(c.total) }), el('span', { class: 'sub muted small', text: c.sold + ' sold' })]),
+            ]));
+        });
+        rows('typesOverviewBody', cats, 'No ticket categories yet. Open an event and add its ticket types.', (tr, c) => {
+            cell(tr, el('span', {}, [c.event.title, el('span', { class: 'sub mono', text: c.event.code })]));
+            cell(tr, c.name + (c.status === 'inactive' ? ' (inactive)' : ''));
+            cell(tr, money(c.price_minor), 'num');
+            cell(tr, c.sold + ' / ' + c.total, 'num');
+            const ev = S.events.find((e) => e.id === c.event.id);
+            cell(tr, '', 'actions-cell').appendChild(ev ? eventLink(ev, 'types', 'Edit', '') : document.createTextNode(''));
+        });
+    }
+
+    // ---- recent orders, all orders (GET /api/organizer/orders, own events)
+
+    function orderStatusPill(status) {
+        return pill(label(status), status === 'paid' ? 'good' : (status === 'refunded' || status === 'payment_failed' || status === 'cancelled' ? 'bad' : 'quiet'));
+    }
+
+    async function loadRecentOrders() {
+        const r = await api('/organizer/orders?per_page=5');
+        if (!r.ok) { rows('recentOrdersBody', [], 'Orders could not be read just now.', () => {}); return false; }
+        rows('recentOrdersBody', r.data.data || [], 'No orders yet.', (tr, o) => {
+            cell(tr, o.code, 'mono');
+            cell(tr, when(o.paid_at || o.created_at), 'small');
+            cell(tr, (o.tickets || 0) + ' × ' + (o.event ? o.event.title : ''), 'small');
+            cell(tr, money(o.total_minor), 'num');
+            cell(tr, orderStatusPill(o.status));
+        });
+        return true;
+    }
+
+    async function loadAllOrders() {
+        const p = new URLSearchParams();
+        if ($('allOrdersStatus').value) p.set('status', $('allOrdersStatus').value);
+        if ($('allOrdersQ').value.trim()) p.set('q', $('allOrdersQ').value.trim());
+        p.set('page', String(S.allOrdersPage));
+        p.set('per_page', '25');
+        const r = await api('/organizer/orders?' + p.toString());
+        if (fail(r)) return false;
+        const meta = r.data.meta || {};
+        S.allOrdersLast = meta.last_page || 1;
+        $('allOrdersInfo').textContent = meta.total ? ('Page ' + S.allOrdersPage + ' of ' + S.allOrdersLast + ' · ' + meta.total + (meta.total === 1 ? ' order' : ' orders') + ', newest first') : 'No orders match.';
+        $('allOrdersPrev').disabled = S.allOrdersPage <= 1;
+        $('allOrdersNext').disabled = S.allOrdersPage >= S.allOrdersLast;
+        rows('allOrdersBody', r.data.data || [], 'No orders match.', (tr, o) => {
+            cell(tr, o.code, 'mono');
+            cell(tr, el('span', {}, [o.event ? o.event.title : '', el('span', { class: 'sub mono', text: o.event ? o.event.code : '' })]));
+            cell(tr, el('span', {}, [(o.customer && o.customer.name) || '', el('span', { class: 'sub', text: (o.customer && o.customer.email) || '' })]));
+            cell(tr, String(o.tickets || 0), 'num');
+            cell(tr, money(o.total_minor), 'num');
+            cell(tr, when(o.created_at), 'small');
+            cell(tr, orderStatusPill(o.status));
+        });
+        return true;
+    }
+
+    function topSearch(ev) {
+        ev.preventDefault();
+        $('allOrdersQ').value = $('topSearchInput').value.trim();
+        S.allOrdersPage = 1;
+        goPage('orders');
+    }
+
+    // ---- gate scans (GET /api/organizer/recent-scans — the same read model as the admin console)
+
+    const SCAN_RESULT = { valid: ['Valid — entered', 'good'], already_used: ['Already used — blocked', 'quiet'], invalid: ['Not a valid ticket', 'bad'], wrong_event: ['Wrong event', 'bad'], ticket_not_active: ['Ticket not active', 'bad'], review_required: ['Needs review', 'warn'], event_ended: ['Event ended', 'quiet'] };
+
+    function scanResult(v) { const x = SCAN_RESULT[v.result] || [v.result, 'quiet']; return pill(x[0], x[1]); }
+
+    async function loadRecentScans() {
+        const r = await api('/organizer/recent-scans?limit=6');
+        if (!r.ok) { rows('recentScansBody', [], 'Scans could not be read just now.', () => {}); return false; }
+        rows('recentScansBody', r.data.data || [], 'No gate scans yet.', (tr, v) => {
+            cell(tr, el('span', {}, [v.ticket || 'Unknown ticket', el('span', { class: 'sub', text: (v.ticket_type || '') + (v.gate ? ' · ' + v.gate : '') })]), 'mono');
+            cell(tr, (v.mode === 'offline' ? 'Scanned offline, synced' : 'Scanned online') + ' · ' + when(v.at), 'small');
+            cell(tr, scanResult(v));
+        });
+        return true;
+    }
+
+    async function loadCheckin() {
+        const r = await api('/organizer/recent-scans?limit=50');
+        if (fail(r)) return false;
+        rows('checkinBody', r.data.data || [], 'No gate scans yet.', (tr, v) => {
+            cell(tr, when(v.at), 'small');
+            cell(tr, el('span', {}, [v.ticket || 'Unknown ticket', el('span', { class: 'sub', text: v.ticket_type || '' })]), 'mono');
+            cell(tr, (v.event ? v.event.code : '') + ' · ' + (v.gate || ''), 'small');
+            cell(tr, v.mode === 'offline' ? 'Offline, synced' : 'Online', 'small');
+            cell(tr, scanResult(v));
+        });
+        return true;
+    }
+
+    // ---- artwork & media tab (OD-046 organizer artwork endpoints, this event only)
+
+    async function loadArtwork() {
+        const r = await api(eventApi('/artwork'));
+        if (fail(r)) return false;
+        const d = r.data.data || {};
+        $('artworkFor').textContent = 'Every Upload button below saves to ' + (d.title || '') + ' (' + (d.public_code || '') + ') only — it does not change any other event’s page or ticket.';
+        const ids = { header: 'artHeader', footer: 'artFooter', promo: 'artPromo' };
+        document.querySelectorAll('#panel-artwork form.slot').forEach((form) => {
+            const slot = form.dataset.slot;
+            const info = (d.slots || {})[slot] || {};
+            const rec = info.recommended;
+            $(ids[slot] + 'Size').textContent = rec ? (typeof rec === 'string' ? rec : (rec.width + ' × ' + rec.height + ' px')) : '';
+            const art = $(ids[slot]);
+            const old = art.querySelector('img');
+            if (old) old.remove();
+            if (info.url) art.prepend(el('img', { src: info.url, alt: '' }));
+            const status = art.querySelector('.status') || art.appendChild(el('span', { class: 'status muted small' }));
+            status.textContent = info.has_upload ? (info.url ? 'Uploaded' : 'Uploaded — shows publicly once the event is published') : 'No picture yet';
+            form.querySelector('[data-remove]').hidden = !info.has_upload;
+        });
+        return true;
+    }
+
+    async function uploadArtwork(form) {
+        const file = form.querySelector('input[type=file]').files[0];
+        if (!file) { banner('Choose a PNG or JPG first.', 'warn'); return; }
+        const data = new FormData();
+        data.append('image', file);
+        await busy(form, async () => {
+            const r = await api(eventApi('/artwork/' + form.dataset.slot), { method: 'POST', form: data });
+            if (fail(r)) return;
+            form.reset();
+            if (await loadArtwork()) banner('Picture uploaded for this event.', 'ok');
+        });
+    }
+
+    async function removeArtwork(form) {
+        if (!window.confirm('Remove this picture from this event?')) return;
+        const r = await api(eventApi('/artwork/' + form.dataset.slot), { method: 'DELETE' });
+        if (fail(r)) return;
+        if (await loadArtwork()) banner('Picture removed.', 'ok');
+    }
+
+    // ---- the 7-step Create Event wizard (steps 2-7 on the event page; ?wizard=<step>)
+
+    const WIZARD_HINT = {
+        gates: 'Step 2 · Date & venue: add the gates (entrances) where tickets are scanned. Which category enters at which gate is shown under the gate list.',
+        artwork: 'Step 3 · Artwork & media: header 1400×560, footer strip 1400×100, promo poster 1600×1000. Each upload is for this event only.',
+        types: 'Step 4 · Ticket types: General, VIP, VVIP, Premium, Early Bird — price, quantity and sale window for each.',
+        theme: 'Step 5 · Ticket design: pick the event’s one theme; each category keeps its own gradient. The full Studio is linked from Ticket Design Studio.',
+        gateways: 'Step 6 · Settings: the payment methods buyers can use and the home page category above. Coupons are Coming Soon; refund and check-in rules follow the platform’s.',
+        publish: 'Step 7 · Preview & publish: the event is reviewed first. Once approved, publish it from the Publishing card — it then appears on the public site exactly as buyers see it.',
+    };
+
+    async function wizardStep(step) {
+        S.wizard = step;
+        $('wizard').hidden = false;
+        const i = WIZARD.indexOf(step);
+        document.querySelectorAll('#wizardSteps li[data-step]').forEach((li) => {
+            const j = WIZARD.indexOf(li.dataset.step);
+            li.classList.toggle('done', j < i);
+            if (j === i) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
+        });
+        $('wizardHint').textContent = WIZARD_HINT[step] || '';
+        $('wizardBack').disabled = i <= 0;
+        $('wizardNext').textContent = i >= WIZARD.length - 1 ? 'Finish' : 'Next';
+        history.replaceState({}, '', PANEL + '/events/' + S.ev.code + '?wizard=' + step);
+        if (step === 'publish') {
+            await refreshEvent();
+            $('publishCard').scrollIntoView({ block: 'center' });
+            const e = S.ev.data;
+            if (e && e.status === 'published') {
+                const link = el('a', { class: 'btn small', href: '/events/' + e.public_code, target: '_blank', rel: 'noopener', text: 'Preview the public page' });
+                $('publishActions').appendChild(link);
+            }
+            return;
+        }
+        await selectTab(step);
+    }
+
+    async function wizardMove(delta) {
+        const i = WIZARD.indexOf(S.wizard) + delta;
+        if (i >= WIZARD.length) { leaveWizard(); banner('Wizard finished. Publish from the Publishing card once the event is approved.', 'ok'); return; }
+        if (i < 0) return;
+        await wizardStep(WIZARD[i]);
+    }
+
+    function leaveWizard() {
+        S.wizard = null;
+        $('wizard').hidden = true;
+        history.replaceState({}, '', PANEL + '/events/' + S.ev.code);
+    }
+
+    // ---- language (Settings): stored on the account, so it survives reload and re-login
+
+    async function saveLanguage(ev) {
+        ev.preventDefault();
+        const r = await api('/auth/me/locale', { method: 'PUT', body: { locale: $('languageSelect').value } });
+        if (fail(r)) return;
+        location.reload(); // the panel re-renders in the stored language
+    }
+
+    function toggleBell() {
+        const open = $('bellPanel').hidden;
+        $('bellPanel').hidden = !open;
+        $('bellBtn').setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+
     // ------------------------------------------------------------------ reason dialog
 
     /** Asks for a written reason (the API needs at least 3 characters). Resolves to the text, or null if cancelled. */
@@ -1449,6 +1908,28 @@
         $('bannerRemove').addEventListener('click', removeBanner);
 
         $('gatewaysForm').addEventListener('submit', saveGateways);
+
+        // Phase 4 console: sidebar pages, top bar, page lists, wizard, artwork, settings.
+        document.querySelectorAll('.side-link[data-page], [data-goto]').forEach((a) => a.addEventListener('click', (ev) => {
+            if (!S.token) return;
+            ev.preventDefault();
+            goPage(a.dataset.page || a.dataset.goto);
+        }));
+        $('consoleSignOut').addEventListener('click', logout);
+        $('topSearch').addEventListener('submit', topSearch);
+        $('bellBtn').addEventListener('click', toggleBell);
+        $('allOrdersFilter').addEventListener('submit', (ev) => { ev.preventDefault(); S.allOrdersPage = 1; loadAllOrders(); });
+        $('allOrdersPrev').addEventListener('click', () => { if (S.allOrdersPage > 1) { S.allOrdersPage--; loadAllOrders(); } });
+        $('allOrdersNext').addEventListener('click', () => { if (S.allOrdersPage < S.allOrdersLast) { S.allOrdersPage++; loadAllOrders(); } });
+        $('checkinRefresh').addEventListener('click', () => { banner(''); loadCheckin(); });
+        $('languageForm').addEventListener('submit', saveLanguage);
+        $('wizardBack').addEventListener('click', () => wizardMove(-1));
+        $('wizardNext').addEventListener('click', () => wizardMove(1));
+        $('wizardExit').addEventListener('click', leaveWizard);
+        document.querySelectorAll('#panel-artwork form.slot').forEach((form) => {
+            form.addEventListener('submit', (ev) => { ev.preventDefault(); uploadArtwork(form); });
+            form.querySelector('[data-remove]').addEventListener('click', () => removeArtwork(form));
+        });
     });
 
     // Admin–organizer sync (Phase 4, p4-4): coming back to this tab re-reads the shared state,
@@ -1457,7 +1938,7 @@
         document.addEventListener('visibilitychange', () => {
             if (document.hidden || !S.token) return;
             if (route().name === 'event') refreshEvent();
-            else { loadEvents(); loadPayouts(); }
+            else { loadEvents(); loadPayouts(); loadKpiStats(); loadInbox(); }
         });
     });
 
@@ -1465,6 +1946,7 @@
         $('loginForm').addEventListener('submit', login);
         $('logoutBtn').addEventListener('click', logout);
         window.addEventListener('popstate', () => { banner(''); render(); });
+        window.addEventListener('hashchange', () => { if (S.token && route().name === 'dashboard') { showPage(pageFromHash()); loadPageData(S.page); } });
         TickaboSession.start(enter, (msg) => {
             signedOut();
             if (msg) banner(msg === TickaboSession.refusal(403) ? 'This account cannot use the organizer panel. Sign in with an organizer account.' : msg, msg === TickaboSession.refusal(401) ? 'warn' : 'bad');
