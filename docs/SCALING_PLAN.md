@@ -11,7 +11,7 @@ Numbers marked ~ are estimates to verify with a load test (Phase 1), not measure
 ## 1. Where we are (verified, 2026-11-23)
 
 - Single server, single MySQL database, no Redis, no queues, no CDN, no separate worker.
-- Synchronous everything: `schedule:run` every minute drives reservation expiry.
+- Synchronous everything: `tickabo:run-due` every minute drives reservation expiry.
 - Deploy: manual zip upload via File Manager (no CI/CD, no Git deploy connected).
 - Mail: not configured — password-reset tokens are created but delivered nowhere.
 - Backups: **done 2026-11-24** — Hostinger daily automated backups at 22:20
@@ -83,8 +83,8 @@ must not kill a live event), OR multiple regions. Do not build this speculativel
 1. **Task 7 (Claude):** bootstrap commands (`tickabo:make-super-admin`,
    `tickabo:make-organizer`), device key update endpoint, `GET /api/scanner/assignments`
    + PWA picker. Removes all three phpMyAdmin workarounds found on launch day.
-2. **Prove the cron fires.** Create a Hostinger cron running `php artisan schedule:run`
-   every minute and verify reservation expiry actually runs (expiry is the only scheduled job;
+2. **Prove the cron fires.** Create a Hostinger cron running `php artisan tickabo:run-due`
+   every minute and verify reservation expiry actually runs (expiry is the load-bearing scheduled job;
    without it, unpaid reservations never release). If Hostinger cron will not fire reliably,
    switch the trigger to an external uptime monitor hitting a lightweight endpoint, or a
    1-minute cron on another host — decide on evidence, not hope.

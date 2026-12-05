@@ -43,6 +43,11 @@ class StaffAssignmentApiTest extends TestCase
         $this->assertDatabaseHas('audit_logs', ['action' => 'staff.revoked', 'resource_id' => $id]);
         $this->scan($staff, $dev, $event, $gate, $c2)->assertForbidden()->assertJson(['reason' => 'no_assignment_for_event']);
 
+        // The revoked row stays visible in the organizer's staff list, marked REVOKED with when it was revoked.
+        $this->actingAs($owner, 'sanctum')->getJson($base)->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $id)->assertJsonPath('data.0.status', 'revoked');
+        $this->assertNotNull($this->actingAs($owner, 'sanctum')->getJson($base)->json('data.0.revoked_at'));
+
         // Re-assigning reactivates the same (user, event, gate, device) row.
         $this->actingAs($owner, 'sanctum')->postJson($base, $this->body($staff, $gate, $dev))->assertCreated()->assertJsonPath('data.id', $id);
         $this->scan($staff, $dev, $event, $gate, $c2)->assertJson(['result' => 'valid']);
@@ -121,5 +126,13 @@ class StaffAssignmentApiTest extends TestCase
         $this->actingAs($admin, 'sanctum')->getJson("/api/admin/staff-assignments?event={$event->id}&user={$staff->id}")->assertOk()->assertJsonPath('meta.total', 1);
         $this->actingAs($admin, 'sanctum')->postJson("/api/admin/staff-assignments/{$assignment->id}/revoke", ['reason' => 'Device lost'])->assertOk()->assertJsonPath('data.status', 'revoked');
         $this->actingAs($admin, 'sanctum')->postJson("/api/admin/staff-assignments/{$assignment->id}/revoke", ['reason' => 'again'])->assertStatus(422);
+
+        // The revoked row stays visible in the admin list, marked REVOKED with when it was revoked,
+        // and the status filter finds it under revoked but not under active.
+        $this->actingAs($admin, 'sanctum')->getJson('/api/admin/staff-assignments')->assertOk()->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.0.id', $assignment->id)->assertJsonPath('data.0.status', 'revoked');
+        $this->assertNotNull($this->actingAs($admin, 'sanctum')->getJson('/api/admin/staff-assignments')->json('data.0.revoked_at'));
+        $this->actingAs($admin, 'sanctum')->getJson('/api/admin/staff-assignments?status=revoked')->assertOk()->assertJsonPath('meta.total', 1);
+        $this->actingAs($admin, 'sanctum')->getJson('/api/admin/staff-assignments?status=active')->assertOk()->assertJsonPath('meta.total', 0);
     }
 }

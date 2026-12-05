@@ -61,7 +61,7 @@ Use these when files or the database are lost or corrupted. Do it from hPanel
   happened after that backup** (the repo `main` branch is the source of
   truth; redeploy from it with the manual zip method in the deploy runbook).
 - Check the Laravel scheduler cron is still present
-  (`* * * * * /usr/bin/php .../tickabo/artisan schedule:run`). A files
+  (`* * * * * /usr/bin/php .../tickabo/artisan tickabo:run-due`). A files
   restore does not touch hPanel cron jobs, but verify anyway.
 - Tell the organizer(s) what was restored and to which point in time, so
   they know which orders/tickets may need re-checking.

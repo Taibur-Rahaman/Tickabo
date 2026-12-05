@@ -125,7 +125,7 @@ Authorization: Bearer <customer token>
 - Cancelling releases the inventory reservation and issues no tickets.
   No money moves, because no money was taken.
 - Unpaid orders also expire on their own: `tickabo:expire-reservations`
-  runs every minute from the Hostinger cron (`php artisan schedule:run`).
+  runs every minute from the Hostinger cron (`php artisan tickabo:run-due`).
   If a customer reports "I never paid", check whether the order already
   expired before doing anything.
 

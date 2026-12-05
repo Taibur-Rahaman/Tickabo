@@ -129,6 +129,7 @@ class PublishWorkflowTest extends TestCase
     {
         [$owner, $event] = $this->draftEvent();
         $this->addFreeType($owner, $event);
+        $this->bindGates($owner, $event); // OD-049: bound first, so the refusal below is the approval error
 
         // Unapproved: publish is refused and the event is invisible to the public.
         $this->actingAs($owner, 'sanctum')
@@ -166,6 +167,7 @@ class PublishWorkflowTest extends TestCase
         [$owner, $event] = $this->draftEvent();
         $this->addFreeType($owner, $event);
         $this->requestAndApprove($owner, $event);
+        $this->bindGates($owner, $event); // OD-049
         $this->actingAs($owner, 'sanctum')
             ->postJson("/api/organizer/events/{$event->id}/publish")->assertOk();
 

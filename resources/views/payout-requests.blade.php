@@ -21,6 +21,12 @@
 
 <div id="banner" class="banner" hidden></div>
 
+{{-- Admin nav (portal QA #14). Empty for visitors; the server fills it only for a signed-in Super Admin
+     or Admin (nav.js asks for it with the bearer <redacted> after sign-in). Admin links only, never another role's. --}}
+<div id="panelNav" class="panel-nav-slot" data-nav-source="server" {{ $navArea === 'admin' ? '' : 'hidden' }}>
+    @includeWhen($navArea === 'admin', 'nav.admin')
+</div>
+
 <main>
     <section id="view-login">
         <h2>Sign-in</h2>

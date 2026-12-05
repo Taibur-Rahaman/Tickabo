@@ -155,6 +155,7 @@ class HighTrafficReadinessTest extends TestCase
         $this->assertSame([], $this->listCodes()); // draft: cached as empty
 
         $this->requestAndApprove($owner, Event::findOrFail($id));
+        $this->bindGates($owner, Event::findOrFail($id)); // OD-049
         $code = $this->as($owner)->postJson("/api/organizer/events/{$id}/publish")->assertOk()->json('data.public_code');
         $this->assertSame([$code], $this->listCodes());
 

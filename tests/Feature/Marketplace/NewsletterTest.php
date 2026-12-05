@@ -13,6 +13,14 @@ class NewsletterTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // The endpoint answers in the request language; these tests assert the Bengali wording.
+        // withCredentials: JSON helpers send no cookies unless it is on (browser fetch does).
+        $this->withUnencryptedCookie('tickabo_locale', 'bn')->withCredentials();
+    }
+
     public function test_a_valid_email_is_subscribed_once(): void
     {
         $this->postJson('/api/newsletter/subscribe', ['email' => 'Reader@Example.com'])

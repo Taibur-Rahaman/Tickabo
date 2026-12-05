@@ -4,7 +4,7 @@
      Every text is $t['…'] (config/homepage.php, editable at /admin/homepage); nothing is typed into this file.
      No session, no cookie, no third-party request. --}}
 @php
-    use App\Modules\Marketplace\Support\Bangla;
+    use App\Modules\Marketplace\Support\Display;
 
     $x = fn (string $key): string => (string) ($t[$key] ?? '');          // one admin-editable text
     $has = fn (string $key): bool => ($t[$key] ?? '') !== '';             // an optional text that is not empty
@@ -64,7 +64,7 @@
     $socialMark = ['facebook' => 'Fb', 'youtube' => 'Yt', 'instagram' => 'Ig', 'linkedin' => 'In'];
 @endphp
 <!DOCTYPE html>
-<html lang="bn">
+<html lang="{{ app()->getLocale() }}">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -75,6 +75,8 @@
     <link rel="icon" type="image/svg+xml" href="/marketplace-assets/icon.svg">
     {{-- Self-hosted fonts (OFL, see fonts/OFL.txt). No third-party requests anywhere on the page. --}}
     <link rel="preload" href="/marketplace-assets/fonts/hind-siliguri-bengali-600-normal.woff2" as="font" type="font/woff2" crossorigin>
+    {{-- Design Track Phase 1, Step 1: platform design tokens (:root variables only — no visual change yet). --}}
+    <link rel="stylesheet" href="/css/design-tokens.css?v={{ $assetVersion }}">
     <link rel="stylesheet" href="/marketplace-assets/home.css?v={{ $assetVersion }}">
     <script src="/marketplace-assets/home.js?v={{ $assetVersion }}" defer></script>
 </head>
@@ -96,6 +98,13 @@
         </nav>
         <div class="header-actions">
             <button class="icon-btn" type="button" data-focus-search aria-label="{{ $x('nav.search_label') }}">{!! $icon['search'] !!}</button>
+            {{-- Phase 4 language: the switch. A plain link to /locale/{locale} sets the preference
+                 cookie server-side; home.js also persists it on the account when signed in here. --}}
+            @if (app()->getLocale() === 'bn')
+                <a class="btn btn-ghost hide-sm" href="{{ route('locale.switch', ['locale' => 'en', 'next' => request()->getRequestUri()]) }}" data-locale-switch="en" lang="en">{{ $x('lang.to_english') }}</a>
+            @else
+                <a class="btn btn-ghost hide-sm" href="{{ route('locale.switch', ['locale' => 'bn', 'next' => request()->getRequestUri()]) }}" data-locale-switch="bn" lang="bn">{{ $x('lang.to_bengali') }}</a>
+            @endif
             <a class="btn btn-ghost hide-sm" href="/account">{{ $x('nav.login') }}</a>
             <a class="btn btn-purple" href="/organizers">{{ $x('nav.signup') }}</a>
             {{-- A real menu: a native disclosure, so it opens with or without JavaScript. --}}
@@ -109,6 +118,11 @@
                     <a href="/organizers">{{ $x('nav.organizers') }}</a>
                     <a href="/#faq">{{ $x('nav.faq') }}</a>
                     <div class="menu-actions">
+                        @if (app()->getLocale() === 'bn')
+                            <a class="btn btn-ghost" href="{{ route('locale.switch', ['locale' => 'en', 'next' => request()->getRequestUri()]) }}" data-locale-switch="en" lang="en">{{ $x('lang.to_english') }}</a>
+                        @else
+                            <a class="btn btn-ghost" href="{{ route('locale.switch', ['locale' => 'bn', 'next' => request()->getRequestUri()]) }}" data-locale-switch="bn" lang="bn">{{ $x('lang.to_bengali') }}</a>
+                        @endif
                         <a class="btn btn-ghost" href="/account">{{ $x('nav.login') }}</a>
                         <a class="btn btn-purple" href="/organizers">{{ $x('nav.signup') }}</a>
                     </div>
@@ -197,7 +211,7 @@
     <div class="featured" data-slider aria-roledescription="carousel">
         @foreach ($slider as $si => $s)
             <div class="slide" data-slide id="slide-{{ $si }}" role="group" aria-roledescription="slide"
-                 aria-label="{{ Bangla::digits($si + 1) }} / {{ Bangla::digits(count($slider)) }}" @if ($si > 0) hidden @endif>
+                 aria-label="{{ Display::digits($si + 1) }} / {{ Display::digits(count($slider)) }}" @if ($si > 0) hidden @endif>
                 <div class="f-img"><img src="{{ $s['artwork']['header'] ?: $site_artwork['header'] }}" alt="" loading="{{ $si === 0 ? 'eager' : 'lazy' }}"></div>
                 <div class="f-body">
                     @if ($has('featured.badge'))<span class="f-badge">{{ $x('featured.badge') }}</span>@endif
@@ -219,7 +233,7 @@
     @if (count($slider) > 1)
         <div class="f-dots">
             @foreach ($slider as $si => $s)
-                <button type="button" data-slide-dot="{{ $si }}" aria-controls="slide-{{ $si }}" aria-label="{{ $x('featured.dot_label') }} {{ Bangla::digits($si + 1) }}" @class(['on' => $si === 0]) aria-current="{{ $si === 0 ? 'true' : 'false' }}"></button>
+                <button type="button" data-slide-dot="{{ $si }}" aria-controls="slide-{{ $si }}" aria-label="{{ $x('featured.dot_label') }} {{ Display::digits($si + 1) }}" @class(['on' => $si === 0]) aria-current="{{ $si === 0 ? 'true' : 'false' }}"></button>
             @endforeach
         </div>
     @endif
@@ -244,7 +258,7 @@
             @if ($q !== ''){{ $x('events.summary_search') }} “{{ $q }}” · @endif
             @if ($city !== ''){{ $x('events.summary_city') }} {{ $x('city.'.$city) }} · @endif
             @if ($active_category){{ $x('events.summary_category') }} {{ $catLabel($active_category) }} · @endif
-            {{ Bangla::count(count($grid)) }} {{ $x('events.summary_count') }}
+            {{ Display::count(count($grid)) }} {{ $x('events.summary_count') }}
             <a href="/#events">{{ $x('events.clear_filters') }}</a>
         </p>
     @endif
@@ -337,7 +351,7 @@
         <div class="cal-right" aria-live="polite">
             @foreach ($calendar['panels'] as $panel)
                 <div class="cal-day" data-panel="{{ $panel['key'] }}" @if ($panel['key'] !== $calendar['selected']) hidden @endif>
-                    <h3>{{ $panel['label'] }} <span class="cal-count">{{ Bangla::count(count($panel['events'])) }} {{ $x('calendar.count_word') }}</span></h3>
+                    <h3>{{ $panel['label'] }} <span class="cal-count">{{ Display::count(count($panel['events'])) }} {{ $x('calendar.count_word') }}</span></h3>
                     @foreach ($panel['events'] as $c)
                         <div class="cal-ev" data-state="{{ $c['state'] }}">
                             @if ($c['artwork']['promo'])
@@ -363,7 +377,7 @@
             @endforeach
             <div class="cal-day" data-panel-empty @if (in_array($calendar['selected'], array_column($calendar['panels'], 'key'), true)) hidden @endif>
                 @php($selDay = \Carbon\CarbonImmutable::parse($calendar['selected'], \App\Modules\Marketplace\Services\HomePage::DISPLAY_TZ))
-                <h3 data-empty-title>{{ Bangla::dayMonth($selDay) }}, {{ Bangla::weekday($selDay) }}</h3>
+                <h3 data-empty-title>{{ Display::dayMonth($selDay) }}, {{ Display::weekday($selDay) }}</h3>
                 <div class="cal-empty">{{ $x('calendar.empty') }}</div>
             </div>
         </div>
@@ -542,7 +556,7 @@
             </div>
         </div>
         <div class="foot-bottom">
-            <span>© {{ Bangla::digits(now()->year) }} {{ $x('footer.copyright') }}</span>
+            <span>© {{ Display::digits(now()->year) }} {{ $x('footer.copyright') }}</span>
         </div>
     </div>
 </footer>

@@ -5,15 +5,19 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex">
     <title>Tickabo · Admin dashboard</title>
-    {{-- Admin dashboard sample (Phase 3.4). Non-secret runtime config only. --}}
-    {{-- All data comes from the authenticated API after sign-in; the page itself holds nothing. --}}
-    {{-- Fix 3 (OD-043): what exists stays real. The two approval queues call their real queue APIs --}}
-    {{-- (Phase 3.1 / 3.2) and show a Coming Soon card ONLY when the API answers 404 (flow not merged --}}
-    {{-- yet); activity log + staff revocation are real sections on existing APIs. Only the validation --}}
-    {{-- override has no list API yet, so only it stays Coming Soon. --}}
+    {{-- Admin dashboard (Phase 4 slice 1: KPI cards + event-approvals queue section on the
+         existing Phase 3.4 shell). Non-secret runtime config only. All data comes from the
+         authenticated API after sign-in; the page itself holds nothing. No orders/revenue
+         figure is shown: there is no admin orders endpoint (D-A16), so that card is left
+         out rather than faked. Sign-in still does not persist across reloads — the token
+         lives in page JS memory only until the PATCH-13 login-shell + token handoff lands.
+         The two approval queues call their real queue APIs (Phase 3.1 / 3.2, both merged);
+         only the validation override has no list API yet, so it has no card on this page. --}}
     <meta name="tickabo-api" content="{{ $apiBase }}">
     <link rel="stylesheet" href="/history-assets/history.css">
     <link rel="stylesheet" href="/admin-assets/admin-dashboard.css">
+    <link rel="stylesheet" href="/panel-assets/nav.css">
+    <script src="/panel-assets/nav.js" defer></script>
     <script src="/admin-assets/admin-dashboard.js?v={{ $assetVersion }}" defer></script>
 </head>
 <body>
@@ -27,6 +31,13 @@
         <button id="logoutBtn" class="btn" type="button" hidden>Sign out</button>
     </div>
 </header>
+
+{{-- Phase 4 (shared nav): the shared admin nav. Empty for visitors; the server fills it only for a signed-in
+     Super Admin or Admin (nav.js asks for it with the bearer token after sign-in). Admin links only, never
+     another role's. Home in the nav goes back to the main website (ticket buying). --}}
+<div id="panelNav" class="panel-nav-slot" data-nav-source="server" {{ $navArea === 'admin' ? '' : 'hidden' }}>
+    @includeWhen($navArea === 'admin', 'nav.admin')
+</div>
 
 <div id="banner" class="banner" hidden></div>
 
@@ -44,22 +55,56 @@
 
     <section id="view-dashboard" hidden>
         <h2>Admin dashboard</h2>
-        <p class="muted small">Sample — the owner approves this page before the remaining sections are built. Sections you are not granted stay hidden.</p>
+        <p class="muted small">Live counts and queues from the platform. Sections you are not granted stay hidden.</p>
+
+        <section id="section-kpis" class="panel" hidden>
+            <h3>At a glance</h3>
+            <p class="muted small">Real counts from the live platform — a card hides when your account may not see that number. No orders or revenue figure is shown yet: there is no admin orders endpoint, so that card is left out rather than faked.</p>
+            <div class="soon-grid">
+                <div id="kpiEventsCard" class="soon-card" hidden><b>Events</b><span class="kpi-num" id="kpiEvents">—</span><span class="muted small">Not cancelled</span></div>
+                <div id="kpiOrganizersCard" class="soon-card" hidden><b>Organizers</b><span class="kpi-num" id="kpiOrganizers">—</span><span class="muted small">Accounts holding the organizer role</span></div>
+                <div id="kpiApprovalsCard" class="soon-card" hidden><b>Event approvals pending</b><span class="kpi-num" id="kpiApprovals">—</span><span class="muted small"><a href="/admin/event-approvals">Open the queue</a></span></div>
+                <div id="kpiApplicantsCard" class="soon-card" hidden><b>Organizer applicants pending</b><span class="kpi-num" id="kpiApplicants">—</span><span class="muted small"><a href="/admin/organizer-applications">Open the queue</a></span></div>
+                <div id="kpiSkel" class="skel-card" aria-hidden="true" hidden><div class="skel skel-line skel-w60"></div><div class="skel skel-line skel-w80"></div></div>
+            </div>
+        </section>
 
         <section id="section-queues" class="panel">
             <h3>Approval queues</h3>
-            <p class="muted small">Pending event approvals and organizer applicants, counted live from their queues. A queue shows Coming Soon only while its flow is not merged yet.</p>
+            <p class="muted small">Pending event approvals and organizer applicants, counted live from their queues.</p>
             <div class="soon-grid">
                 <div id="queueApprovalsLive" class="queue-card" hidden><b>Event approvals</b><p class="muted small"><span id="approvalsCount"></span> · <a href="/admin/event-approvals">Open the queue</a></p></div>
-                <div id="queueApprovalsSoon" class="soon-card"><b>Event approvals</b><span class="tag">Coming soon</span><p class="muted small">Requests to open an event, with the admin-set fee — Phase 3.1, not merged yet.</p></div>
                 <div id="queueApplicantsLive" class="queue-card" hidden><b>Organizer applicants</b><p class="muted small"><span id="applicantsCount"></span> · <a href="/admin/organizer-applications">Open the queue</a></p></div>
-                <div id="queueApplicantsSoon" class="soon-card"><b>Organizer applicants</b><span class="tag">Coming soon</span><p class="muted small">Organizer signups with ID proof — Phase 3.2, not merged yet.</p></div>
                 {{-- Skeleton loading placeholders (audit #1): grey pulsing blocks matching the
                      queue-card shape. loadQueues shows one per queue while its first fetch
-                     resolves and hides it on every exit path (live, Coming Soon, or no grant),
-                     so the Coming Soon card is never shown as a loading state. --}}
+                     resolves and hides it on every exit path (live or no grant),
+                     so no stale card is shown as a loading state. --}}
                 <div id="queueApprovalsSkel" class="skel-card" aria-hidden="true" hidden><div class="skel skel-line skel-w60"></div><div class="skel skel-line skel-w80"></div></div>
                 <div id="queueApplicantsSkel" class="skel-card" aria-hidden="true" hidden><div class="skel skel-line skel-w60"></div><div class="skel skel-line skel-w80"></div></div>
+            </div>
+        </section>
+
+        {{-- Phase 4 slice 1 (OD-037): the pending event-approval requests themselves, decided
+             here on the dashboard — record the manual fee payment, then approve, or reject.
+             Same API calls as the full queue page (/admin/event-approvals); that page stays
+             the full list with its status filter. --}}
+        <section id="section-approvals" class="panel" hidden>
+            <h3>Event approvals</h3>
+            <p class="muted small">Pending requests to open an event, with the admin-set fee. Record the manual payment first when the fee is above zero, then approve — the organizer can then publish. <a href="/admin/event-approvals">Open the full queue</a></p>
+            <p id="approvalsInfo" class="muted small"></p>
+            <div class="scroll">
+                <table class="table" id="approvalsTable">
+                    <thead><tr><th>When</th><th>Event</th><th>Organizer</th><th>Fee (৳)</th><th>Paid</th><th>Payment note</th><th>Status</th><th>Actions</th></tr></thead>
+                    <tbody id="approvalsBody">
+                        <tr class="skel-row" aria-hidden="true"><td colspan="8"><div class="skel skel-line"></div></td></tr>
+                        <tr class="skel-row" aria-hidden="true"><td colspan="8"><div class="skel skel-line"></div></td></tr>
+                        <tr class="skel-row" aria-hidden="true"><td colspan="8"><div class="skel skel-line"></div></td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="pager">
+                <button id="approvalsPrevBtn" class="btn" type="button">Newer</button>
+                <button id="approvalsNextBtn" class="btn" type="button">Older</button>
             </div>
         </section>
 
@@ -70,6 +115,19 @@
             <div class="soon-grid">
                 <div class="queue-card"><b>Home page</b><p class="muted small">Texts, pictures, social links and featured events · <a href="/admin/homepage">Open the editor</a></p></div>
             </div>
+        </section>
+
+        {{-- Portal QA #14: the event-opening fee (GET/PUT /api/admin/platform-settings, Super Admin only)
+             had an API but no UI anywhere. Super Admin only: anyone else gets 403 and the section stays hidden. --}}
+        <section id="section-settings" class="panel" hidden>
+            <h3>Platform settings</h3>
+            <form id="feeForm" class="filters" autocomplete="off">
+                <label>Event-opening fee (৳)
+                    <input id="feeInput" class="input" type="number" min="0" max="100000000" step="1" aria-label="Event-opening fee in taka">
+                </label>
+                <div class="actions"><button class="btn primary" type="submit">Save fee</button></div>
+            </form>
+            <p id="feeInfo" class="muted small"></p>
         </section>
 
         <section id="section-users" class="panel" hidden>
@@ -194,12 +252,6 @@
             </div>
         </section>
 
-        <section id="section-still-soon" class="panel">
-            <h3>Still coming</h3>
-            <div class="soon-grid">
-                <div class="soon-card"><b>Validation override</b><span class="tag">Coming soon</span><p class="muted small">Decide a validation event by hand when a scan is disputed. No list of validation events exists yet — the override itself works by validation-event ID — so this stays Coming Soon until that list is built.</p></div>
-            </div>
-        </section>
     </section>
 </main>
 </body>

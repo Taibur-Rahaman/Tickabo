@@ -41,6 +41,9 @@ final class PanelNavigation
     /** Pages that serve more than one role area, and the areas that may link to them. */
     private const SHARED_PAGES = [
         '/refund-requests' => [self::ADMIN, self::ORGANIZER],
+        // Portal QA #14: the payout queue is an admin page (its script calls the admin list only),
+        // but its path sits outside /admin, so it needs the shared-page allowance to be linkable.
+        '/payout-requests' => [self::ADMIN],
     ];
 
     /** @var array<string, true>|null static GET page paths that are registered, memoised per request */

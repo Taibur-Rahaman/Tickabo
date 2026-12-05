@@ -243,6 +243,7 @@ class OrganizerHistoryTest extends TestCase
         $this->as($this->hostA)->postJson("/api/organizer/events/{$draft}/ticket-types", ['name' => 'GA', 'price_minor' => 10000, 'total_quantity' => 10,
             'sale_starts_at' => now()->subHour()->toIso8601String(), 'sale_ends_at' => now()->addDays(19)->toIso8601String()])->assertCreated();
         $this->requestAndApprove($this->hostA, Event::findOrFail($draft));
+        $this->bindGates($this->hostA, Event::findOrFail($draft)); // OD-049
         $this->as($this->hostA)->postJson("/api/organizer/events/{$draft}/publish")->assertOk();
         $issued = $this->as($this->hostA)->postJson("/api/organizer/events/{$this->eventA->id}/gate-codes", ['gate_id' => $this->gateA->id])->assertCreated()->json('data');
         $staff = $this->user(Role::CUSTOMER);

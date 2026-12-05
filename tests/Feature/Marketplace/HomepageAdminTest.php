@@ -39,7 +39,10 @@ class HomepageAdminTest extends TestCase
     {
         $this->app['auth']->forgetGuards();
 
-        return $this->get('/'.$query)->assertOk()->getContent();
+        // The editor edits the Bengali copy, so these tests view the page in Bengali.
+        // withCredentials: JSON helpers send no cookies unless it is on (browser fetch does),
+        // and the tests below also read locale-dependent API answers in Bengali.
+        return $this->withUnencryptedCookie('tickabo_locale', 'bn')->withCredentials()->get('/'.$query)->assertOk()->getContent();
     }
 
     private function event(string $title, string $startsIn, array $attrs = []): Event
@@ -444,6 +447,9 @@ class HomepageAdminTest extends TestCase
 
     public function test_settings_are_read_through_one_place_and_survive_a_cold_cache(): void
     {
+        // The editor stores the Bengali copy; read it back in Bengali. (A plain setLocale would
+        // be overwritten by the middleware on the next request, which reads the cookie.)
+        $this->withUnencryptedCookie('tickabo_locale', 'bn')->withCredentials();
         $this->as($this->super)->putJson('/api/admin/homepage/texts', ['texts' => ['hero.title_1' => 'ক্যাশ পরীক্ষা']])->assertOk();
         $this->assertSame('ক্যাশ পরীক্ষা', HomepageContent::text('hero.title_1'));
         \Illuminate\Support\Facades\Cache::flush();

@@ -1,0 +1,93 @@
+/* Tickabo Design Tokens — Phase 1, Step 1 (Design Track)
+ * Machine-readable copy of design-track/phase-1/tokens.md (same values).
+ * Source of truth: config/design_tokens.php for brand / semantic / type /
+ * spacing / glass / contrast / A4 values; config/ticket_themes.php (the
+ * merged picker catalogue) for the 5 theme palettes and the asset specs.
+ * Loaded by the marketplace home page; later Phase 1 steps consume these
+ * variables in the Blade components, the ticket template config and the
+ * artwork-upload foundation. Fonts: Inter (English), Hind Siliguri (Bengali)
+ * — self-hosted only, no third-party requests. Brand: #101828 / #6941C6.
+ */
+:root {
+  /* Brand (tokens.md §1) */
+  --color-primary: #101828;
+  --color-accent: #6941C6;
+  --color-accent-soft: #F4F3FF;
+  --color-background: #F8FAFC;
+  --color-surface: #FFFFFF;
+  --color-border: #E4E7EC;
+  --color-text-muted: #667085;
+
+  /* Semantic (tokens.md §1) — unchanged, never re-tinted purple */
+  --color-success: #067647;
+  --color-error: #B42318;
+  --color-warning: #B54708;
+
+  /* 5 themes — 5 DISTINCT full layouts (1:1 with the owner images), not
+     gradient swaps. Colour columns are the merged picker catalogue
+     (config/ticket_themes.php, PR #42); gradient from/to are the General
+     blend (primary -> accent) — every other class gradient comes from
+     TicketThemes::gradientForClass() (tokens.md §3). */
+  --theme-purple-stub-primary: #7C3AED;
+  --theme-purple-stub-page: #1E0A38;
+  --theme-purple-stub-gradient-from: #7C3AED;
+  --theme-purple-stub-gradient-to: #A855F7;
+  --theme-purple-full-primary: #4C1D95;
+  --theme-purple-full-page: #FFFFFF; /* DEFAULT (OD-042) */
+  --theme-purple-full-gradient-from: #4C1D95;
+  --theme-purple-full-gradient-to: #A855F7;
+  --theme-maroon-gold-primary: #6B0F1A;
+  --theme-maroon-gold-page: #120608;
+  --theme-maroon-gold-gradient-from: #6B0F1A;
+  --theme-maroon-gold-gradient-to: #D4AF37;
+  --theme-red-black-primary: #B91C1C;
+  --theme-red-black-page: #0A0A0A;
+  --theme-red-black-gradient-from: #B91C1C;
+  --theme-red-black-gradient-to: #FACC15;
+  --theme-white-red-primary: #DC2626;
+  --theme-white-red-page: #FDFDFD;
+  --theme-white-red-gradient-from: #DC2626;
+  --theme-white-red-gradient-to: #111827;
+
+  /* Glass layer over the single background — VERY low opacity so the
+     background shows through (tokens.md §7). Default 0.12; the Studio
+     slider runs 0–0.30 and the resolution follows the live alpha. */
+  --glass-opacity: 0.12;
+
+  /* Text-colour resolution model (tokens.md §8): a resolved colour must hold
+     at EVERY sampled position of the text zone, never just at the midpoint.
+     Header text resolves on the class-gradient midpoint; body text on the
+     page surface, never on the banner average. */
+  --contrast-min: 4.5;                /* WCAG minimum: resolved colour vs every zone position */
+  --text-zone-gradient-samples: 11;   /* samples along a class gradient (t = 0..1) — the ONLY zone left */
+  --banner-luminance-grid: 20;        /* bannerLuminance 20x20 grid — feeds forEvent()'s text_color_on_header only, which no renderer reads */
+  --scrim-alpha-step: 0.05;           /* smallest alpha step searched */
+  --scrim-alpha-max: 0.90;            /* cap — above this, narrow the art or pick the other colour */
+  --stub-strip-overlay: 0.10;         /* stub ADMIT ONE strip span sits on 10% white */
+
+  /* Typography (tokens.md §4) */
+  --font-sans: 'Inter', system-ui, sans-serif;
+  --font-bengali: 'Hind Siliguri', 'Inter', sans-serif;
+  --text-title: 20px;
+  --text-heading: 16px;
+  --text-body: 14px;
+  --text-label: 13px;
+  --text-tc: 11px;
+  --text-footer: 10px;
+
+  /* Spacing / radii / shadows (tokens.md §5) */
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px;
+  --space-6: 24px; --space-8: 32px; --space-12: 48px;
+  --radius-sm: 6px; --radius-md: 10px; --radius-lg: 16px;
+  --shadow-card: 0 1px 3px rgba(16, 24, 40, .08);
+  --shadow-elevated: 0 8px 24px rgba(16, 24, 40, .12);
+  --focus-ring: 0 0 0 3px #F4F3FF;
+
+  /* A4 ticket geometry (tokens.md §6, FINAL A4 SPEC) */
+  --a4-width-mm: 210;
+  --a4-height-mm: 297;
+  --ticket-margin-mm: 10;          /* 28.35 pt */
+  --ticket-content-width-mm: 190;  /* ~538.6 pt, ~718 px @96dpi */
+  --header-slot-ratio: 2.5;        /* 1400x560 */
+  --footer-slot-ratio: 14;         /* 1400x100 */
+}

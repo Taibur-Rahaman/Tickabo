@@ -20,8 +20,9 @@ Related docs: `docs/BACKUP_RESTORE.md` (restore before/after a bad deploy),
 - **No composer and no terminal in hPanel.** All artisan commands run through a
   temporary one-time PHP script in `public/` (e.g. `run-cache.php`), loaded
   once in the browser, deleted immediately after.
-- **The cron is already set**: every-minute `artisan schedule:run` (proven
-  2026-11-23). Do not create a second one.
+- **The cron is already set**: every-minute `artisan tickabo:run-due` (proven
+  2026-11-23 as `schedule:run`; the runner replaced it 2026-12-03 because
+  `schedule:run` needs `proc_open`, disabled on Hostinger). Do not create a second one.
 - **9 backup folders sit in the app root** from the Task 7 deploy
   (`app.4636`, `bootstrap.9473`, `config.2302`, `database.408`, `docs.3841`,
   `public.5998`, `resources.3687`, `routes.4123`, `storage.2978`). They are not

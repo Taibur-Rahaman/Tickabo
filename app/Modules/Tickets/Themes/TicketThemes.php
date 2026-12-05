@@ -530,6 +530,34 @@ final class TicketThemes
     }
 
     /**
+     * Portal QA #6: the theme a ticket was sold with, frozen at issuance (TicketIssuer stores this
+     * on the ticket). The resolved theme + the banner path at that moment, so a later theme/banner
+     * change cannot alter an already-issued ticket.
+     *
+     * @return array{theme: array, banner_path: ?string}
+     */
+    public static function snapshotFor(?Event $event, ?string $class): array
+    {
+        return ['theme' => self::forEvent($event, $class), 'banner_path' => $event?->ticket_banner_path];
+    }
+
+    /**
+     * Portal QA #6: the look one ticket renders with — its sale-time snapshot when it has one,
+     * otherwise the event's live theme (tickets issued before snapshots existed, or with a snapshot
+     * that predates a field the renderer needs). Same shape as snapshotFor().
+     *
+     * @return array{theme: array, banner_path: ?string}
+     */
+    public static function forTicket(?array $snapshot, ?Event $event, ?string $class = null): array
+    {
+        if (is_array($snapshot['theme'] ?? null)) {
+            return ['theme' => $snapshot['theme'], 'banner_path' => $snapshot['banner_path'] ?? $event?->ticket_banner_path];
+        }
+
+        return self::snapshotFor($event, $class);
+    }
+
+    /**
      * OD-042 (Fix 2): the gradient for one ticket class, in the theme's own family — both stops are
      * mixes of the theme's primary + accent, so no class ever escapes the event's look. Shared by the
      * HTML ticket view and the PDF entry pass (Fix 1): both call this, so the download matches the view.

@@ -5,6 +5,7 @@ namespace App\Modules\Events\Services;
 use App\Modules\Audit\Services\AuditLogger;
 use App\Modules\Events\Models\Event;
 use App\Modules\Events\Models\EventApprovalRequest;
+use App\Modules\Events\Models\Gate;
 use App\Modules\Identity\Models\User;
 use App\Modules\Inventory\Models\TicketType;
 use App\Modules\Orders\Models\Order;
@@ -14,7 +15,9 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * Event edit / publish / unpublish / cancel. OD-017 (PM decision 2026-11-23):
- *  - publish needs at least one active ticket type with total_quantity > 0 and a sale window;
+ *  - publish needs at least one active ticket type with total_quantity > 0 and a sale window,
+ *    and at least one active gate (Phase 3A BASE, 2026-12-05: without a gate no staff can be
+ *    assigned and no Gate Code can be issued, so the event could never validate a ticket);
  *  - unpublish and cancel are blocked once anything is sold (and, here, while anything is reserved,
  *    so a pending payment cannot complete into a hidden or cancelled event);
  *  - cancelled is terminal: never public, never republished, never edited.
@@ -23,7 +26,7 @@ use Illuminate\Validation\ValidationException;
  */
 final class EventLifecycleService
 {
-    public function __construct(private readonly AuditLogger $audit, private readonly EventAdminCreated $adminCreated) {}
+    public function __construct(private readonly AuditLogger $audit, private readonly EventAdminCreated $adminCreated, private readonly TicketTypeGateService $gates) {}
 
     /** @param  array<string,mixed>  $changes  validated subset of title, venue, timezone, starts_at, ends_at, validation_grace_minutes, category */
     public function update(Event $event, User $actor, array $changes): Event
@@ -83,6 +86,13 @@ final class EventLifecycleService
             if (! $sellable) {
                 throw ValidationException::withMessages(['event' => 'Publishing needs at least one active ticket type with quantity above zero and a sale window.']);
             }
+            // OD-049: every sellable category needs at least one active gate before publishing.
+            // Placed right after the sellable check, so the existing error keys for the
+            // paid-gateway and approval failures below are unchanged.
+            $missing = $this->gates->missingBindings($event);
+            if ($missing !== []) {
+                throw ValidationException::withMessages(['ticket_type_gates' => 'Every ticket category needs at least one gate before publishing. Assign gates to: '.implode(', ', $missing).'.']);
+            }
             // Task 27 (OD-034): a paid event must offer a payment gateway (no silent fallback). Free-only events are unaffected.
             $paid = TicketType::query()->where('event_id', $event->id)->where('status', TicketType::STATUS_ON_SALE)
                 ->where('price_minor', '>', 0)->exists();
@@ -99,6 +109,15 @@ final class EventLifecycleService
                 if (! $approved) {
                     throw ValidationException::withMessages(['event' => 'This event needs platform approval before it can be published.']);
                 }
+            }
+            // Phase 3A BASE gates: a published event must have somewhere to scan. Without an
+            // active gate no staff can be assigned and no Gate Code can be issued, so the
+            // event could never validate a ticket. This stays at "at least one active gate":
+            // the per-category gate assignment (which gate each ticket category may enter
+            // through) is OD-049, separate work that strengthens this check — it must not
+            // be built here.
+            if (! Gate::query()->where('event_id', $event->id)->where('status', Gate::STATUS_ACTIVE)->exists()) {
+                throw ValidationException::withMessages(['gates' => 'Publishing needs at least one active gate. Add a gate for an entrance before publishing.']);
             }
             $event->forceFill(['status' => Event::STATUS_PUBLISHED])->save();
             $this->audit->record('event.published', 'success', $actor->id, 'event', $event->id);

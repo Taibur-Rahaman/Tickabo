@@ -39,6 +39,11 @@ final class HomePageController
             ]);
         }
 
+        // Phase 4 language: the demo preview is the old Task 22 sample view (hardcoded Bengali
+        // prose, sample events). It stays fully Bengali until it is translated; forcing the
+        // locale here keeps it consistent instead of half-English from the locale-aware card data.
+        app()->setLocale('bn');
+
         // v3: search by title or venue. Same listing query as GET /api/events (its own `q` filter), same 100-char cap.
         $q = $request->query('q');
         $q = is_string($q) ? trim(mb_substr($q, 0, 100)) : '';

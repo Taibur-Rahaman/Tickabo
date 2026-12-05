@@ -16,8 +16,26 @@
         b.hidden = !text;
     }
 
+    // Audit #3: in-flight GET deduplication. Concurrent callers of the same GET share one fetch;
+    // the key is cleared when the request settles, so a later call always fetches fresh. POSTs and
+    // PUTs are never deduped — each save/test carries its own payload.
+    const inflight = new Map();
+    let inflightCreds = null; // token the map's entries were fetched with
     async function api(path, opts) {
         opts = opts || {};
+        const method = opts.method || 'GET';
+        if (method !== 'GET') return doApi(path, opts);
+        const creds = S.token || '';
+        if (creds !== inflightCreds) { inflight.clear(); inflightCreds = creds; }
+        const key = method + ' ' + API + path;
+        const existing = inflight.get(key);
+        if (existing) return existing;
+        const p = doApi(path, opts).finally(() => { if (inflight.get(key) === p) inflight.delete(key); });
+        inflight.set(key, p);
+        return p;
+    }
+
+    async function doApi(path, opts) {
         const headers = { Accept: 'application/json' };
         if (S.token) headers.Authorization = 'Bearer ' + S.token;
         if (opts.body) headers['Content-Type'] = 'application/json';

@@ -3,6 +3,7 @@
 namespace Tests\Feature\Payments;
 
 use App\Modules\Events\Models\Event;
+use App\Modules\Events\Models\Gate;
 use App\Modules\Identity\Models\Role;
 use App\Modules\Identity\Models\User;
 use App\Modules\Inventory\Models\TicketType;
@@ -204,11 +205,14 @@ class EventGatewaySelectionTest extends TestCase
             TicketType::create(['event_id' => $event->id, 'name' => 'T', 'price_minor' => $price, 'currency' => 'BDT', 'total_quantity' => 10,
                 'max_per_order' => 2, 'status' => 'on_sale', 'is_complimentary' => $price === 0,
                 'sale_starts_at' => now()->subDay(), 'sale_ends_at' => now()->addDays(4)]);
+            // Phase 3A BASE gates: publish needs at least one active gate.
+            Gate::create(['event_id' => $event->id, 'name' => 'Gate A', 'status' => 'active']);
 
             return $event;
         };
 
         $paid = $draft(50000);
+        $this->bindGates($owner, $paid, 'Gate B'); // OD-049: bound first, so the refusal below is the gateway error
         $this->as($owner)->postJson("/api/organizer/events/{$paid->id}/publish")->assertUnprocessable()->assertJsonValidationErrors('payment_gateways');
         $this->assertSame(Event::STATUS_DRAFT, $paid->fresh()->status);
         $this->as($owner)->putJson("/api/organizer/events/{$paid->id}/payment-gateways", ['gateways' => ['paystation']])->assertOk();
@@ -217,6 +221,7 @@ class EventGatewaySelectionTest extends TestCase
 
         $free = $draft(0);
         $this->requestAndApprove($owner, $free);
+        $this->bindGates($owner, $free, 'Gate B'); // OD-049 (distinct name: the draft already created 'Gate A')
         $this->as($owner)->postJson("/api/organizer/events/{$free->id}/publish")->assertOk()->assertJsonPath('data.status', 'published');
     }
 

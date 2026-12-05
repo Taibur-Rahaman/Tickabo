@@ -586,6 +586,45 @@ class StaffConnectRequestTest extends TestCase
         $this->scan($b, $devB, $this->event, $this->gate2, $this->credential)->assertForbidden();
     }
 
+    // ------------------------------------------------------------------ the request ends with the assignment
+
+    public function test_revoking_a_connected_staff_member_marks_its_connect_request_revoked(): void
+    {
+        $connect = function (Gate $gate): array {
+            $person = $this->user(Role::CUSTOMER);
+            $phone = $this->phone();
+            $id = $this->ask($person, $phone, ['event_id' => $this->event->id])->json('data.id');
+            $this->approve($id, $gate)->assertOk();
+            $res = $this->finish($person, $phone, $id)->assertCreated();
+
+            return [$person, $phone, $id, $res->json('data.assignment_id')];
+        };
+
+        // The organizer removes the first one: the request itself turns revoked, the phone sees it, and the audit trail names it.
+        [$a, , $idA, $assignmentA] = $connect($this->gate);
+        $this->as($this->host)->postJson("/api/organizer/events/{$this->event->id}/staff/{$assignmentA}/revoke", ['reason' => 'Left early'])->assertOk();
+        $this->assertSame(StaffConnectRequest::STATUS_REVOKED, StaffConnectRequest::query()->findOrFail($idA)->status);
+        $this->as($a)->getJson('/api/scanner/connect-requests/current')->assertOk()->assertJsonPath('data.status', 'revoked');
+        $revoked = AuditLog::query()->where('action', 'staff.connect_revoked')->where('resource_id', $idA)->firstOrFail();
+        $this->assertSame($assignmentA, $revoked->metadata['assignment_id']);
+        $this->assertSame('Left early', $revoked->metadata['reason']);
+        $this->assertSame($this->host->id, $revoked->actor_user_id);
+        // The old request stays revoked; asking again starts a fresh pending one.
+        $this->ask($a, $this->phone(), ['event_id' => $this->event->id])->assertCreated()->assertJsonPath('data.status', 'pending');
+        $this->assertSame(StaffConnectRequest::STATUS_REVOKED, StaffConnectRequest::query()->findOrFail($idA)->status);
+        // Revoking the same assignment again is refused and records nothing more.
+        $this->as($this->host)->postJson("/api/organizer/events/{$this->event->id}/staff/{$assignmentA}/revoke", ['reason' => 'Again'])->assertUnprocessable();
+        $this->assertSame(1, AuditLog::query()->where('action', 'staff.connect_revoked')->count());
+
+        // An admin with the platform-wide grant removes the second one the same way.
+        [$b, , $idB, $assignmentB] = $connect($this->gate2);
+        $admin = $this->user(Role::ADMIN, null, ['staff.manage']);
+        $this->as($admin)->postJson("/api/admin/staff-assignments/{$assignmentB}/revoke", ['reason' => 'Complaint'])->assertOk();
+        $this->assertSame(StaffConnectRequest::STATUS_REVOKED, StaffConnectRequest::query()->findOrFail($idB)->status);
+        $this->as($b)->getJson('/api/scanner/connect-requests/current')->assertOk()->assertJsonPath('data.status', 'revoked');
+        $this->assertSame(2, AuditLog::query()->where('action', 'staff.connect_revoked')->count());
+    }
+
     // ------------------------------------------------------------------ admin
 
     public function test_an_admin_with_the_platform_grant_sees_every_request_and_approves_by_event_code(): void

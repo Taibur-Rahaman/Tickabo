@@ -2,6 +2,7 @@
 
 use App\Modules\Identity\Http\Middleware\AuthenticateDevice;
 use App\Modules\Identity\Http\Middleware\EnsureActiveUser;
+use App\Modules\Identity\Http\Middleware\SetLocale;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -15,6 +16,10 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // Phase 4 language: the request locale (?lang=, then the tickabo_locale cookie, else
+        // English) is set before anything renders. Global on purpose: the public pages run
+        // withoutMiddleware('web'), so a group middleware would never see them.
+        $middleware->append(SetLocale::class);
         $middleware->alias([
             'active' => EnsureActiveUser::class,
             'device' => AuthenticateDevice::class,

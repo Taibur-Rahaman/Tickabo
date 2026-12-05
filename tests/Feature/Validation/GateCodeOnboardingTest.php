@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Validation;
 
+use App\Modules\Audit\Models\AuditLog;
 use App\Modules\Events\Models\Event;
 use App\Modules\Events\Models\Gate;
 use App\Modules\Events\Models\GateCode;
@@ -146,6 +147,26 @@ class GateCodeOnboardingTest extends TestCase
             ->assertJsonPath('data.device.id', $device->id)->assertJsonPath('data.device_token', null);
         $this->assertSame(1, Device::query()->where('organizer_id', $this->event->organizer_id)->count());
         $this->assertSame(1, GateCode::findOrFail($issued['id'])->join_count);
+    }
+
+    public function test_a_server_without_a_snapshot_key_still_hands_the_phone_its_device(): void
+    {
+        // OD-050 (OD-047 "found, not changed", fixed): online-only deployments have no signing key. The join
+        // is saved before the ticket list is built, and the device token exists nowhere else, so the answer
+        // must still be a success: without a ticket list — never a 500 after the join.
+        config(['tickabo.offline.snapshot_signing_secret_key' => null]);
+        $issued = $this->issue();
+        $person = $this->user(Role::CUSTOMER);
+        $phone = $this->phone();
+
+        $res = $this->join($person, $issued['code'], $phone)->assertCreated()->assertJsonPath('data.snapshot', null);
+        $this->assertNotEmpty($res->json('data.device_token'));
+        $this->assertSame(1, AuditLog::query()->where('action', 'snapshot.issue_failed')->where('result', 'failure')->count());
+        $this->assertSame(1, StaffAssignment::query()->where('user_id', $person->id)->where('status', 'active')->count());
+
+        // The phone scans online straight away.
+        $dev = $this->deviceFrom($res, $phone);
+        $this->scan($person, $dev, $this->event, $this->gate, $this->credential)->assertOk()->assertJsonPath('result', 'valid');
     }
 
     public function test_the_phone_keeps_its_device_for_a_second_gate_and_the_key_is_verified_offline(): void

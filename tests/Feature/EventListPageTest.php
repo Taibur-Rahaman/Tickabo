@@ -285,7 +285,7 @@ class EventListPageTest extends TestCase
             $this->listEvent(sprintf('Crowd %02d', $i), '+'.($i + 1).' days');
         }
 
-        $home = $this->get('/');
+        $home = $this->withUnencryptedCookie('tickabo_locale', 'bn')->get('/');
         $home->assertOk()
             ->assertSee('<a href="'.route('events.page').'">পুরো তালিকা দেখুন</a>', false)
             ->assertDontSee('আসছে শীঘ্রই')

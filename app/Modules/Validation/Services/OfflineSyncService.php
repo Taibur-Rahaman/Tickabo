@@ -4,8 +4,10 @@ namespace App\Modules\Validation\Services;
 
 use App\Modules\Audit\Services\AuditLogger;
 use App\Modules\Events\Models\Event;
+use App\Modules\Events\Services\TicketTypeGateService;
 use App\Modules\Identity\Models\Device;
 use App\Modules\Identity\Models\User;
+use App\Modules\Identity\Services\AccessControl;
 use App\Modules\Tickets\Models\Ticket;
 use App\Modules\Tickets\Models\TicketCredential;
 use App\Modules\Validation\Models\SyncBatch;
@@ -23,9 +25,16 @@ use Illuminate\Support\Carbon;
  *  - If the ticket was already consumed centrally, the offline event is stored as a conflict
  *    (result already_used, needs_review) and audited. The first consumption recorded centrally stays
  *    authoritative; device clocks are never used on their own to overturn it (see OD-007 note in README).
+ *  - The authenticated submitter must be the staff member named in every event, active, and holding
+ *    tickets.validate for the event's organizer. Anything else is stored as rejected evidence and
+ *    consumes nothing — the client-supplied staff_user_id is never trusted on its own (online scans
+ *    enforce the same rule via ScanScope, including for organizers/customers with an assignment row).
  *  - Revoked devices: the batch is stored as quarantined evidence and can never consume a ticket.
  *  - OD-032: an offline "accepted" scan whose device time is after the event's ends_at + grace is stored as
  *    event_ended (rejected, needs_review) and consumes nothing. The server re-checks; the device clock alone never decides.
+ *  - OD-049: an offline "accepted" scan at a gate the ticket's category is not bound to is stored as
+ *    invalid / offline_accepted_wrong_gate (rejected, needs_review) and consumes nothing. The server
+ *    re-checks the binding; the device's gate_map alone never decides.
  */
 final class OfflineSyncService
 {
@@ -34,6 +43,8 @@ final class OfflineSyncService
         private readonly ScanScope $scope,
         private readonly TicketConsumption $consumption,
         private readonly AuditLogger $audit,
+        private readonly TicketTypeGateService $gates,
+        private readonly AccessControl $access,
     ) {}
 
     public function ingest(User $submitter, Device $device, array $batch): array
@@ -52,7 +63,7 @@ final class OfflineSyncService
         $results = [];
         $counts = ['accepted' => 0, 'conflict' => 0, 'rejected' => 0];
         foreach ($batch['events'] as $e) {
-            $outcome = $this->ingestOne($device, $syncBatch, $e, $snapshotOk ? $snapshot : null, $quarantine, $claimedSnapshotId);
+            $outcome = $this->ingestOne($submitter, $device, $syncBatch, $e, $snapshotOk ? $snapshot : null, $quarantine, $claimedSnapshotId);
             $results[] = $outcome;
             match ($outcome['outcome']) {
                 'accepted' => $counts['accepted']++,
@@ -82,11 +93,11 @@ final class OfflineSyncService
         return ['batch_id' => $syncBatch->id, 'status' => $syncBatch->status, 'results' => $results];
     }
 
-    private function ingestOne(Device $device, SyncBatch $syncBatch, array $e, ?array $snapshot, bool $quarantine, string $claimedSnapshotId): array
+    private function ingestOne(User $submitter, Device $device, SyncBatch $syncBatch, array $e, ?array $snapshot, bool $quarantine, string $claimedSnapshotId): array
     {
         $cid = $e['client_event_id'];
         if ($existing = ValidationEvent::query()->where('client_event_id', $cid)->first()) {
-            if ($existing->device_id !== $device->id) {
+            if ($existing->device_id !== $device->id || $existing->staff_user_id !== $submitter->id) {
                 return ['client_event_id' => $cid, 'outcome' => 'rejected', 'reason' => 'client_event_id_conflict'];
             }
 
@@ -117,8 +128,16 @@ final class OfflineSyncService
         ];
 
         // Gate checks, in order. Any failure stores the event for review and consumes nothing.
+        // Identity first: the submitter must be the staff member the event names, active, and
+        // holding tickets.validate for the event's organizer (online parity — ScanScope denies
+        // organizers/customers even with an assignment row). A revoked device is quarantined
+        // before any of this, so its evidence is kept under the quarantine outcome.
+        $eventOrganizerId = Event::query()->where('id', $e['event_id'])->value('organizer_id');
         $problem = match (true) {
             $quarantine => ['quarantined', 'device_revoked'],
+            $e['staff_user_id'] !== $submitter->id => ['rejected', 'submitter_mismatch'],
+            ! $submitter->isActive() => ['rejected', 'staff_inactive'],
+            ! $this->access->can($submitter, 'tickets.validate', $eventOrganizerId) => ['rejected', 'missing_permission'],
             $snapshot === null => ['rejected', 'snapshot_invalid'],
             ! $signatureOk => ['rejected', 'bad_device_signature'],
             ($snapshot['event_id'] ?? null) !== $e['event_id'] || ! in_array($e['gate_id'], $snapshot['gate_ids'] ?? [], true) => ['rejected', 'snapshot_scope_mismatch'],
@@ -146,6 +165,14 @@ final class OfflineSyncService
         }
         if ($ticket->event_id !== $e['event_id']) {
             return $this->store($base, ValidationEvent::RESULT_WRONG_EVENT, 'offline_accepted_wrong_event', 'rejected', true);
+        }
+
+        // OD-049: the server re-checks the category–gate binding; the device's "accepted" is not trusted
+        // here (an old snapshot has no gate_map, and a device clock/snapshot can be stale). A wrong-gate
+        // offline accept is stored as invalid (rejected, needs_review) and consumes nothing. Legacy
+        // events with no bindings keep the old behaviour.
+        if (! $this->gates->allowsGate($ticket, $e['gate_id'])) {
+            return $this->store($base, ValidationEvent::RESULT_INVALID, 'offline_accepted_wrong_gate', 'rejected', true);
         }
 
         // OD-032: the server re-checks the cutoff. The device decided with its own clock, which can drift or be set

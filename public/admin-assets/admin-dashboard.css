@@ -14,7 +14,7 @@
 .panel h3 { margin: 0 0 8px; }
 .soon-grid { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
 .soon-card { padding: 12px; border: 1px solid var(--line); border-radius: 8px; display: grid; gap: 6px; }
-.soon-card b { font-size: 1rem; }
+.kpi-num { font-size: 1.6rem; font-weight: 700; }
 .tag { display: inline-block; padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; font-size: .8rem; color: var(--muted); width: fit-content; }
 
 /* Skeleton loading placeholders (audit #1): grey pulsing blocks matching the queue-card

@@ -74,7 +74,9 @@ class PwaWireContractTest extends TestCase
         $entry = collect($data['tickets'])->firstWhere('h', $hash);
         $this->assertSame($ticket->public_code, $entry['code']);
         $this->assertFalse($entry['used']);
-        $this->assertSame(['h', 'code', 'type', 'used'], array_keys($entry), 'snapshot entries carry no personal data');
+        // OD-049: entries also carry type_id (a ticket-type UUID, not personal data) so the
+        // scanner can enforce the category–gate map offline.
+        $this->assertSame(['h', 'code', 'type', 'type_id', 'used'], array_keys($entry), 'snapshot entries carry no personal data');
 
         // 3. Signed event, exactly as queueEvent() builds it.
         $e = [

@@ -119,6 +119,7 @@ return [
         'organizer' => 'Organizer panel',
         'footer' => 'Footer and newsletter',
         'mobile' => 'Phone bottom bar',
+        'lang' => 'Language switch',
     ],
 
     /*
@@ -356,5 +357,10 @@ return [
         'mobile.search_label' => $t('Search button, read aloud', 'খুঁজুন', ['max' => 60]),
         'mobile.calendar' => $t('Calendar', 'ক্যালেন্ডার', ['max' => 30]),
         'mobile.account' => $t('Account', 'অ্যাকাউন্ট', ['max' => 30]),
+
+        // ---- Language switch (Phase 4). Language names are shown in their own script, so a
+        // reader can find their language: 'English' in both locales, 'বাংলা' in both locales.
+        'lang.to_english' => $t('Switch label: show the page in English', 'English', ['max' => 30]),
+        'lang.to_bengali' => $t('Switch label: show the page in Bengali', 'বাংলা', ['max' => 30]),
     ],
 ];

@@ -9,6 +9,7 @@ Protect ticket validity, payment integrity, customer privacy, inventory integrit
 - Opaque, high-entropy QR credential independent of public Ticket ID.
 - No PII or payment secrets in QR payloads.
 - Credential hashes in storage where feasible; never log raw credentials.
+- Password hashing: bcrypt cost 10 (`config/hashing.php`, `BCRYPT_ROUNDS`). Cost 12 made `POST /api/auth/login` alone break the 200 ms p95 budget (p95 646.5 ms, baseline 2026-11-28); cost 10 is ~4x faster and still secure. Existing cost-12 hashes keep verifying and are re-hashed only when the password is next changed.
 - Server-side role and resource-scope authorization on every sensitive endpoint.
 - Atomic online ticket consumption and concurrency-safe inventory.
 - Verified, idempotent payment callbacks.

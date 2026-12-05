@@ -3,6 +3,7 @@
 namespace App\Modules\Tickets\Services;
 
 use App\Modules\Events\Models\Event;
+use App\Modules\Events\Services\TicketTypeGateService;
 use App\Modules\Identity\Models\User;
 use App\Modules\Inventory\Models\TicketType;
 use App\Modules\Orders\Models\Order;
@@ -23,13 +24,14 @@ use RuntimeException;
  *   returns as qr.value and what the Task 10 email embeds. QR construction (A6) is unchanged.
  * - The raw credential exists only in memory here; it goes into the PNG and nowhere else.
  * - Optional lines are filled only from data that exists: the holder's phone only if the account stores one,
- *   the event's terms only if the event carries them, the gate only if the ticket has one assigned.
+ *   the event's terms only if the event carries them, the gate only if the ticket's category is bound to one
+ *   (OD-049: the comma-joined names of the ACTIVE gates bound to the ticket's type; null when none).
  * - Task 28 (OD-035): a guest order has no account, so the holder name and phone are the buyer's own
  *   (orders.buyer_name / buyer_phone). Everything else on the pass, the QR included, is built the same way.
  */
 final class EntryPassBuilder
 {
-    public function __construct(private readonly CredentialService $credentials) {}
+    public function __construct(private readonly CredentialService $credentials, private readonly TicketTypeGateService $gates) {}
 
     /** The whole order's pass: every ticket that can still be used. Null when there is none (unpaid, refunded...). */
     public function forOrder(Order $order): ?EntryPass
@@ -75,6 +77,9 @@ final class EntryPassBuilder
             : '';
 
         $entries = [];
+        // OD-049: the gate printed on the pass comes from the organizer's category–gate bindings —
+        // one query for every ticket in the order, not one per ticket. Inactive gates are not shown.
+        $gateNames = $this->gates->gateNamesByTicketType($event->id);
         foreach ($tickets as $t) {
             $raw = $this->credentials->reveal($t); // same value GET /api/tickets/{code} returns
             if ($raw === null) {
@@ -83,13 +88,17 @@ final class EntryPassBuilder
             $entries[] = new EntryPassTicket(
                 code: (string) $t->public_code,
                 ticketType: (string) ($types[$t->ticket_type_id] ?? ''),
-                // Tickets carry no assigned gate before they are scanned, and only unscanned (issued) tickets are on
-                // the pass, so there is nothing to show today. The slot exists for when gates are pre-assigned.
-                gate: null,
+                gate: $gateNames[$t->ticket_type_id] ?? null,
                 qrPng: QrPng::render($raw),
             );
             unset($raw);
         }
+
+        // Portal QA #6: the pass renders with the first ticket's sale-time snapshot, not the event's
+        // live theme — a later theme change must not alter already-issued tickets.
+        $first = $tickets[0] ?? null;
+        $firstClass = $first !== null && (string) ($types[$first->ticket_type_id] ?? '') !== '' ? (string) $types[$first->ticket_type_id] : null;
+        $frozen = TicketThemes::forTicket($first?->theme_snapshot, $event, $firstClass);
 
         return new EntryPass(
             orderCode: (string) $order->public_code,
@@ -103,8 +112,8 @@ final class EntryPassBuilder
             // OD-042 (Fix 1 rebase): the theme resolves per ticket class — a per-category saved design wins
             // for that class. The pass is one order, so the first ticket's class decides the pass theme;
             // a multi-class order still renders every page in that one theme.
-            theme: TicketThemes::forEvent($event, ($tickets[0] ?? null) !== null && (string) ($types[$tickets[0]->ticket_type_id] ?? '') !== '' ? (string) $types[$tickets[0]->ticket_type_id] : null),
-            bannerPng: $this->bannerPng($event),
+            theme: $frozen['theme'],
+            bannerPng: $this->bannerPngFromPath($frozen['banner_path']),
             shortDate: $shortDate,
             city: self::city($event->venue),
         );
@@ -126,9 +135,9 @@ final class EntryPassBuilder
      * is no banner, it cannot be read, or GD is missing. Never throws: a banner that fails here falls back
      * to the theme's primary band, and a PDF failure must never block issuance or the email.
      */
-    private function bannerPng(Event $event): ?string
+    /** Same as bannerPngFromPath, from a frozen path (portal QA #6: the banner at sale time). */
+    private function bannerPngFromPath(?string $path): ?string
     {
-        $path = self::optional($event, 'ticket_banner_path');
         if ($path === null || ! function_exists('imagecreatefromstring')) {
             return null;
         }

@@ -252,6 +252,7 @@ class ComplimentaryTicketTest extends TestCase
             'sale_starts_at' => now()->subHour()->toIso8601String(), 'sale_ends_at' => now()->addDays(4)->toIso8601String(),
         ])->assertCreated();
         $this->requestAndApprove($this->host, $event);
+        $this->bindGates($this->host, $event); // OD-049
         $code = $this->as($this->host)->postJson("/api/organizer/events/{$event->id}/publish")->assertOk()->json('data.public_code');
 
         $this->getJson("/api/events/{$code}/ticket-types")->assertOk()

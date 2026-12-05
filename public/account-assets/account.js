@@ -108,6 +108,16 @@
         try { data = await res.json(); } catch (err) { /* empty */ }
         if (!res.ok || !data.token) { banner('Invalid credentials.', 'bad'); return; }
         S.token = data.token;
+        // Phase 4 language: copy the account's stored language into the preference cookie, so
+        // the home page renders in the same language after sign-in. A failure here never
+        // blocks sign-in: the account page itself needs no locale.
+        fetch(API + '/auth/me', {
+            headers: { Accept: 'application/json', Authorization: 'Bearer ' + data.token },
+            credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
+        }).then((r) => (r.ok ? r.json() : null)).then((me) => {
+            const locale = me && me.data && me.data.locale;
+            if (locale === 'en' || locale === 'bn') { document.cookie = 'tickabo_locale=' + locale + '; path=/; max-age=31536000; SameSite=Lax'; }
+        }).catch(() => {});
         // Skeleton (audit #1): show the placeholder cards already in #orderList while the
         // first fetch resolves; render() replaces #orderList wholesale, which removes them.
         $('view-login').hidden = true;
@@ -116,5 +126,20 @@
         await loadAccount();
     });
 
-    $('logoutBtn').addEventListener('click', () => showLogin(''));
+    // Portal QA #14: sign-out revokes the server token (best effort), like the other panel
+    // shells — the in-memory token is forgotten either way.
+    async function logout() {
+        if (S.token) {
+            try {
+                await fetch(API + '/auth/logout', {
+                    method: 'POST',
+                    headers: { Accept: 'application/json', Authorization: 'Bearer ' + S.token },
+                    credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
+                });
+            } catch (err) { /* offline — the token is forgotten below anyway */ }
+        }
+        showLogin('');
+    }
+
+    $('logoutBtn').addEventListener('click', logout);
 })();

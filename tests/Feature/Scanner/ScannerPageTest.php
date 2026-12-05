@@ -3,6 +3,7 @@
 namespace Tests\Feature\Scanner;
 
 use App\Modules\Identity\Models\Role;
+use App\Modules\Identity\Models\User;
 use App\Modules\Validation\Services\SnapshotService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -10,6 +11,12 @@ use Tests\TestCase;
 class ScannerPageTest extends TestCase
 {
     use RefreshDatabase;
+
+    /** The signed-in app shell (GET /scanner/app) for the given account. */
+    private function appShell(User $u): string
+    {
+        return $this->actingAs($u, 'sanctum')->get('/scanner/app')->assertOk()->getContent();
+    }
 
     public function test_scanner_page_is_served_with_strict_headers_and_no_session(): void
     {
@@ -31,6 +38,49 @@ class ScannerPageTest extends TestCase
         $this->assertDoesNotMatchRegularExpression('#https?://(?!127\.0\.0\.1|localhost)#', preg_replace('#content="[^"]*/api"#', '', $html), 'no external URLs');
     }
 
+    /**
+     * OD-050 (Phase 3A staff auth): an anonymous visitor gets the sign-in-only shell — the splash and the
+     * staff sign-in form, and nothing else. No scan view, camera button, manual QR input, tabs, setup
+     * steps, connect button or gate-code form in the served HTML. The full app lives behind /scanner/app.
+     */
+    public function test_anonymous_scanner_page_is_a_sign_in_only_shell(): void
+    {
+        $html = $this->get('/scanner')->assertOk()->getContent();
+
+        $this->assertStringContainsString('<html lang="bn">', $html);
+        $this->assertSame(1, substr_count($html, 'id="loginForm"'), 'exactly one staff sign-in form');
+        $this->assertStringContainsString('id="loginWrap"', $html);
+        $this->assertStringContainsString('id="splash"', $html);
+        $this->assertStringContainsString('id="app"', $html); // empty until the signed-in shell loads into it
+
+        foreach (['view-scan', 'view-queue', 'view-recent', 'view-setup', 'camBtn', 'manualForm', 'manualInput',
+            'connectBtn', 'connectCancelBtn', 'goScanBtn', 'joinForm', 'joinCode', 'deviceForm', 'scopeForm',
+            'assignmentSelect', 'snapBtn', 'snapBox', 'installBtn', 'logoutBtn', 'reconnectBtn', 'notice',
+            'data-view=', 'class="tab', 'id="steps"', 'ক্যামেরা চালু করো', 'যাচাই', 'স্ক্যান শুরু করো'] as $ui) {
+            $this->assertStringNotContainsString($ui, $html, "anonymous shell must not contain {$ui}");
+        }
+    }
+
+    public function test_app_shell_needs_sign_in_and_any_signed_in_account_may_load_it(): void
+    {
+        // A guest gets a real 401 (the app asks for JSON on failure, so there is no redirect to follow).
+        $this->getJson('/scanner/app')->assertUnauthorized();
+        // Any signed-in account may load the shell — a customer can send a connect request; only the
+        // scan APIs enforce the staff ∩ device ∩ event ∩ gate scope.
+        $this->actingAs($this->user(Role::CUSTOMER), 'sanctum')->get('/scanner/app')->assertOk();
+        $staff = $this->user(Role::STAFF);
+        $res = $this->actingAs($staff, 'sanctum')->get('/scanner/app')->assertOk()
+            ->assertHeader('Content-Type', 'text/html; charset=utf-8');
+        $this->assertEmpty($res->headers->getCookies(), 'the app shell sets no cookies either');
+        $this->assertStringContainsString("script-src 'self'", $res->headers->get('Content-Security-Policy'));
+
+        $html = $res->getContent();
+        $this->assertStringNotContainsString('<!DOCTYPE html>', $html, 'a fragment, not a page');
+        foreach (['view-scan', 'camBtn', 'manualForm', 'view-queue', 'view-recent', 'view-setup', 'connectBtn', 'joinForm'] as $ui) {
+            $this->assertStringContainsString($ui, $html, "signed-in shell contains {$ui}");
+        }
+    }
+
     public function test_page_contains_no_credential_token_or_secret_only_the_public_snapshot_key(): void
     {
         [, , $type] = $this->publishedEvent();
@@ -39,25 +89,26 @@ class ScannerPageTest extends TestCase
         $bearer = $staff->createToken('scanner')->plainTextToken;
         $device = $this->device();
 
-        $html = $this->get('/scanner')->assertOk()->getContent();
-
-        $secrets = [
-            'APP_KEY' => config('app.key'),
-            'snapshot secret key' => config('tickabo.offline.snapshot_signing_secret_key'),
-            'payment secret' => config('tickabo.payments.simulated.secret'),
-            'QR secret' => config('tickabo.tickets.qr_secret'),
-            'ticket credential' => $credential,
-            'credential hash' => hash('sha256', $credential),
-            'staff token' => $bearer,
-            'device token' => $device['token'],
-        ];
-        foreach ($secrets as $label => $value) {
-            $this->assertNotEmpty($value);
-            $this->assertStringNotContainsString($value, $html, "{$label} leaked into the scanner page");
+        foreach (['/scanner' => $this->get('/scanner')->assertOk()->getContent(), '/scanner/app' => $this->appShell($staff)] as $page => $html) {
+            $secrets = [
+                'APP_KEY' => config('app.key'),
+                'snapshot secret key' => config('tickabo.offline.snapshot_signing_secret_key'),
+                'payment secret' => config('tickabo.payments.simulated.secret'),
+                'QR secret' => config('tickabo.tickets.qr_secret'),
+                'ticket credential' => $credential,
+                'credential hash' => hash('sha256', $credential),
+                'staff token' => $bearer,
+                'device token' => $device['token'],
+            ];
+            foreach ($secrets as $label => $value) {
+                $this->assertNotEmpty($value);
+                $this->assertStringNotContainsString($value, $html, "{$label} leaked into {$page}");
+            }
         }
         // The pinned snapshot key is the PUBLIC half, derived server-side.
         $public = app(SnapshotService::class)->publicKey();
         $this->assertNotNull($public);
+        $html = $this->get('/scanner')->assertOk()->getContent();
         $this->assertStringContainsString('name="tickabo-snapshot-key" content="'.$public.'"', $html);
         $this->assertStringContainsString('name="tickabo-api" content="'.url('/api').'"', $html); // from APP_URL, not hard-coded
     }
@@ -143,8 +194,8 @@ class ScannerPageTest extends TestCase
 
     public function test_setup_is_a_five_step_guide_with_sign_in_in_view_and_the_rest_under_more_options(): void
     {
-        $html = $this->get('/scanner')->assertOk()->getContent();
-        $this->assertStringContainsString('<html lang="bn">', $html);
+        // OD-050: the guide lives in the signed-in app shell, not in the anonymous sign-in shell.
+        $html = $this->appShell($this->user(Role::STAFF));
         $doc = new \DOMDocument;
         @$doc->loadHTML('<?xml encoding="utf-8"?>'.$html);
         $x = new \DOMXPath($doc);
@@ -182,9 +233,32 @@ class ScannerPageTest extends TestCase
         $this->assertSame(1, $x->query('//header//*[@id="lightDot"]')->length);
     }
 
+    // ---- Portal QA #3: Load Ticket on the scan page itself ----
+
+    public function test_the_scan_page_has_its_own_load_ticket_button_outside_more_options(): void
+    {
+        // P3A-2: the scan page lives in the signed-in app shell now; GET /scanner is the sign-in shell.
+        $html = $this->appShell($this->user(Role::STAFF));
+        $doc = new \DOMDocument;
+        @$doc->loadHTML('<?xml encoding="utf-8"?>'.$html);
+        $x = new \DOMXPath($doc);
+
+        $button = $x->query('//section[@id="view-scan"]//button[@id="loadTicketsBtn"]');
+        $this->assertSame(1, $button->length, 'Load Ticket lives on the scan page');
+        $this->assertSame('Load Ticket', trim($button->item(0)->textContent));
+        $this->assertSame(0, $x->query('//details[@id="moreBox"]//*[@id="loadTicketsBtn"]')->length,
+            'not buried in More options — the Setup refresh button stays there too');
+        $this->assertSame(1, $x->query('//details[@id="moreBox"]//*[@id="snapBtn"]')->length);
+
+        // Wired to the same snapshot download as the Setup refresh button.
+        $js = file_get_contents(public_path('scanner-assets/app.js'));
+        $this->assertStringContainsString("\$('loadTicketsBtn').addEventListener('click', () => downloadSnapshot(false));", $js);
+    }
+
     public function test_the_stuck_step_popup_is_a_small_notification_with_a_close_button_and_there_is_no_voice(): void
     {
-        $html = $this->get('/scanner')->assertOk()->getContent();
+        // OD-050: the popup lives in the signed-in app shell, not in the anonymous sign-in shell.
+        $html = $this->appShell($this->user(Role::STAFF));
         $doc = new \DOMDocument;
         @$doc->loadHTML('<?xml encoding="utf-8"?>'.$html);
         $x = new \DOMXPath($doc);
@@ -243,6 +317,13 @@ class ScannerPageTest extends TestCase
         foreach (['scanner.connect.store', 'scanner.connect.current', 'scanner.connect.complete', 'scanner.connect.cancel'] as $name) {
             $this->assertTrue(\Illuminate\Support\Facades\Route::has($name), $name);
         }
+        // OD-050: the app shell itself is fetched only after sign-in, with the token in a header, and
+        // cached for offline use; a response that is not the shell is never injected.
+        $this->assertStringContainsString("fetch('/scanner/app'", $js);
+        $this->assertStringContainsString("Authorization: 'Bearer ' + S.token", $js);
+        $this->assertStringContainsString("kvSet('appShell'", $js);
+        $this->assertStringContainsString("if (!html.includes('id=\"view-scan\"')) return false;", $js);
+        $this->assertTrue(\Illuminate\Support\Facades\Route::has('scanner.app'), 'scanner.app');
         // Staff-facing words are Bangla: no English verdict words left in the script.
         $this->assertDoesNotMatchRegularExpression("#'(ADMIT|ALREADY USED|INVALID|NOT ALLOWED|SETUP NEEDED|READY|Sign in failed[^']*)'#", $js);
         foreach (['ঢুকতে দাও', 'আগেই ব্যবহৃত', 'অবৈধ টিকিট', 'স্ক্যানের জন্য প্রস্তুত', 'আয়োজকের অনুমোদনের অপেক্ষায়', 'সেটআপ চলছে…'] as $word) {

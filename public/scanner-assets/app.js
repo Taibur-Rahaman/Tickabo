@@ -5,7 +5,11 @@
  *  - verified snapshots, locally-used hashes, the signed offline event queue, sync batches, recent-scan history
  *    (history holds ticket code/type/verdict/time only: never a credential or hash)
  *  - the person's own connect request as the server last reported it (id, reference code, status: nothing secret)
+ *  - the app shell HTML itself (OD-050: the signed-in shell from GET /scanner/app, no secrets, no data), so a
+ *    signed-in staff member can still open the app offline; signing out deletes it
  * Everything a gate worker reads is in Bangla. Codes and ids stay as they are printed.
+ * OD-050: GET /scanner is a sign-in-only shell. The app shell loads only after sign-in (or from the cached
+ * copy when a stored token exists), and signing out reloads the sign-in-only shell.
  */
 (function () {
     'use strict';
@@ -137,12 +141,33 @@
         opened: false,      // the opening card is gone; from now on the stuck-step popup may appear
         noticeFor: null,    // which setup state the visible popup describes
         noticeSeen: null,   // the last state the popup was shown (or closed) for
+        appLoaded: false,   // the signed-in app shell (GET /scanner/app) is in the page
+        pendingEventId: null, // ?event= from an organizer's staff link, applied once the shell loads
+        pendingGateId: null,  // ?gate= likewise
     };
     const saveCfg = () => kvSet('config', S.cfg);
 
     // ------------------------------------------------------------------ API
+    // Audit #3: in-flight GET deduplication. Concurrent callers of the same GET share one fetch;
+    // the key is cleared when the request settles, so a later call always fetches fresh. POSTs
+    // (scan, sync, login, join) and DELETEs are never deduped — each carries a unique payload.
+    // The per-call timeout is unchanged (8 s default, per-call override via opts.timeout).
+    const inflight = new Map();
+    let inflightCreds = null; // token/device-token pair the map's entries were fetched with
     async function api(path, opts) {
         opts = opts || {};
+        const method = opts.method || 'GET';
+        if (method !== 'GET') return doApi(path, opts);
+        const creds = (S.token || '') + '\n' + (S.deviceToken || '');
+        if (creds !== inflightCreds) { inflight.clear(); inflightCreds = creds; }
+        const key = method + ' ' + CFG.api + path;
+        const existing = inflight.get(key);
+        if (existing) return existing;
+        const p = doApi(path, opts).finally(() => { if (inflight.get(key) === p) inflight.delete(key); });
+        inflight.set(key, p);
+        return p;
+    }
+    async function doApi(path, opts) {
         const headers = { Accept: 'application/json' };
         if (S.token) headers.Authorization = 'Bearer ' + S.token;
         if (opts.device) { headers['X-Device-Id'] = S.cfg.device_id || ''; headers['X-Device-Token'] = S.deviceToken || ''; }
@@ -198,7 +223,17 @@
         const p = C.snapshotProblem(S.snap.data, Date.now(), CFG.maxHours);
         return p ? snapshotText(p) : null;
     }
+    // Audit #3: one snapshot download at a time. Boot, the 30-second poll, the `online` event, the
+    // Snap button and applyScope can all trigger a download at once; concurrent callers share the
+    // single in-flight download (and its one storeSnapshot) instead of each fetching + verifying.
+    // Note: a caller that joins a quiet in-flight download gets its result but no banner of its own.
+    let snapshotDownload = null;
     async function downloadSnapshot(quiet) {
+        if (snapshotDownload) return snapshotDownload;
+        snapshotDownload = downloadSnapshotOnce(quiet).finally(() => { snapshotDownload = null; });
+        return snapshotDownload;
+    }
+    async function downloadSnapshotOnce(quiet) {
         if (!ready(true)) return false;
         let r;
         try {
@@ -302,7 +337,9 @@
 
         const ticket = S.snap.byHash.get(hash);
         // OD-032: refuse after ends_at + grace by this phone's clock; the server re-checks on sync.
-        const local = C.decideOffline(ticket, S.used.has(hash), C.validationCutoffMs(S.snap.data), Date.now());
+        // OD-049: refuse a ticket whose category is not bound to this gate (snapshot gate_map); the
+        // server re-checks the binding on sync. Old snapshots without a gate_map keep old behaviour.
+        const local = C.decideOffline(ticket, S.used.has(hash), C.validationCutoffMs(S.snap.data), Date.now(), S.snap.data.gate_map, S.cfg.gate_id);
         // Mark used BEFORE showing ADMIT: if the app dies here, the safe failure is "already used", never a double admit.
         if (local === 'accepted') await markUsed(hash);
         await queueEvent(hash, local, ticket);
@@ -595,6 +632,8 @@
         document.querySelectorAll('#steps .step').forEach((li) => {
             const n = Number(li.dataset.step);
             li.className = 'step ' + (n < st.step ? 'done' : (n === st.step ? here + (PROBLEMS.includes(st.key) ? ' problem' : '') : 'todo'));
+            // Ready: the guide is done, so only the last step stays — the settings below are the surface now.
+            li.hidden = st.step === 5 && n < 5;
         });
 
         // Step 1
@@ -824,31 +863,34 @@
             await saveCfg();
             await saveSecret('token', S.token);
             banner(S.cfg.staff_name + ' নামে সাইন ইন হয়েছে।', 'good');
-            render();
-            await loadAssignments();
-            await pollConnect();
-            sync(false);
+            // OD-050: the app shell loads only now that there is a token; without it the sign-in
+            // shell stays, with no scan UI. (Sign-in just worked, so the phone is online.)
+            if (await loadAppShell()) await enterApp(Date.now());
+            else banner('স্ক্যানারের পাতাটা আনা যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করো।', 'warn');
         } catch (e) { banner('ইন্টারনেট নেই। সাইন ইন করতে একবার ইন্টারনেট লাগবে।', 'warn'); }
     }
     async function clearToken() {
         S.token = null;
         await saveSecret('token', null);
         clearTimeout(pollTimer);
-        render();
-        renderAssignments();
+        await del('kv', 'appShell'); // a signed-out phone keeps no app shell
+        // The token is dead: back to the sign-in-only shell, with no scan UI showing. When the
+        // shell was never loaded there is no app DOM to re-render; the sign-in shell is already up.
+        if (S.appLoaded) location.reload();
     }
     async function logout() {
         const pending = (await all('events')).filter((e) => e.state !== 'done').length;
         if (pending && !confirm(bn(pending) + 'টি স্ক্যান এখনো সিঙ্ক হয়নি। সেগুলো এই ফোনেই থাকবে, কিন্তু সিঙ্ক করতে আবার সাইন ইন লাগবে। তবুও সাইন আউট করবে?')) return;
         try { if (S.token) await api('/auth/logout', { method: 'POST' }); } catch (e) { /* offline */ }
-        await clearToken();
+        S.token = null;
+        await saveSecret('token', null);
+        clearTimeout(pollTimer);
         S.assignments = [];
         await del('kv', 'assignments');
+        await del('kv', 'appShell'); // a signed-out phone keeps no app shell
         await setConnect(null);
         S.connectProblem = null;
-        renderAssignments();
-        render();
-        banner('সাইন আউট হয়েছে।', 'good');
+        location.reload(); // signed out: the sign-in-only shell, no scan UI (the offline queue stays in IndexedDB)
     }
     async function saveDevice(ev) {
         ev.preventDefault();
@@ -881,20 +923,32 @@
         const body = { code };
         const key = await publicKeyB64();
         if (key) body.public_key = key;
+        // Audit §13 optimistic UI: flip the button to the expected state at once; the join is
+        // provisional until the server confirms it — every failure path below rolls it back.
+        const joinBtn = $('joinForm').querySelector('button[type="submit"]');
+        const joinLabel = joinBtn.textContent;
+        joinBtn.disabled = true;
+        joinBtn.textContent = 'যুক্ত হচ্ছি…';
+        banner('গেটে যুক্ত হচ্ছি…', '', true);
+        const rollbackJoin = () => { joinBtn.disabled = false; joinBtn.textContent = joinLabel; };
         let r;
         try {
             r = await api('/scanner/join', { method: 'POST', body, device: hasDevice(), timeout: 30000 });
-        } catch (e) { return banner('ইন্টারনেট নেই। গেটে যুক্ত হতে একবার ইন্টারনেট লাগবে।', 'warn'); }
-        if (r.status === 401) { handleAuthFailure(r); return; }
-        if (r.status === 429) return banner('অনেকবার চেষ্টা হয়েছে। এক মিনিট পরে আবার চেষ্টা করো।', 'bad');
+        } catch (e) { rollbackJoin(); return banner('ইন্টারনেট নেই। গেটে যুক্ত হতে একবার ইন্টারনেট লাগবে।', 'warn'); }
+        if (r.status === 401) { rollbackJoin(); handleAuthFailure(r); return; }
+        if (r.status === 429) { rollbackJoin(); return banner('অনেকবার চেষ্টা হয়েছে। এক মিনিট পরে আবার চেষ্টা করো।', 'bad'); }
         if (r.status === 422) {
             const errors = r.data.errors || {};
-            if (errors.event_id || errors.gate_id) return banner('এই গেট কোডটা অন্য ইভেন্ট বা অন্য গেটের।', 'bad');
-            if (errors.public_key) return banner('এই ফোনের কি সার্ভার নেয়নি। অ্যাপটা রিলোড করে আবার চেষ্টা করো।', 'bad');
-            if (/removed/i.test((errors.code || [])[0] || '')) return banner('তোমাকে এই গেট থেকে সরানো হয়েছে। আয়োজকের কাছ থেকে নতুন কোড নাও।', 'bad');
-            return banner('এই গেট কোড কাজ করছে না। কোডটা মিলিয়ে দেখো, অথবা আয়োজকের কাছ থেকে নতুন কোড নাও।', 'bad');
+            let msg;
+            if (errors.event_id || errors.gate_id) msg = 'এই গেট কোডটা অন্য ইভেন্ট বা অন্য গেটের।';
+            else if (errors.public_key) msg = 'এই ফোনের কি সার্ভার নেয়নি। অ্যাপটা রিলোড করে আবার চেষ্টা করো।';
+            else if (/removed/i.test((errors.code || [])[0] || '')) msg = 'তোমাকে এই গেট থেকে সরানো হয়েছে। আয়োজকের কাছ থেকে নতুন কোড নাও।';
+            else msg = 'এই গেট কোড কাজ করছে না। কোডটা মিলিয়ে দেখো, অথবা আয়োজকের কাছ থেকে নতুন কোড নাও।';
+            rollbackJoin();
+            return banner(msg, 'bad');
         }
-        if (!r.ok) return banner('গেটে যুক্ত হওয়া যায়নি (' + bn(r.status) + ')।', 'bad');
+        if (!r.ok) { rollbackJoin(); return banner('গেটে যুক্ত হওয়া যায়নি (' + bn(r.status) + ')।', 'bad'); }
+        rollbackJoin();
         $('joinCode').value = '';
         // Joined with a code: a connect request that is still open is no longer needed, so it is withdrawn.
         if (S.connect && (S.connect.status === 'pending' || S.connect.status === 'approved')) {
@@ -1171,6 +1225,21 @@
     }
     /** The optional controls under "More options". */
     function renderSetup() {
+        // Settings, read-only: this phone, and the event + gate it is assigned to.
+        const info = $('deviceInfo');
+        if (info) {
+            info.textContent = hasDevice()
+                ? deviceLabel() + ' · ডিভাইস ' + S.cfg.device_id + (S.deviceToken ? ' · টোকেন …' + (S.cfg.token_tail || '????') : ' · টোকেন সেভ করা নেই')
+                : 'এখনো কোনো ডিভাইস সেট হয়নি। কানেক্ট হও বা গেট কোড দাও।';
+            info.className = 'card ' + (hasDevice() ? 'ok' : 'warn');
+        }
+        const summary = $('assignmentSummary');
+        if (summary) {
+            summary.textContent = hasScope()
+                ? scopeLine()
+                : 'এখনো কোনো দায়িত্ব বেছে নেওয়া হয়নি। উপরের কানেক্ট বোতামে চাপ দাও, অথবা আয়োজকের কাছ থেকে গেট কোড নাও।';
+            summary.className = 'card ' + (hasScope() ? 'ok' : 'warn');
+        }
         if (S.cfg.device_id && !$('deviceId').value) $('deviceId').value = S.cfg.device_id;
         $('deviceTokenHint').textContent = S.deviceToken ? 'সেভ করা টোকেনের শেষ চার অক্ষর: …' + (S.cfg.token_tail || '????') + '। বদলাতে চাইলে তবেই নতুন টোকেন লেখো।' : 'কোনো ডিভাইস টোকেন সেভ করা নেই।';
         if (S.cfg.event_id && !$('eventId').value) $('eventId').value = S.cfg.event_id;
@@ -1199,6 +1268,49 @@
         if (view !== 'scan' && looping) stopCamera();
     }
 
+    // ------------------------------------------------------------------ OD-050: the signed-in app shell
+    /**
+     * The full app shell (GET /scanner/app) is rendered only for a signed-in account. The bearer token
+     * travels in a header, never in a URL; the request asks for JSON on failure so a guest gets a real
+     * 401 instead of a redirect to the homepage. The shell itself holds no secrets and no data, so the
+     * phone keeps a copy (for the same page version) to open the app offline; signing out deletes it.
+     * A response that is not the shell (a redirect landing page, a stale cache) is never injected.
+     */
+    async function loadAppShell() {
+        try {
+            const res = await fetch('/scanner/app', {
+                method: 'GET',
+                headers: { Accept: 'application/json, text/html', 'X-Requested-With': 'XMLHttpRequest', Authorization: 'Bearer ' + S.token },
+                credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
+            });
+            if (res.status === 401 || res.status === 403) { await clearToken(); return false; }
+            if (!res.ok) return false;
+            const html = await res.text();
+            if (!html.includes('id="view-scan"')) return false;
+            await kvSet('appShell', { version: CFG.version, html });
+            return showAppShell(html);
+        } catch (e) {
+            // Offline: the last shell this phone loaded, for the same page version, so a signed-in staff
+            // member can still scan offline. A version change needs one online load.
+            const cached = await kvGet('appShell');
+            if (cached && cached.version === CFG.version && cached.html && cached.html.includes('id="view-scan"')) return showAppShell(cached.html);
+            return false;
+        }
+    }
+    function showAppShell(html) {
+        const wrap = $('loginWrap');
+        if (wrap) wrap.remove(); // the sign-in form leaves with the shell; the app has its own step-1 form
+        const app = $('app');
+        app.innerHTML = html;
+        app.hidden = false;
+        S.appLoaded = true;
+        return true;
+    }
+    /** The sign-in form in the sign-in-only shell. The app's own step-1 form binds in bind(). */
+    function bindLogin() {
+        $('loginForm').addEventListener('submit', login);
+    }
+
     // ------------------------------------------------------------------ boot
     async function boot() {
         const started = Date.now();
@@ -1213,9 +1325,6 @@
         if (S.ed25519) {
             S.keys = await kvGet('deviceKeys');
             if (!S.keys) { S.keys = await C.generateDeviceKeys(); await kvSet('deviceKeys', S.keys); }
-            $('pubKey').textContent = await C.exportPublicKeyB64(S.keys.publicKey);
-        } else {
-            $('pubKey').textContent = 'পাওয়া যাচ্ছে না: এই ব্রাউজার Ed25519 কি বানাতে পারে না। অনলাইনে স্ক্যান চলবে, অফলাইনে চলবে না।';
         }
         for (const u of await all('used')) S.used.add(u.h);
         await loadActiveSnapshot();
@@ -1226,12 +1335,36 @@
         S.connect = lastConnect && lastConnect.staff_id === S.cfg.staff_id ? lastConnect.request : null;
 
         // Organizer staff link: /scanner?event=<id>[&gate=<id>]. The event id tells the server which organizer this
-        // person's connect request is for; both ids also prefill the manual fields (ids are not secrets).
+        // person's connect request is for; both ids also prefill the manual fields once the shell loads
+        // (ids are not secrets).
         const q = new URLSearchParams(location.search);
-        if (q.get('event')) $('eventId').value = q.get('event');
-        if (q.get('gate')) $('gateId').value = q.get('gate');
+        if (q.get('event')) S.pendingEventId = q.get('event');
+        if (q.get('gate')) S.pendingGateId = q.get('gate');
         if (UUID.test(q.get('event') || '')) await kvSet('connectHint', { event: q.get('event'), at: Date.now() });
         if (q.has('event') || q.has('gate')) history.replaceState(null, '', '/scanner');
+
+        bindLogin();
+        if ('serviceWorker' in navigator) navigator.serviceWorker.register('/scanner/sw.js', { scope: '/scanner' }).catch(() => {});
+
+        // OD-050: no stored token, or the shell could not be fetched and none is cached: the visitor
+        // stays on the sign-in-only shell — no scan view, no tabs, no setup steps.
+        if (S.token) {
+            const ok = await loadAppShell();
+            if (!ok && !navigator.onLine) banner('অফলাইনে আছো। স্ক্যান করতে আগে একবার অনলাইনে সাইন ইন করো।', 'warn');
+        }
+        if (!S.appLoaded) {
+            await sleep(Math.max(0, SPLASH_MS - (Date.now() - started)));
+            $('splash').hidden = true;
+            return;
+        }
+        await enterApp(started);
+    }
+    /** Everything the old boot did once the app shell is in the page. */
+    async function enterApp(started) {
+        if (S.ed25519) $('pubKey').textContent = await C.exportPublicKeyB64(S.keys.publicKey);
+        else $('pubKey').textContent = 'পাওয়া যাচ্ছে না: এই ব্রাউজার Ed25519 কি বানাতে পারে না। অনলাইনে স্ক্যান চলবে, অফলাইনে চলবে না।';
+        if (S.pendingEventId) $('eventId').value = S.pendingEventId;
+        if (S.pendingGateId) $('gateId').value = S.pendingGateId;
 
         bind();
         render();
@@ -1240,8 +1373,6 @@
         if (setupState().light !== 'green') show('setup');
         if (!S.ed25519) banner('এই ব্রাউজারে অফলাইন স্ক্যান বন্ধ (Ed25519 নেই)। অনলাইনে স্ক্যান চলবে।', 'warn', true);
         else if (!CFG.snapshotKey) banner('সার্ভারে টিকিট লিস্টের সাইনিং কি সেট করা নেই। অফলাইন স্ক্যান বন্ধ।', 'warn', true);
-
-        if ('serviceWorker' in navigator) navigator.serviceWorker.register('/scanner/sw.js', { scope: '/scanner' }).catch(() => {});
 
         // The first answers from the server, but never longer than the opening card stays up.
         const fresh = S.token ? Promise.all([loadAssignments(), pollConnect()]).catch(() => {}) : Promise.resolve();
@@ -1290,6 +1421,9 @@
         $('scopeForm').addEventListener('submit', saveScope);
         $('assignmentSelect').addEventListener('change', pickAssignment);
         $('snapBtn').addEventListener('click', () => downloadSnapshot(false));
+        // Portal QA #3: the scan page's own Load Ticket button — same snapshot download as
+        // the Setup refresh button, so the gate can load the offline tickets from the scan page.
+        $('loadTicketsBtn').addEventListener('click', () => downloadSnapshot(false));
         $('copyKey').addEventListener('click', () => { if (navigator.clipboard) navigator.clipboard.writeText($('pubKey').textContent).then(() => banner('পাবলিক কি কপি হয়েছে।', 'good')); });
         $('installBtn').addEventListener('click', async () => { if (installEvent) { installEvent.prompt(); installEvent = null; $('installBtn').hidden = true; } });
         window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e; $('installBtn').hidden = false; });

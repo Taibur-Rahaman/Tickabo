@@ -4,6 +4,7 @@ namespace App\Modules\Validation\Services;
 
 use App\Modules\Events\Models\Event;
 use App\Modules\Events\Models\Gate;
+use App\Modules\Events\Services\TicketTypeGateService;
 use App\Modules\Identity\Models\Device;
 use App\Modules\Identity\Models\User;
 use App\Modules\Tickets\Models\Ticket;
@@ -18,10 +19,15 @@ use RuntimeException;
  * event later synced must reference a snapshot whose signature, device, scope and validity window check out.
  *
  * Contents: credential hashes + ticket code/type/status, plus the event's validation cutoff (OD-032).
+ * OD-049 (additive, v stays 1): each ticket also carries its ticket_type_id, and the payload carries
+ * gate_map (ticket_type_id => gate ids, only types that have bindings) so a disconnected scanner can
+ * refuse a ticket at the wrong gate. A snapshot without these keys keeps the old rules.
  * No names, emails, phones or raw credentials.
  */
 final class SnapshotService
 {
+    public function __construct(private readonly TicketTypeGateService $gates) {}
+
     public function issue(User $staff, Device $device, Event $event, Gate $gate): array
     {
         $issuedAt = now();
@@ -33,8 +39,8 @@ final class SnapshotService
             ->where('t.event_id', $event->id)
             ->where('c.status', 'active')
             ->whereIn('t.status', [Ticket::STATUS_ISSUED, Ticket::STATUS_CONSUMED])
-            ->get(['c.credential_hash as h', 't.public_code as code', 'tt.name as type', 't.status as status'])
-            ->map(fn ($r) => ['h' => $r->h, 'code' => $r->code, 'type' => $r->type, 'used' => $r->status === Ticket::STATUS_CONSUMED])
+            ->get(['c.credential_hash as h', 't.public_code as code', 'tt.name as type', 't.ticket_type_id as type_id', 't.status as status'])
+            ->map(fn ($r) => ['h' => $r->h, 'code' => $r->code, 'type' => $r->type, 'type_id' => $r->type_id, 'used' => $r->status === Ticket::STATUS_CONSUMED])
             ->all();
 
         $payload = json_encode([
@@ -51,6 +57,11 @@ final class SnapshotService
             'event_ends_at' => $event->ends_at?->copy()->utc()->toIso8601ZuluString('millisecond'),
             'validation_grace_minutes' => $event->validation_grace_minutes,
             'validation_cutoff_at' => $event->validationCutoff()?->toIso8601ZuluString('millisecond'),
+            // OD-049, additive (v stays 1): which gates admit which ticket categories, so the device can
+            // refuse a wrong-gate scan while offline. Only types that have bindings appear; [] when the
+            // event has no bindings at all (legacy: the device keeps the old behaviour). The server
+            // re-checks on sync and its answer is the one that counts.
+            'gate_map' => $this->gates->gateMapForEvent($event->id),
             'tickets' => $tickets,
         ], JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
 

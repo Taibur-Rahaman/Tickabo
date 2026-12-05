@@ -8,16 +8,20 @@ use App\Modules\Events\Http\Controllers\EventApprovalRequestController;
 use App\Modules\Events\Http\Controllers\EventLifecycleController;
 use App\Modules\Events\Http\Controllers\GateCodeController;
 use App\Modules\Events\Http\Controllers\GateController;
+use App\Modules\Events\Http\Controllers\TicketTypeGateController;
 use App\Modules\Events\Http\Controllers\OrganizerEventController;
+use App\Modules\Events\Http\Controllers\OrganizerStatsController;
 use App\Modules\Events\Http\Controllers\StaffAssignmentController;
 use App\Modules\Events\Http\Controllers\StaffConnectRequestController;
 use App\Modules\Events\Http\Controllers\PublicEventController;
 use App\Modules\Identity\Http\Controllers\AccountController;
+use App\Modules\Identity\Http\Controllers\Admin\AdminStatsController;
 use App\Modules\Identity\Http\Controllers\Admin\DeviceAdminController;
 use App\Modules\Identity\Http\Controllers\Admin\OrganizerApplicationQueueController;
 use App\Modules\Identity\Http\Controllers\Admin\UserAdminController;
 use App\Modules\Identity\Http\Controllers\AuthController;
 use App\Modules\Identity\Http\Controllers\EmailVerificationController;
+use App\Modules\Identity\Http\Controllers\LocaleController;
 use App\Modules\Identity\Http\Controllers\OrganizerApplicationController;
 use App\Modules\Identity\Http\Controllers\PasswordResetController;
 use App\Modules\Inventory\Http\Controllers\OrganizerTicketTypeController;
@@ -94,6 +98,9 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::post('auth/logout', [AuthController::class, 'logout'])->name('auth.logout');
     Route::post('auth/logout/all', [AuthController::class, 'logoutAll'])->name('auth.logout.all');
     Route::get('auth/me', [AccountController::class, 'me'])->name('auth.me');
+    // Phase 4 language: the caller's own stored language (en|bn). The choice lives on the user
+    // record, so it survives sign-out/sign-in; the response also sets the tickabo_locale cookie.
+    Route::put('auth/me/locale', [LocaleController::class, 'update'])->name('auth.me.locale');
     // OD-038: re-send the verification email to the caller's own address (6 per minute).
     Route::post('auth/email/verification-notification', [EmailVerificationController::class, 'resend'])->middleware('throttle:6,1')->name('auth.email.verification-notification');
     Route::post('auth/password/change', [AccountController::class, 'changePassword'])->middleware('throttle:password-change')->name('auth.password.change');
@@ -104,6 +111,8 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
 
     // Admin (Super Admin, or Admin with an explicit permission grant; Organizer may register own-organizer devices only)
     Route::prefix('admin')->middleware('throttle:admin')->group(function () {
+        // Phase 4 slice 1: dashboard KPI counts (real counts only, per-grant; see AdminStatsController).
+        Route::get('stats', [AdminStatsController::class, 'show'])->name('admin.stats.show');
         Route::get('users', [UserAdminController::class, 'index'])->name('admin.users.index');
         Route::post('users/{user}/roles', [UserAdminController::class, 'changeRole'])->name('admin.users.roles');
         Route::get('devices', [DeviceAdminController::class, 'index'])->name('admin.devices.index');
@@ -204,6 +213,8 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     // Organizer (scoped to own organizer)
     Route::prefix('organizer')->group(function () {
         Route::get('events', [OrganizerEventController::class, 'index'])->name('organizer.events.index');
+        // Phase 4 first slice: KPI cards on the organizer dashboard home (real counts only).
+        Route::get('stats', [OrganizerStatsController::class, 'show'])->name('organizer.stats.show');
         Route::post('events', [OrganizerEventController::class, 'store'])->name('organizer.events.store');
         Route::get('events/{event}', [OrganizerEventController::class, 'show'])->name('organizer.events.show');
         Route::post('events/{event}/ticket-types', [TicketTypeController::class, 'store'])->name('organizer.ticket-types.store');
@@ -240,6 +251,9 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::patch('events/{event}/gates/{gate}', [GateController::class, 'update'])->name('organizer.gates.update');
         Route::post('events/{event}/gates/{gate}/deactivate', [GateController::class, 'deactivate'])->name('organizer.gates.deactivate');
         Route::delete('events/{event}/gates/{gate}', [GateController::class, 'destroy'])->name('organizer.gates.destroy');
+        // OD-049: which gates admit which ticket categories (own events only; 403 + audit otherwise).
+        Route::get('events/{event}/ticket-type-gates', [TicketTypeGateController::class, 'index'])->name('organizer.ticket-type-gates.index');
+        Route::put('events/{event}/ticket-type-gates', [TicketTypeGateController::class, 'update'])->name('organizer.ticket-type-gates.update');
 
         // Task 4: orders, sold tickets, refunds (own events only; never QR credentials)
         Route::get('orders', [OrganizerOrderController::class, 'index'])->name('organizer.orders.index');
@@ -259,6 +273,8 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::post('events/{event}/staff/{assignment}/revoke', [StaffAssignmentController::class, 'revoke'])->name('organizer.staff.revoke');
         // OD-047: staff connect requests sent from the scanner app ("connect me as staff"). Own events only. Approving
         // one picks the gate; the phone that asked then sets itself up. The list also takes ?code= (shown on that phone).
+        // Phase 4: the dashboard inbox — the same visible rows across all of the organizer's own events, read-only.
+        Route::get('connect-requests', [StaffConnectRequestController::class, 'inbox'])->middleware('throttle:60,1')->name('organizer.connect-requests.inbox');
         Route::get('events/{event}/connect-requests', [StaffConnectRequestController::class, 'index'])->middleware('throttle:60,1')->name('organizer.connect-requests.index');
         Route::post('events/{event}/connect-requests/{connectRequest}/approve', [StaffConnectRequestController::class, 'approve'])->name('organizer.connect-requests.approve');
         Route::post('events/{event}/connect-requests/{connectRequest}/decline', [StaffConnectRequestController::class, 'decline'])->name('organizer.connect-requests.decline');

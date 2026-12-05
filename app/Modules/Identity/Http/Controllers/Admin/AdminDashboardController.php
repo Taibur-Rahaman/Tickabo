@@ -2,6 +2,8 @@
 
 namespace App\Modules\Identity\Http\Controllers\Admin;
 
+use App\Modules\Identity\Services\PanelNavigation;
+use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 
 /**
@@ -9,23 +11,35 @@ use Illuminate\Http\Response;
  * Shell only: no data in the page, no session/cookie, sign-in through /api/auth/login,
  * bearer token in memory only. The three working sections (approval queues, users/roles,
  * devices) are driven by the existing admin APIs from the shipped script.
+ *
+ * Phase 4 (shared nav): the dashboard renders the shared admin nav (nav.admin) from the
+ * same PanelNavigation every other admin page uses — admin links only, Home back to the
+ * main website — once a signed-in admin's bearer token reaches this page.
  */
 final class AdminDashboardController
 {
     private const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; "
         ."connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
-    public function page(): Response
+    public function __construct(private readonly PanelNavigation $nav) {}
+
+    public function page(Request $request): Response
     {
+        // The shell is public and data-free. A request that carries a signed-in admin's bearer token (the page
+        // script sends one after sign-in) also gets the admin nav; nobody else gets any link.
+        $navArea = $this->nav->areaFor($request->user('sanctum'), [PanelNavigation::ADMIN]);
+
         return response()->view('admin-dashboard', [
             'apiBase' => rtrim(url('/api'), '/'),
             'assetVersion' => self::assetVersion(),
+            'navArea' => $navArea,
         ])->withHeaders([
             'Content-Security-Policy' => self::CSP,
             'X-Content-Type-Options' => 'nosniff',
             'X-Frame-Options' => 'DENY',
             'Referrer-Policy' => 'no-referrer',
             'Cache-Control' => 'no-cache, no-store',
+            'Vary' => 'Authorization',
         ]);
     }
 

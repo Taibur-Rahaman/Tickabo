@@ -12,7 +12,11 @@
     var $ = function (sel, root) { return (root || document).querySelector(sel); };
     var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
     var bnDigits = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
-    var bn = function (n) { return String(n).replace(/[0-9]/g, function (d) { return bnDigits[+d]; }); };
+    /* Phase 4 language: numbers and the sentence stop in messages follow the page language
+       (Bengali digits and । only when the page is Bengali; Latin digits and . in English). */
+    var pageLang = document.documentElement.lang || 'en';
+    var num = function (n) { return pageLang === 'bn' ? String(n).replace(/[0-9]/g, function (d) { return bnDigits[+d]; }) : String(n); };
+    var fullStop = pageLang === 'bn' ? '।' : '.';
     var TEXTS = {};
     try { TEXTS = JSON.parse(document.body.getAttribute('data-texts') || '{}') || {}; } catch (e) { TEXTS = {}; }
     var T = function (key) { return typeof TEXTS[key] === 'string' ? TEXTS[key] : ''; };
@@ -206,6 +210,21 @@
     }
     $$('.role-toggle button', up).forEach(function (b) { b.addEventListener('click', function () { setRole(b.getAttribute('data-role')); }); });
 
+    /* Phase 4 language: the header switch. Signed in here, the choice is also stored on the
+       account (PUT /api/auth/me/locale) so it survives sign-in; signed out, the plain link sets
+       the preference cookie server-side and this handler stays out of the way. */
+    $$('[data-locale-switch]').forEach(function (a) {
+        a.addEventListener('click', function (e) {
+            var locale = a.getAttribute('data-locale-switch');
+            if (!S.token || (locale !== 'en' && locale !== 'bn')) { return; }
+            e.preventDefault();
+            api('/auth/me/locale', { method: 'PUT', body: { locale: locale } }).then(function () {
+                document.cookie = 'tickabo_locale=' + locale + '; path=/; max-age=31536000; SameSite=Lax';
+                window.location.reload();
+            }).catch(function () { window.location.href = a.href; });
+        });
+    });
+
     login.addEventListener('submit', function (e) {
         e.preventDefault();
         var msg = $('[data-up-login-msg]', up);
@@ -220,6 +239,9 @@
             say(msg, '');
             return api('/auth/me').then(function (me) {
                 var p = me.data && me.data.data ? me.data.data : {};
+                /* Phase 4 language: copy the account's stored language into the preference cookie,
+                   so the home page renders in the same language after sign-in. */
+                if (p.locale === 'en' || p.locale === 'bn') { document.cookie = 'tickabo_locale=' + p.locale + '; path=/; max-age=31536000; SameSite=Lax'; }
                 $('[data-up-who]', up).textContent = T('upload.msg_signed_in') + ' ' + (p.name || p.email || '');
                 signin.hidden = true;
                 work.hidden = false;
@@ -309,8 +331,8 @@
                 var w = probe.naturalWidth, h = probe.naturalHeight;
                 var exact = w === wantW && h === wantH;
                 var sizeMsg = exact
-                    ? T('upload.msg_size_ok') + ' (' + bn(w) + ' × ' + bn(h) + ' px)।'
-                    : T('upload.msg_size_is') + ' ' + bn(w) + ' × ' + bn(h) + ' px — ' + T('upload.msg_size_recommended') + ' ' + bn(wantW) + ' × ' + bn(wantH) + ' px। ' + T('upload.msg_size_any');
+                    ? T('upload.msg_size_ok') + ' (' + num(w) + ' × ' + num(h) + ' px)' + fullStop
+                    : T('upload.msg_size_is') + ' ' + num(w) + ' × ' + num(h) + ' px — ' + T('upload.msg_size_recommended') + ' ' + num(wantW) + ' × ' + num(wantH) + ' px' + fullStop + ' ' + T('upload.msg_size_any');
                 preview.src = url;
                 slot._local = true;
                 meta.className = 'meta ' + (exact ? 'ok' : 'warn');

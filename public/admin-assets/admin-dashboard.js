@@ -1,19 +1,21 @@
-/* Tickabo admin dashboard sample (Phase 3.4). Vanilla JS, no build step.
+/* Tickabo admin dashboard (Phase 4 slice 1: KPI cards + event-approvals queue section).
+ * Vanilla JS, no build step.
  * The bearer token lives in memory only (never Web Storage, never a URL): reloading the page asks to sign in again.
+ * That is the known session gap — the PATCH-13 login-shell + token handoff owns the fix, not this slice.
  * All data comes from the authenticated API; the page itself holds nothing.
  * Super Admin sees every section; an Admin sees only the sections their grants allow —
  * a section whose list call answers 403 stays hidden. Everyone else is signed straight back out.
  * Fix 3 (OD-043): what exists stays real — activity log + staff assignments are real sections on
- * existing APIs, and each approval queue calls its real queue API, showing Coming Soon only when
- * the API answers 404 (that flow is not merged yet). Only the validation override has no list API
- * yet, so only it stays Coming Soon.
+ * existing APIs, and each approval queue calls its real queue API. The two queue Coming Soon cards
+ * are gone: both flows merged (Phases 3.1 + 3.2) and their APIs answer 200. Only the validation
+ * override has no list API yet, so it has no card on this page.
  */
 (function () {
     'use strict';
     const $ = (id) => document.getElementById(id);
     const meta = (n) => (document.querySelector('meta[name="' + n + '"]') || {}).content || '';
     const API = meta('tickabo-api');
-    const S = { token: null, usersPage: 1, usersLast: 1, devicesPage: 1, devicesLast: 1, activityPage: 1, activityLast: 1, staffPage: 1, staffLast: 1, connectPage: 1, connectLast: 1 };
+    const S = { token: null, usersPage: 1, usersLast: 1, devicesPage: 1, devicesLast: 1, activityPage: 1, activityLast: 1, staffPage: 1, staffLast: 1, connectPage: 1, connectLast: 1, approvalsPage: 1, approvalsLast: 1, pollTimer: null };
 
     function banner(text, kind) {
         const b = $('banner');
@@ -258,30 +260,169 @@
         await loadDevices();
     }
 
-    // ------------------------------------------------------------------ queues (Fix 3, OD-043)
-    // Real queue APIs with a Coming Soon fallback: 200 -> live count + link to the queue page;
-    // 404 -> the flow is not merged yet, so the Coming Soon card stays; 403 -> no grant, hide both.
+    // ------------------------------------------------------------------ KPIs (Phase 4 slice 1)
+    // Real counts from GET /api/admin/stats. A metric the caller may not see comes back
+    // null and its card stays hidden; 403 (no grant at all) hides the whole section.
+    // No orders/revenue card: there is no admin orders endpoint, so it is left out.
 
-    async function loadQueue(liveId, soonId, countId, path, label, skelId) {
-        // Skeleton (audit #1): show the placeholder card and hide the Coming Soon card
-        // while the first fetch resolves, so "Coming soon" is never shown as a loading
-        // state. Every exit path below hides the skeleton again.
+    async function loadKpis() {
+        $('section-kpis').hidden = false;
+        $('kpiSkel').hidden = false;
+        const r = await api('/admin/stats');
+        $('kpiSkel').hidden = true;
+        if (r.status === 403) { $('section-kpis').hidden = true; return; }
+        if (handleError(r)) { $('section-kpis').hidden = true; return; }
+        const d = r.data.data || {};
+        let shown = 0;
+        const set = (cardId, numId, value) => {
+            if (value === null || value === undefined) { $(cardId).hidden = true; return; }
+            $(numId).textContent = String(value);
+            $(cardId).hidden = false;
+            shown++;
+        };
+        set('kpiEventsCard', 'kpiEvents', d.events);
+        set('kpiOrganizersCard', 'kpiOrganizers', d.organizers);
+        set('kpiApprovalsCard', 'kpiApprovals', d.pending_event_approvals);
+        set('kpiApplicantsCard', 'kpiApplicants', d.pending_organizer_applications);
+        if (!shown) $('section-kpis').hidden = true;
+    }
+
+    // ------------------------------------------------------------------ queues (Fix 3, OD-043)
+    // Real queue APIs: 200 -> live count + link to the queue page; 404 -> the flow is not
+    // there, so the queue stays hidden; 403 -> no grant, hide it. (The Coming Soon fallback
+    // is gone: both flows merged in Phases 3.1 + 3.2.)
+
+    async function loadQueue(liveId, countId, path, skelId) {
+        // Skeleton (audit #1): show the placeholder card while the first fetch resolves.
+        // Every exit path below hides the skeleton again.
         $(skelId).hidden = false;
-        $(soonId).hidden = true;
         const r = await api(path + '?status=pending&per_page=1');
-        if (r.status === 404) { $(liveId).hidden = true; $(skelId).hidden = true; $(soonId).hidden = false; return; }
-        if (r.status === 403) { $(liveId).hidden = true; $(skelId).hidden = true; $(soonId).hidden = true; return; }
-        if (handleError(r)) { $(liveId).hidden = true; $(skelId).hidden = true; $(soonId).hidden = true; return; }
+        if (r.status === 404) { $(liveId).hidden = true; $(skelId).hidden = true; return; }
+        if (r.status === 403) { $(liveId).hidden = true; $(skelId).hidden = true; return; }
+        if (handleError(r)) { $(liveId).hidden = true; $(skelId).hidden = true; return; }
         const total = (r.data.meta && r.data.meta.total) || 0;
         $(countId).textContent = total === 1 ? '1 pending' : total + ' pending';
         $(liveId).hidden = false;
         $(skelId).hidden = true;
-        $(soonId).hidden = true;
     }
 
     async function loadQueues() {
-        await loadQueue('queueApprovalsLive', 'queueApprovalsSoon', 'approvalsCount', '/admin/event-approval-requests', 'approvals', 'queueApprovalsSkel');
-        await loadQueue('queueApplicantsLive', 'queueApplicantsSoon', 'applicantsCount', '/admin/organizer-applications', 'applicants', 'queueApplicantsSkel');
+        await loadQueue('queueApprovalsLive', 'approvalsCount', '/admin/event-approval-requests', 'queueApprovalsSkel');
+        await loadQueue('queueApplicantsLive', 'applicantsCount', '/admin/organizer-applications', 'queueApplicantsSkel');
+    }
+
+    // ------------------------------------------------------------------ event approvals (Phase 4 slice 1, OD-037)
+    // The pending requests themselves, decided here on the dashboard. Same API calls as
+    // the full queue page: record-payment (fee note required), approve (fee > 0 needs the
+    // payment recorded first; reason optional), reject (reason required). A decision reloads
+    // this table and the KPI + queue counts, so the dashboard never shows a stale number.
+
+    async function loadApprovals() {
+        const body = $('approvalsBody');
+        // Skeleton (audit #1): unhide the section BEFORE the fetch; see loadUsers.
+        $('section-approvals').hidden = false;
+        const r = await api('/admin/event-approval-requests?status=pending&per_page=10&page=' + S.approvalsPage);
+        if (r.status === 403) { $('section-approvals').hidden = true; return; }
+        if (handleError(r)) { body.textContent = ''; return; }
+        body.textContent = '';
+        const rows = r.data.data || [];
+        S.approvalsLast = (r.data.meta && r.data.meta.last_page) || 1;
+        const total = (r.data.meta && r.data.meta.total) || 0;
+        $('approvalsInfo').textContent = total ? ('Page ' + S.approvalsPage + ' of ' + S.approvalsLast + ' · ' + total + ' pending, newest first') : 'No event-approval requests are pending.';
+        $('approvalsPrevBtn').disabled = S.approvalsPage <= 1;
+        $('approvalsNextBtn').disabled = S.approvalsPage >= S.approvalsLast;
+        rows.forEach((req) => {
+            const tr = body.insertRow();
+            cell(tr, req.created_at ? localTime(req.created_at) : '');
+            cell(tr, req.event ? (req.event.title || '') : '');
+            cell(tr, req.organizer ? req.organizer.name : '');
+            cell(tr, req.fee_amount_bdt, 'num');
+            cell(tr, req.fee_paid_at ? localTime(req.fee_paid_at) : '—');
+            cell(tr, req.fee_payment_note || '');
+            const statusTd = cell(tr, req.status);
+            statusTd.className = 'status-' + req.status;
+            const actions = document.createElement('td');
+            if (req.status === 'pending') {
+                actions.append(button('Record payment', '', () => openApprovalDecision(tr, req, 'pay')), ' ');
+                actions.append(button('Approve', 'approve', () => openApprovalDecision(tr, req, 'approve')), ' ');
+                actions.appendChild(button('Reject', 'reject', () => openApprovalDecision(tr, req, 'reject')));
+            }
+            tr.appendChild(actions);
+        });
+    }
+
+    function openApprovalDecision(tr, req, kind) {
+        closeApprovalDecision();
+        const row = document.createElement('tr');
+        row.id = 'approvalDecisionRow';
+        const td = document.createElement('td');
+        td.colSpan = 8;
+        td.className = 'decision';
+        const label = document.createElement('div');
+        label.className = 'muted small';
+        label.textContent = kind === 'pay'
+            ? 'Record the manual fee payment for this event (bKash TrxID or "cash/manual"). The request stays pending until approved.'
+            : kind === 'approve'
+                ? 'Approve — the organizer can then publish the event. A fee above zero needs the payment recorded first. Reason is optional.'
+                : 'Reject — the organizer may request again. A reason is required.';
+        const input = document.createElement('input');
+        input.className = 'input';
+        input.type = 'text';
+        input.maxLength = 500;
+        input.placeholder = kind === 'pay' ? 'bKash TrxID or cash/manual' : kind === 'approve' ? 'Reason (optional)' : 'Why is this request rejected?';
+        input.setAttribute('aria-label', 'Decision note');
+        const confirm = button('Confirm ' + (kind === 'pay' ? 'record payment' : kind), 'primary', () => decideApproval(req, kind, input.value.trim()));
+        td.append(label, input, ' ', confirm, ' ', button('Cancel', '', closeApprovalDecision));
+        row.appendChild(td);
+        tr.after(row);
+        input.focus();
+    }
+
+    function closeApprovalDecision() {
+        const old = document.getElementById('approvalDecisionRow');
+        if (old) old.remove();
+    }
+
+    async function decideApproval(req, kind, note) {
+        if (kind !== 'approve' && note.length < 3) { banner(kind === 'pay' ? 'A payment note is required.' : 'A reason is required to reject a request.', 'warn'); return; }
+        const path = '/admin/event-approval-requests/' + req.id + '/' + (kind === 'pay' ? 'record-payment' : kind);
+        const body = {};
+        if (kind === 'pay') body.fee_payment_note = note;
+        else if (note) body.reason = note;
+        const r = await api(path, { method: 'POST', body });
+        if (handleError(r)) return;
+        if (r.status === 422) {
+            banner((r.data && r.data.message) || 'This request can no longer be decided.', 'warn');
+            return;
+        }
+        closeApprovalDecision();
+        banner(kind === 'pay' ? 'Payment recorded.' : kind === 'approve' ? 'Request approved.' : 'Request rejected.', 'ok');
+        await loadApprovals();
+        await loadKpis();
+        await loadQueues();
+    }
+
+    // ------------------------------------------------------------------ platform settings (portal QA #14)
+    // The event-opening fee (Super Admin only): 403 -> no grant, the section stays hidden.
+
+    async function loadSettings() {
+        const r = await api('/admin/platform-settings');
+        if (r.status === 403) { $('section-settings').hidden = true; return; }
+        if (handleError(r)) return;
+        $('section-settings').hidden = false;
+        $('feeInput').value = (r.data.data && r.data.data.event_opening_fee_bdt) || 0;
+        $('feeInfo').textContent = 'Charged when an event is opened. The 10% platform fee itself is not editable here.';
+    }
+
+    async function saveFee(ev) {
+        ev.preventDefault();
+        const value = parseInt($('feeInput').value, 10);
+        if (!Number.isInteger(value) || value < 0) { banner('Enter a fee of ৳0 or more.', 'warn'); return; }
+        const r = await api('/admin/platform-settings', { method: 'PUT', body: { event_opening_fee_bdt: value } });
+        if (handleError(r)) return;
+        $('feeInput').value = r.data.data.event_opening_fee_bdt;
+        $('feeInfo').textContent = 'Saved. Event-opening fee is now ৳' + r.data.data.event_opening_fee_bdt + '.';
+        banner('Event-opening fee saved.', 'ok');
     }
 
     // ------------------------------------------------------------------ activity (Fix 3: real, was Soon)
@@ -346,7 +487,9 @@
             cell(tr, c.device_name || 'Phone');
             cell(tr, c.code);
             const asked = c.event || c.requested_event;
-            cell(tr, asked ? asked.code + ' · ' + asked.title + (c.gate ? ' · ' + c.gate.name : '') : 'No event named');
+            // MISMATCH-050: a first-time request from plain /scanner names no event — say so
+            // honestly instead of the old dead label, which reads like a broken lookup.
+            cell(tr, asked ? asked.code + ' · ' + asked.title + (c.gate ? ' · ' + c.gate.name : '') : 'No event requested yet');
             const statusTd = cell(tr, c.status === 'approved' ? 'approved, waiting for the phone' : c.status);
             statusTd.className = 'status-' + c.status;
             const actions = document.createElement('td');
@@ -536,11 +679,17 @@
 
     // ------------------------------------------------------------------ login
 
+    function stopSyncPoll() {
+        if (S.pollTimer !== null) { clearInterval(S.pollTimer); S.pollTimer = null; }
+    }
+
     function signedOut(msg) {
+        stopSyncPoll();
         S.token = null;
         $('view-login').hidden = false;
         $('view-dashboard').hidden = true;
         $('logoutBtn').hidden = true;
+        if (window.TickaboPanelNav) window.TickaboPanelNav.hide(); // Phase 4: the shared nav goes with the sign-in
         $('who').textContent = '';
         banner(msg || '', msg ? 'warn' : '');
     }
@@ -564,18 +713,34 @@
             $('view-login').hidden = true;
             $('view-dashboard').hidden = false;
             $('logoutBtn').hidden = false;
+            // Phase 4 (shared nav): the server answers with this account's own area nav (or none).
+            if (window.TickaboPanelNav) window.TickaboPanelNav.show(S.token, logout);
             banner('');
             S.usersPage = 1;
             S.devicesPage = 1;
             S.activityPage = 1;
             S.staffPage = 1;
             S.connectPage = 1;
+            S.approvalsPage = 1;
+            await loadKpis();
             await loadQueues();
+            await loadApprovals();
             await loadUsers();
             await loadDevices();
             await loadActivity();
+            await loadSettings();
             await loadConnect();
             await loadStaff();
+            // Admin–organizer sync (Phase 4, p4-4; MISMATCH-030): the approval counts and the
+            // connect-request list re-fetch every 30 s while signed in, so an organizer's new
+            // request — or their answer to one — appears without a reload. A tick never runs
+            // while an approve/decline row is open, or while this tab is hidden.
+            stopSyncPoll();
+            S.pollTimer = setInterval(() => {
+                if (!S.token || document.hidden || document.getElementById('connectRow')) return;
+                loadQueues();
+                loadConnect();
+            }, 30000);
         } catch (e) { banner('No connection.', 'warn'); }
     }
 
@@ -599,5 +764,8 @@
         $('connectNextBtn').addEventListener('click', () => { if (S.connectPage < S.connectLast) { closeConnectRow(); S.connectPage++; loadConnect(); } });
         $('staffPrevBtn').addEventListener('click', () => { if (S.staffPage > 1) { S.staffPage--; loadStaff(); } });
         $('staffNextBtn').addEventListener('click', () => { if (S.staffPage < S.staffLast) { S.staffPage++; loadStaff(); } });
+        $('approvalsPrevBtn').addEventListener('click', () => { if (S.approvalsPage > 1) { closeApprovalDecision(); S.approvalsPage--; loadApprovals(); } });
+        $('approvalsNextBtn').addEventListener('click', () => { if (S.approvalsPage < S.approvalsLast) { closeApprovalDecision(); S.approvalsPage++; loadApprovals(); } });
+        $('feeForm').addEventListener('submit', saveFee);
     });
 })();

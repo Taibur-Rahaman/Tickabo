@@ -2,9 +2,12 @@
 
 namespace App\Modules\Tickets\Services;
 
+use App\Modules\Events\Models\Event;
+use App\Modules\Inventory\Models\TicketType;
 use App\Modules\Orders\Models\Order;
 use App\Modules\Orders\Models\OrderItem;
 use App\Modules\Tickets\Models\Ticket;
+use App\Modules\Tickets\Themes\TicketThemes;
 use Illuminate\Support\Facades\DB;
 use LogicException;
 
@@ -28,6 +31,8 @@ final class TicketIssuer
             throw new LogicException('Ticket issuance must run inside the payment transaction.');
         }
         $issued = [];
+        $event = Event::query()->findOrFail($order->event_id);
+        $typeNames = TicketType::query()->whereIn('id', $order->items()->pluck('ticket_type_id'))->pluck('name', 'id');
         /** @var OrderItem $item */
         foreach ($order->items()->orderBy('id')->get() as $item) {
             $existing = Ticket::query()->where('order_item_id', $item->id)->pluck('sequence')->all();
@@ -44,6 +49,9 @@ final class TicketIssuer
                     'holder_user_id' => $order->user_id,
                     'status' => Ticket::STATUS_ISSUED,
                     'issued_at' => now(),
+                    // Portal QA #6: freeze the ticket's look at sale time — a later theme change
+                    // alters only tickets sold after it, never this one.
+                    'theme_snapshot' => TicketThemes::snapshotFor($event, (string) ($typeNames[$item->ticket_type_id] ?? '')),
                 ]);
                 $issued[] = ['ticket' => $ticket, 'credential' => $this->credentials->issue($ticket)];
             }

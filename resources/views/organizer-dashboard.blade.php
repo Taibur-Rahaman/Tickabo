@@ -20,6 +20,8 @@
         <meta name="tickabo-event-id" content="{{ $eventId }}">
     @endif
     <link rel="stylesheet" href="/organizer-assets/dashboard.css">
+    <link rel="stylesheet" href="/panel-assets/nav.css">
+    <script src="/panel-assets/nav.js" defer></script>
     <script src="/organizer-assets/dashboard.js?v={{ $assetVersion }}" defer></script>
 </head>
 <body>
@@ -36,6 +38,12 @@
             <button id="logoutBtn" class="btn ghost" type="button" hidden>Sign out</button>
         </div>
     </header>
+    {{-- Phase 4 (shared nav): the shared organizer nav. Empty for visitors; the server fills it only for a
+         signed-in organizer (nav.js asks for it with the bearer token after sign-in). Organizer links only,
+         never another role's. Home in the nav goes back to the main website (ticket buying). --}}
+    <div id="panelNav" class="panel-nav-slot" data-nav-source="server" {{ $navArea === 'organizer' ? '' : 'hidden' }}>
+        @includeWhen($navArea === 'organizer', 'nav.organizer')
+    </div>
     <div id="banner" class="banner" role="status" aria-live="polite" hidden></div>
 </div>
 
@@ -56,6 +64,17 @@
     <section id="view-dashboard" hidden>
         <h1>Your events</h1>
         <p id="eventsInfo" class="lead muted"></p>
+
+        {{-- Phase 4 first slice: KPI cards, real counts only, filled by dashboard.js from
+             GET /api/organizer/stats. No demo numbers: every value starts as "—" and is
+             replaced by a real count (0 where nothing exists yet); the check-in rate stays
+             "—" while no ticket is sold. These are display-only, never buttons. --}}
+        <div class="tiles" id="kpiTiles" aria-label="Overview">
+            <div class="tile"><b id="kpiRevenue">—</b><span>Revenue (paid orders)</span></div>
+            <div class="tile"><b id="kpiSold">—</b><span>Tickets sold</span></div>
+            <div class="tile"><b id="kpiUpcoming">—</b><span>Upcoming events</span></div>
+            <div class="tile"><b id="kpiCheckin">—</b><span>Check-in rate</span></div>
+        </div>
 
         <div class="layout">
             <div>
@@ -116,6 +135,30 @@
                         <li class="skel-payout" aria-hidden="true"><div class="skel skel-line skel-w60"></div><div class="skel skel-line skel-w80"></div></li>
                     </ul>
                     <p id="payoutsEmpty" class="empty" hidden>No payout requests yet.</p>
+                </div>
+
+                {{-- Phase 4 (D-O10): the Staff Connection Requests inbox — read-only. The same rows as the per-event
+                     Staff tab and the admin list, across all of this organizer's events. A request shows up here
+                     when the person opened one of your events' staff links, has worked one of your events before,
+                     or shows you the code on their phone. Answering happens from the event's Staff tab, not here. --}}
+                <div class="card" id="inboxCard">
+                    <h2>Staff connection requests</h2>
+                    <p class="muted small">People who signed in to the scanner app and tapped the connect button, for any of your events. A first-time request from the plain scanner, with no event and no code, is only visible to the platform admin.</p>
+                    <form id="inboxFind" class="inline" autocomplete="off">
+                        <label>Code on the person's phone <input id="inboxCode" class="input mono" type="text" maxlength="12" placeholder="SC-XXXXXX" spellcheck="false" autocapitalize="characters"></label>
+                        <button class="btn" type="submit">Find request</button>
+                        <button id="inboxRefresh" class="btn ghost" type="button">Refresh</button>
+                    </form>
+                    <div class="scroll">
+                        <table class="table">
+                            <thead><tr><th>Person</th><th>Event</th><th>Phone</th><th>Code</th><th>Asked</th><th>Status</th><th></th></tr></thead>
+                            <tbody id="inboxBody">
+                                <tr class="skel-row" aria-hidden="true"><td colspan="7"><div class="skel skel-line"></div></td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <p id="inboxInfo" class="muted small"></p>
+                    <p class="muted small">To answer a request, open its event and use the Staff tab there. A request with no event yet is answered from any of your events' Staff tabs with the code on the person's phone.</p>
                 </div>
             </aside>
         </div>
@@ -371,8 +414,11 @@
         {{-- ticket theme --}}
         <div class="panel" id="panel-theme" hidden>
             <h2>Ticket theme</h2>
-            <p class="muted small">How this event's tickets look. It changes the look only, for tickets already issued too. The QR code never changes.</p>
+            <p class="muted small">How this event's tickets look — one design per ticket category, so VIP buyers see the VIP design and General buyers the General one. Saving a design changes that category only; other categories keep theirs. It changes the look only, for tickets already issued too. The QR code never changes.</p>
             <form id="themeForm" class="stack" autocomplete="off">
+                <label>Ticket category <select id="themeClass" class="input" aria-label="Ticket category"></select></label>
+                <label>Or a new category name <input id="themeClassCustom" class="input" type="text" maxlength="100" placeholder="e.g. Student" aria-label="New category name"></label>
+                <p id="themeClassSaved" class="muted small"></p>
                 <div id="themeChoices" class="choices" role="radiogroup" aria-label="Theme"></div>
                 <div id="themeCustom" class="card grid" hidden>
                     <label>Main colour <input id="themePrimary" class="input color" type="color" value="#111827"></label>
@@ -391,6 +437,7 @@
                 </div>
             </form>
             <h3>Preview</h3>
+            <p class="muted small">The preview shows the category picked above.</p>
             <iframe id="themePreview" class="preview" sandbox="" title="Ticket preview"></iframe>
         </div>
 

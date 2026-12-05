@@ -14,6 +14,14 @@ class HomePageTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // These tests describe the Bengali page (written when Bengali was the only language);
+        // view it in Bengali. The English default is covered by LocaleSwitchTest.
+        $this->withUnencryptedCookie('tickabo_locale', 'bn');
+    }
+
     /** Organizer pricing terms must never reach a public page (owner rule, 2026-11-26). */
     private const FORBIDDEN_PATTERNS = [
         '/commission/iu',

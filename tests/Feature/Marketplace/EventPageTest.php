@@ -295,7 +295,7 @@ class EventPageTest extends TestCase
     {
         $event = $this->makeEvent('Linked Event', '+4 days', [['name' => 'General', 'price_minor' => 120000]]);
 
-        $home = $this->get('/')->assertOk();
+        $home = $this->withUnencryptedCookie('tickabo_locale', 'bn')->get('/')->assertOk();
         $home->assertSee('Linked Event');
         // OD-046 (redesign): the design's button, "টিকিট কাটুন →". It still opens the event page.
         $this->assertSame(1, preg_match('/<a class="btn btn-purple btn--buy" href="([^"]+)">টিকিট কাটুন →<\/a>/u', $home->getContent(), $m), 'the home card has a buy link');

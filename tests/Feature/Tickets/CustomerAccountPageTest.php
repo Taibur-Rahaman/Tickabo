@@ -67,6 +67,9 @@ class CustomerAccountPageTest extends TestCase
         $html = $this->pageHtml();
 
         $this->assertStringContainsString('Sign in to see your orders', $html);
+        // Portal QA #14: the shell links out to password reset and to account creation.
+        $this->assertStringContainsString('href="/reset-password"', $html);
+        $this->assertStringContainsString('href="/organizers"', $html);
         $this->assertStringNotContainsString($this->orderOld->public_code, $html);
         $this->assertStringNotContainsString($this->orderNew->public_code, $html);
         $this->assertStringNotContainsString($this->ticketOld->public_code, $html);
@@ -89,7 +92,9 @@ class CustomerAccountPageTest extends TestCase
         $this->assertStringContainsString('TickaboPanelNav.show', $js);
         $this->assertStringContainsString('TickaboPanelNav.hide', $js);
         $this->assertStringNotContainsString('href="/admin', $html, 'no link into the admin panel');
-        $this->assertStringNotContainsString('href="/organizer', $html, 'no link into the organizer panel');
+        $this->assertStringNotContainsString('href="/organizer"', $html, 'no link into the organizer panel');
+        $this->assertStringNotContainsString('href="/organizer/', $html, 'no link into the organizer panel');
+        // Note: href="/organizers" (public sign-up page, QA #14) is allowed — it is not the panel.
     }
 
     public function test_signed_in_customer_sees_their_own_orders_newest_first_with_event_ticket_count_total_and_status(): void
@@ -138,5 +143,20 @@ class CustomerAccountPageTest extends TestCase
         $this->assertStringNotContainsString($this->rawCredential, $html);
         $this->assertStringNotContainsString('commission', $html);
         $this->assertStringNotContainsString('fee', $html);
+    }
+
+    public function test_sign_out_revokes_the_server_token(): void
+    {
+        // Portal QA #14: the account script revokes the token on sign-out (best effort), like the
+        // other panel shells — it used to just forget the in-memory token, leaving it usable.
+        $js = file_get_contents(public_path('account-assets/account.js'));
+        $this->assertStringContainsString('/auth/logout', $js);
+        $this->assertStringContainsString('showLogin', $js);
+
+        $token = $this->holder->createToken('account-test')->plainTextToken;
+        $this->withToken($token)->postJson('/api/auth/logout')->assertOk();
+        $this->assertSame(0, $this->holder->tokens()->count(), 'the token is gone');
+        $this->app['auth']->forgetGuards();
+        $this->withToken($token)->getJson('/api/auth/me')->assertUnauthorized();
     }
 }
