@@ -77,9 +77,15 @@ Route::get('/reset-password', [ResetPasswordPageController::class, 'page'])->wit
 Route::get('/email/verify/{id}/{hash}', [EmailVerificationController::class, 'verify'])->withoutMiddleware('web')
     ->middleware(['signed', 'throttle:30,1'])->name('verification.verify');
 
-// P1 (minimal): the customer's own orders + tickets list. Same shell pattern as Task 24:
-// no session/cookie/CSRF middleware, inline sign-in, data from /api/orders + /api/tickets.
+// Phase 5 / Brief C (was P1, minimal): the customer's account as a profile — read-only Profile, My tickets
+// (upcoming / past) and Order history, rendered for the bearer mount request (PATCH-13). Same shell pattern as
+// Task 24: no session/cookie/CSRF middleware, inline sign-in.
 Route::get('/account', [CustomerAccountPageController::class, 'page'])->withoutMiddleware('web')->middleware('panel.shell')->name('account.index');
+// Phase 5 / Brief C (owner correction 2026-11-29: the customer logs in as a profile and stays on the marketplace).
+// The home page header's profile menu, mounted by session.js with the bearer token (<meta name="tickabo-mount">).
+// Menu for a valid token of an active account, empty shell for anyone else; a plain navigation goes to /account.
+// No session/cookie/CSRF middleware.
+Route::get('/account/menu', [CustomerAccountPageController::class, 'menu'])->withoutMiddleware('web')->middleware('panel.shell')->name('account.menu');
 
 // Task 24: the account page ticket emails link to. A bearer-authenticated holder gets the themed
 // ticket rendered server-side; anyone else gets the sign-in shell (the code alone grants nothing).

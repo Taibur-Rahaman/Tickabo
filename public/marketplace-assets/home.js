@@ -1,10 +1,12 @@
 /*
  * Tickabo home page (OD-046). Everything the page shows is server-rendered from real data; this script only adds
- * behaviour: menu, search focus, featured slider, calendar dates, FAQ accordion, newsletter form, artwork upload.
- * The bearer token for the upload panel lives in memory only (never Web Storage, never a URL), like the other
- * shells: reloading the page signs out.
+ * behaviour: menu, search focus, featured slider, calendar dates, FAQ accordion, newsletter form, artwork upload,
+ * and the signed-in header (Phase 5 / Brief C).
+ * One sign-in for the whole page and every other Tickabo page: the PATCH-13 panel session (/panel-assets/session.js)
+ * keeps the bearer token AES-GCM encrypted in IndexedDB — never Web Storage, never a URL, never a cookie — so a
+ * customer signed in at /account sees their profile menu here, and a sign-in in the upload panel is the same one.
  * Every message shown here comes from the page (body[data-texts]), where an admin can edit it; none is typed in
- * this file.
+ * this file. The profile menu's words come with the menu itself (GET /account/menu renders them server-side).
  */
 (function () {
     'use strict';
@@ -162,6 +164,92 @@
         });
     });
 
+    /* ---------- Signed-in header (Phase 5 / Brief C, owner correction 2026-11-29) ----------
+       The page is the same public page for everyone. session.js reads this browser's own stored sign-in and mounts
+       the profile menu (Profile / My tickets / Order history / Sign out) from GET /account/menu, which answers it only
+       to a valid bearer token of an active account; for anything else it answers an empty slot and session.js drops
+       the stored token. Signed in, the menu takes the place of "log in" / "create account". */
+    var Session = window.TickaboSession || null;
+    var accountSlot = $('#accountMenu');
+    var authOut = $$('[data-auth-out]');
+    var session = { token: null, listeners: [] };
+
+    /* fn(token) on every change of who is signed in on this page; fn(null) on sign-out. */
+    function onSession(fn) {
+        session.listeners.push(fn);
+        if (session.token) { fn(session.token); }
+    }
+    function setSession(token) {
+        session.token = token || null;
+        session.listeners.forEach(function (fn) { try { fn(session.token); } catch (e) { /* one part must not stop the others */ } });
+    }
+    function accountMenu() { return accountSlot ? $('[data-account-menu]', accountSlot) : null; }
+
+    function showHeader(signedIn) {
+        authOut.forEach(function (el) { el.hidden = signedIn; });
+        if (accountSlot) { accountSlot.hidden = !signedIn; }
+        var m = accountMenu();
+        if (!signedIn || !m || m.getAttribute('data-wired') === '1') { return; }
+        m.setAttribute('data-wired', '1');
+        $$('a', m).forEach(function (a) { a.addEventListener('click', function () { m.open = false; }); });
+        var out = $('[data-account-signout]', m);
+        if (out) { out.addEventListener('click', function () { m.open = false; signOut(); }); }
+    }
+    /* The menu is a native disclosure like the hamburger: close it on Escape and on a click outside it. */
+    document.addEventListener('keydown', function (e) {
+        var m = accountMenu();
+        if (e.key === 'Escape' && m && m.open) { m.open = false; $('summary', m).focus(); }
+    });
+    document.addEventListener('click', function (e) {
+        var m = accountMenu();
+        if (m && m.open && !m.contains(e.target)) { m.open = false; }
+    });
+
+    /* A sign-in made on this page (the upload panel's form): kept for every page, and the header shows the menu.
+       Resolves the token, or null when the server refused it at once. */
+    function adoptSignIn(data) {
+        if (!Session) { setSession(data.token); return Promise.resolve(data.token); }
+        return Session.adopt(data).then(function (s) {
+            if (!s.token) { return null; }
+            showHeader(s.status === 200 && !!accountMenu());
+            setSession(s.token);
+            return s.token;
+        });
+    }
+
+    /* Sign-out from the profile menu or the upload panel: revoked on the server, forgotten here and in other tabs. */
+    function signOut() {
+        var token = session.token;
+        var done = function () { showHeader(false); setSession(null); };
+        if (Session) { return Session.signOut().then(done, done); }
+        if (token) { fetch('/api/auth/logout', { method: 'POST', headers: { Accept: 'application/json', Authorization: 'Bearer ' + token } }).catch(function () {}); }
+        done();
+        return Promise.resolve();
+    }
+
+    /* An API call answered 401 for this token: drop it (session.js only drops it while it is still the stored one). */
+    function expired(token) {
+        var done = function () { showHeader(false); setSession(null); };
+        if (Session) { return Session.expired(token).then(done, done); }
+        done();
+        return Promise.resolve();
+    }
+
+    /* "Log in" from this page brings the customer back here once signed in (account.js accepts next=/ only).
+       Without JavaScript the link stays the plain /account sign-in, as before. */
+    $$('[data-auth-out] a[href="/account"]').forEach(function (a) { a.setAttribute('href', '/account?next=%2F'); });
+
+    /* Page load: a stored sign-in that the server still accepts shows the menu. No stored sign-in, an expired one
+       or no connection: the public header stays as it is (an expired one is dropped by session.js). */
+    if (Session && accountSlot) {
+        Session.resume().then(function (s) {
+            if (s.token && s.status === 200 && accountMenu()) {
+                showHeader(true);
+                setSession(s.token);
+            }
+        }).catch(function () { /* no readable sign-in: the public page as it is */ });
+    }
+
     /* ---------- Artwork upload (organizer: own events; admin: any event by EV code) ---------- */
     var up = $('[data-upload]');
     if (!up) { return; }
@@ -180,7 +268,7 @@
     function api(path, opts) {
         opts = opts || {};
         var headers = { 'Accept': 'application/json' };
-        if (S.token) { headers.Authorization = 'Bearer ' + S.token; }
+        if (S.token && !opts.anonymous) { headers.Authorization = 'Bearer ' + S.token; }
         var body = opts.body;
         if (body && !(body instanceof FormData)) { headers['Content-Type'] = 'application/json'; body = JSON.stringify(body); }
         return fetch('/api' + path, { method: opts.method || 'GET', headers: headers, body: body }).then(function (res) {
@@ -206,7 +294,7 @@
         S.current = null;
         slotsBox.hidden = true;
         say(status, '');
-        if (S.token && role === 'organizer') { loadOrganizerEvents(); }
+        if (S.token && role === 'organizer' && !work.hidden) { loadOrganizerEvents(); }
     }
     $$('.role-toggle button', up).forEach(function (b) { b.addEventListener('click', function () { setRole(b.getAttribute('data-role')); }); });
 
@@ -225,37 +313,69 @@
         });
     });
 
-    login.addEventListener('submit', function (e) {
-        e.preventDefault();
-        var msg = $('[data-up-login-msg]', up);
-        say(msg, T('upload.msg_signing_in'));
-        api('/auth/login', { method: 'POST', body: { email: login.email.value.trim(), password: login.password.value, token_name: 'homepage-artwork' } }).then(function (r) {
-            login.password.value = '';
-            if (r.status !== 200 || !r.data.token) {
-                say(msg, r.status === 429 ? T('upload.msg_too_many') : T('upload.msg_bad_login'), 'bad');
+    var loginMsg = $('[data-up-login-msg]', up);
+    var fromThisForm = false; // the sign-in came from this panel's own form (not a stored one)
+
+    /* Phase 5 / Brief C: the panel uses the page's one sign-in. An account that may upload (organizer, admin,
+       super admin; the artwork APIs still decide per event) gets the work area. Any other account keeps the panel's
+       sign-in prompt, so an organizer can sign in here instead; the server enforces every rule either way. */
+    function enterUpload(token) {
+        S.token = token;
+        return api('/auth/me').then(function (me) {
+            if (S.token !== token) { return; } // signed out meanwhile
+            if (me.status === 401) { expired(token); return; }
+            var p = me.data && me.data.data ? me.data.data : {};
+            var asked = fromThisForm;
+            fromThisForm = false;
+            /* Phase 4 language: after a sign-in on this form, copy the account's stored language into the
+               preference cookie, so the home page renders in the same language from now on. */
+            if (asked && (p.locale === 'en' || p.locale === 'bn')) { document.cookie = 'tickabo_locale=' + p.locale + '; path=/; max-age=31536000; SameSite=Lax'; }
+            var roles = (p.roles || []).map(function (r) { return r && r.role; });
+            var mayUpload = ['organizer', 'admin', 'super_admin'].some(function (r) { return roles.indexOf(r) >= 0; });
+            if (!mayUpload) {
+                leaveUpload();
+                if (asked) { say(loginMsg, T('upload.msg_no_events'), 'bad'); }
                 return;
             }
-            S.token = r.data.token;
-            say(msg, '');
-            return api('/auth/me').then(function (me) {
-                var p = me.data && me.data.data ? me.data.data : {};
-                /* Phase 4 language: copy the account's stored language into the preference cookie,
-                   so the home page renders in the same language after sign-in. */
-                if (p.locale === 'en' || p.locale === 'bn') { document.cookie = 'tickabo_locale=' + p.locale + '; path=/; max-age=31536000; SameSite=Lax'; }
-                $('[data-up-who]', up).textContent = T('upload.msg_signed_in') + ' ' + (p.name || p.email || '');
-                signin.hidden = true;
-                work.hidden = false;
-                setRole(S.role);
-            });
-        }).catch(function () { say(msg, T('upload.msg_offline'), 'bad'); });
+            say(loginMsg, '');
+            $('[data-up-who]', up).textContent = T('upload.msg_signed_in') + ' ' + (p.name || p.email || '');
+            signin.hidden = true;
+            work.hidden = false;
+            setRole(S.role);
+        }).catch(function () { say(loginMsg, T('upload.msg_offline'), 'bad'); });
+    }
+
+    function leaveUpload() {
+        S.current = null;
+        work.hidden = true; signin.hidden = false; slotsBox.hidden = true;
+    }
+
+    onSession(function (token) {
+        if (token) { enterUpload(token); return; }
+        S.token = null;
+        leaveUpload();
     });
 
-    $('[data-up-signout]', up).addEventListener('click', function () {
-        var t = S.token;
-        S.token = null; S.current = null;
-        if (t) { fetch('/api/auth/logout', { method: 'POST', headers: { Accept: 'application/json', Authorization: 'Bearer ' + t } }).catch(function () {}); }
-        work.hidden = true; signin.hidden = false; slotsBox.hidden = true;
+    login.addEventListener('submit', function (e) {
+        e.preventDefault();
+        say(loginMsg, T('upload.msg_signing_in'));
+        api('/auth/login', { method: 'POST', anonymous: true, body: { email: login.email.value.trim(), password: login.password.value, token_name: 'homepage-artwork' } }).then(function (r) {
+            login.password.value = '';
+            if (r.status !== 200 || !r.data.token) {
+                say(loginMsg, r.status === 429 ? T('upload.msg_too_many') : T('upload.msg_bad_login'), 'bad');
+                return;
+            }
+            say(loginMsg, '');
+            fromThisForm = true;
+            // Kept as the page's (and every Tickabo page's) one sign-in; the header shows the profile menu.
+            return adoptSignIn(r.data).then(function (token) {
+                if (!token) { fromThisForm = false; say(loginMsg, T('upload.msg_bad_login'), 'bad'); }
+            });
+        }).catch(function () { say(loginMsg, T('upload.msg_offline'), 'bad'); });
     });
+
+    // Signing out here signs out of the page (and of every Tickabo tab): the shared sign-out.
+    $('[data-up-signout]', up).addEventListener('click', function () { signOut(); });
 
     function loadOrganizerEvents() {
         say(status, T('upload.msg_loading_events'));

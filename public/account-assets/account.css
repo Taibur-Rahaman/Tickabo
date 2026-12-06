@@ -1,13 +1,64 @@
-/* Tickabo customer account page (P1, minimal). List styles on top of account-ticket.css. */
+/* Tickabo customer account page (Phase 5 / Brief C: the account as a profile). Styles on top of account-ticket.css. */
+.page-account main { max-width: 980px; }
+.panel-nav-slot--account .panel-nav { max-width: 956px; }
+
 .card { border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin: 12px 0; background: var(--panel); }
-.order-head { display: flex; gap: 10px; align-items: center; justify-content: space-between; }
-.tag { font-size: .8rem; font-weight: 700; border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; }
+.order-head { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.tag { font-size: .8rem; font-weight: 700; border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
 .card ul { margin: 8px 0 0; padding-left: 18px; }
 .card a { color: #7aa7ff; }
 
-/* Skeleton loading placeholders (audit #1): grey pulsing blocks matching the order-card
-   shape, shown until the first fetch resolves. account.js shows them on sign-in and
-   render() replaces #orderList wholesale, which removes them. */
+/* Status tags: green = good to go, amber = waiting, red = no longer valid, grey = done. */
+.tag--ok, .tag--paid, .tag--issued { border-color: #16a34a; color: #4ade80; }
+.tag--warn, .tag--pending_payment, .tag--payment_review { border-color: var(--used); color: #fbbf24; }
+.tag--payment_failed, .tag--expired, .tag--cancelled, .tag--refunded, .tag--revoked { border-color: var(--bad); color: #f87171; }
+.tag--consumed { color: var(--muted); }
+
+/* Side menu + one view at a time (account.js picks the view from the URL hash). */
+.acct { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 20px; align-items: start; margin-top: 14px; }
+.acct-side { position: sticky; top: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); padding: 14px; }
+.acct-who { display: flex; gap: 10px; align-items: center; min-width: 0; padding-bottom: 12px; margin-bottom: 8px; border-bottom: 1px solid var(--line); }
+.avatar { flex: none; width: 40px; height: 40px; border-radius: 50%; background: var(--info); color: #fff; display: grid; place-items: center; font-weight: 800; }
+.who-text { display: grid; min-width: 0; }
+.who-text strong, .who-text span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acct-menu { display: grid; gap: 2px; }
+.acct-menu a { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px; padding: 8px 10px; border-radius: 8px; text-decoration: none; font-weight: 600; }
+.acct-menu a:hover { background: #1c2430; }
+.acct-menu a[aria-current="page"] { background: var(--text); color: var(--bg); }
+.acct-menu a:focus-visible, .order-actions a:focus-visible { outline: 2px solid #7aa7ff; outline-offset: 2px; }
+.count { min-width: 22px; padding: 1px 7px; border-radius: 999px; background: var(--info); color: #fff; font-size: .78rem; text-align: center; }
+.acct-body { min-width: 0; }
+.acct-body > section > h2:first-child { margin-top: 4px; }
+
+/* Read-only facts: label on the left, value on the right; two columns inside a card. */
+.facts { display: grid; gap: 10px; margin: 0; }
+.facts > div { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 10px; align-items: baseline; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; overflow-wrap: anywhere; }
+.facts--compact { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; margin-top: 8px; }
+.facts--compact > div { grid-template-columns: 1fr; gap: 0; }
+.facts--compact dt { font-size: .8rem; }
+.stats { display: flex; gap: 12px; margin-top: 18px; }
+.stat { flex: 1; border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: var(--panel); }
+.stat b { display: block; font-size: 1.5rem; line-height: 1.2; }
+.stat span { color: var(--muted); font-size: .85rem; }
+
+.order-event { margin: 6px 0 0; font-weight: 700; }
+.order-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 0; }
+.order-actions a { display: inline-flex; align-items: center; min-height: 36px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; text-decoration: none; font-weight: 700; }
+.order-actions a:hover { border-color: #7aa7ff; }
+.filter-bar { margin: 8px 0; padding: 10px 12px; border: 1px solid var(--info); border-radius: 8px; }
+.ticket-group h3 { margin: 20px 0 4px; color: var(--muted); font-size: .85rem; letter-spacing: .06em; text-transform: uppercase; }
+
+/* Phones: the side menu becomes a row of tabs above the view. */
+@media (max-width: 720px) {
+    .acct { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+    .acct-side { position: static; padding: 10px; }
+    .acct-menu { grid-auto-flow: column; grid-auto-columns: max-content; overflow-x: auto; }
+    .facts > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+}
+
+/* Skeleton loading placeholders (audit #1): grey pulsing blocks matching the order-card shape. */
 .skel { display: block; border-radius: 6px; background: var(--line); animation: skel-pulse 1.2s ease-in-out infinite; }
 .skel-line { height: 14px; margin: 8px 0; }
 .skel-w40 { width: 40%; }

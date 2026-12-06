@@ -106,6 +106,7 @@ return [
         'meta' => 'Browser tab and search engines',
         'brand' => 'Logo',
         'nav' => 'Header and menu',
+        'account' => 'Signed-in profile menu (header)',
         'hero' => 'Hero and search',
         'city' => 'City names (search filter)',
         'category' => 'Categories',
@@ -148,6 +149,16 @@ return [
         'nav.menu_label' => $t('Menu button, read aloud', 'মেনু', ['max' => 60]),
         'nav.main_label' => $t('Main menu, read aloud', 'প্রধান মেনু', ['max' => 60]),
         'nav.mobile_label' => $t('Phone menu, read aloud', 'মোবাইল মেনু', ['max' => 60]),
+
+        // ---- Signed-in profile menu (Phase 5 / Brief C). Once a customer is signed in, the header shows their
+        // profile menu instead of "log in" / "create account". Only that customer ever receives it
+        // (resources/views/marketplace/account-menu.blade.php, mounted from GET /account/menu).
+        'account.menu_label' => $t('Profile menu button, read aloud', 'প্রোফাইল মেনু', ['max' => 60]),
+        'account.profile' => $t('Profile menu: profile', 'প্রোফাইল', ['max' => 40]),
+        'account.tickets' => $t('Profile menu: my tickets', 'আমার টিকিট', ['max' => 40]),
+        'account.upcoming' => $t('Profile menu: the word after the number of upcoming tickets, read aloud', 'আসন্ন', ['max' => 40]),
+        'account.orders' => $t('Profile menu: order history', 'অর্ডার হিস্ট্রি', ['max' => 40]),
+        'account.signout' => $t('Profile menu: sign out', 'সাইন আউট', ['max' => 40]),
 
         // ---- Hero and search
         'hero.eyebrow' => $t('Small line above the headline', 'Discover. Book. Experience.', ['max' => 80] + $optional),
