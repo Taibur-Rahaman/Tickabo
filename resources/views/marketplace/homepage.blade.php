@@ -2,7 +2,8 @@
      Server-rendered from real data only: published upcoming events, their fresh prices and availability, their own
      artwork. No sample or demo event is ever shown here (the ?preview=demo page is a different view).
      Every text is $t['…'] (config/homepage.php, editable at /admin/homepage); nothing is typed into this file.
-     No session, no cookie, no third-party request. --}}
+     No server session, no cookie, no third-party request. Phase 5 / Brief C: the browser's own panel sign-in (PATCH-13,
+     session.js) is read here to show a signed-in customer's profile menu; the server never sees it on this request. --}}
 @php
     use App\Modules\Marketplace\Support\Display;
 
@@ -78,6 +79,13 @@
     {{-- Design Track Phase 1, Step 1: platform design tokens (:root variables only — no visual change yet). --}}
     <link rel="stylesheet" href="/css/design-tokens.css?v={{ $assetVersion }}">
     <link rel="stylesheet" href="/marketplace-assets/home.css?v={{ $assetVersion }}">
+    {{-- Phase 5 / Brief C (owner correction 2026-11-29): a signed-in customer still sees this page, with a profile menu
+         in the header. The page stays one public, cookie-free page for everyone: session.js (PATCH-13) reads this
+         browser's own stored sign-in and mounts the menu from GET /account/menu, which answers it only to a valid
+         bearer token. No token and no account data is ever in this HTML; the mount URL carries the page language. --}}
+    <meta name="tickabo-api" content="/api">
+    <meta name="tickabo-mount" content="{{ route('account.menu', ['lang' => app()->getLocale()], false) }}">
+    <script src="/panel-assets/session.js" defer></script>
     <script src="/marketplace-assets/home.js?v={{ $assetVersion }}" defer></script>
 </head>
 <body class="page-home" data-texts="{{ json_encode($scriptTexts, JSON_UNESCAPED_UNICODE) }}">
@@ -105,8 +113,13 @@
             @else
                 <a class="btn btn-ghost hide-sm" href="{{ route('locale.switch', ['locale' => 'bn', 'next' => request()->getRequestUri()]) }}" data-locale-switch="bn" lang="bn">{{ $x('lang.to_bengali') }}</a>
             @endif
-            <a class="btn btn-ghost hide-sm" href="/account">{{ $x('nav.login') }}</a>
-            <a class="btn btn-purple" href="/organizers">{{ $x('nav.signup') }}</a>
+            {{-- Phase 5 / Brief C: signed out, "log in" and "create account"; signed in, the customer's profile menu in
+                 their place (home.js swaps them once session.js has mounted #accountMenu; it starts empty here). --}}
+            <span class="auth-out" data-auth-out>
+                <a class="btn btn-ghost hide-sm" href="/account">{{ $x('nav.login') }}</a>
+                <a class="btn btn-purple" href="/organizers">{{ $x('nav.signup') }}</a>
+            </span>
+            <div id="accountMenu" data-panel-part class="account-slot" hidden></div>
             {{-- A real menu: a native disclosure, so it opens with or without JavaScript. --}}
             <details class="menu" data-menu>
                 <summary class="icon-btn hamburger" aria-label="{{ $x('nav.menu_label') }}">
@@ -123,8 +136,10 @@
                         @else
                             <a class="btn btn-ghost" href="{{ route('locale.switch', ['locale' => 'bn', 'next' => request()->getRequestUri()]) }}" data-locale-switch="bn" lang="bn">{{ $x('lang.to_bengali') }}</a>
                         @endif
-                        <a class="btn btn-ghost" href="/account">{{ $x('nav.login') }}</a>
-                        <a class="btn btn-purple" href="/organizers">{{ $x('nav.signup') }}</a>
+                        <span class="auth-out" data-auth-out>
+                            <a class="btn btn-ghost" href="/account">{{ $x('nav.login') }}</a>
+                            <a class="btn btn-purple" href="/organizers">{{ $x('nav.signup') }}</a>
+                        </span>
                     </div>
                 </nav>
             </details>

@@ -390,7 +390,11 @@ class PanelNavigationTest extends TestCase
             $html = $this->page($url)->assertOk()->getContent();
             $this->assertNoLinksInto(['/admin', '/organizer', '/refund-requests', '/scanner'], $html, $name);
             $this->assertStringNotContainsString('panel-nav', $html, "{$name}: the panel nav is not part of public pages");
-            $this->assertStringNotContainsString('/panel-assets/', $html, $name);
+            // Phase 5 / Brief C (owner correction 2026-11-29): the home page loads the shared panel session script, to
+            // show a signed-in customer's profile menu (mounted from GET /account/menu), and nothing else from
+            // /panel-assets/ — no panel nav script or style. Every other public page loads nothing from there.
+            $assets = $url === '/' ? str_replace('<script src="/panel-assets/session.js" defer></script>', '', $html) : $html;
+            $this->assertStringNotContainsString('/panel-assets/', $assets, $name);
         }
         $this->assertStringContainsString('Dhaka Live', $this->page('/')->getContent(), 'the home page really listed an event');
 

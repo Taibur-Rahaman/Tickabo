@@ -29,6 +29,16 @@ final class HomePageController
     /** Most events the home page lists; the API's own maximum page size. */
     private const LIMIT = 50;
 
+    /**
+     * Phase 5 / Brief C: the redesigned page now reads the panel sign-in (session.js) to show a signed-in customer's
+     * profile menu, so it gets the panels' script rule — same-origin scripts only, no inline script — which
+     * docs/AUTH_RBAC.md names as the defence for the stored token. The page has no inline script, style attribute or
+     * third-party request: images are same-origin (artwork under /artwork/…) plus the upload panel's local blob:
+     * previews, the newsletter form posts here, and nothing frames the page. The ?preview=demo view is not covered.
+     */
+    private const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; "
+        ."connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+
     public function __invoke(Request $request): Response
     {
         $demo = $request->query('preview') === 'demo' && (bool) config('tickabo.marketplace.demo_preview', true);
@@ -36,7 +46,7 @@ final class HomePageController
         if (! $demo) {
             return response()->view('marketplace.homepage', self::production($request) + [
                 'assetVersion' => self::assetVersion(['home.css', 'home.js']),
-            ]);
+            ])->header('Content-Security-Policy', self::CSP);
         }
 
         // Phase 4 language: the demo preview is the old Task 22 sample view (hardcoded Bengali

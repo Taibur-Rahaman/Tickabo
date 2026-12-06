@@ -435,7 +435,14 @@ class PanelLoginShellTest extends TestCase
         foreach ($public as $url) {
             $res = $this->get($url)->assertOk();
             $this->assertEmpty($res->headers->getCookies(), "{$url}: no cookie");
-            $this->assertStringNotContainsString('/panel-assets/session.js', $res->getContent(), "{$url}: no panel session on a public page");
+            // Phase 5 / Brief C (owner correction 2026-11-29: a signed-in customer still sees the marketplace home page,
+            // with a profile menu) supersedes this one point for the home page only: GET / loads session.js to read the
+            // browser's own stored sign-in and mounts the menu from GET /account/menu. It stays a public page: no
+            // cookie (above), never a login shell of its own (no tickabo-session state, below), no data in its HTML
+            // (tests/Feature/Marketplace/HomeProfileMenuTest.php). Every other public page stays session-free.
+            if ($url !== '/') {
+                $this->assertStringNotContainsString('/panel-assets/session.js', $res->getContent(), "{$url}: no panel session on a public page");
+            }
             $this->assertStringNotContainsString('tickabo-session', $res->getContent(), $url);
         }
     }

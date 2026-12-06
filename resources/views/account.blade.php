@@ -5,10 +5,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex">
     <title>Tickabo · My account</title>
-    {{-- P1 (minimal). Non-secret runtime config only: the API base. PATCH-13: an anonymous visitor gets the
-         sign-in shell only (no order or ticket data, no panel markup); a request carrying the customer's
-         bearer token gets the list rendered below, and session.js mounts it into the shell. Ticket codes and
-         states only — never a QR credential. --}}
+    {{-- Phase 5 / Brief C: the account as an e-commerce profile. Non-secret runtime config only: the API base.
+         PATCH-13: an anonymous visitor gets the sign-in shell only (no profile, order or ticket data, no panel markup);
+         a request carrying the customer's bearer token gets the three read-only views below, and session.js mounts
+         them into the shell. Ticket codes and states only — never a QR credential.
+         DECISION-9 recorded defaults (blanket approval 2026-12-06, not an owner answer, correctable later): no edit
+         form (name, phone and password are not editable here) and no guest-order claim entry point or hint. --}}
     <meta name="tickabo-api" content="{{ $apiBase }}">
     @include('panel.session')
     <link rel="stylesheet" href="/account-assets/account-ticket.css">
@@ -17,7 +19,7 @@
     <script src="/panel-assets/nav.js" defer></script>
     <script src="/account-assets/account.js" defer></script>
 </head>
-<body>
+<body class="page-account">
 <header class="bar">
     <div class="brand">Tickabo · My account</div>
     <button id="logoutBtn" class="btn" type="button" hidden>Sign out</button>
@@ -25,7 +27,7 @@
 {{-- Owner rule (2026-11-30): Home inside a dashboard takes the user back to the main website.
      /account had no nav at all (MISMATCH-032); it now carries the customer nav, in the page
      (hidden until sign-in) like the account-ticket page, because its links are public pages. --}}
-<div id="panelNav" data-panel-part class="panel-nav-slot panel-nav-slot--narrow" data-nav-source="page" hidden>@if($signedIn)
+<div id="panelNav" data-panel-part class="panel-nav-slot panel-nav-slot--account" data-nav-source="page" hidden>@if($signedIn)
     @include('nav.customer')
 @endif
 </div>
@@ -44,35 +46,113 @@
              Customer account); there is no dedicated customer sign-up page yet. --}}
         <p class="muted small"><a href="/reset-password">Forgot your password?</a> · <a href="/organizers">Create an account</a></p>
     </section>
-    <section id="view-account" data-panel-part hidden>@if($signedIn)
-        <h2>Your orders</h2>
-        <div id="orderList">
-            @if($orders !== null)
-                @forelse($orders as $order)
-                    @php $orderTickets = array_values(array_filter($tickets, fn ($t) => $t['order_code'] === $order['public_code'])); @endphp
-                    <article class="card" data-order="{{ $order['public_code'] }}">
-                        <div class="order-head">
-                            <strong>{{ $order['public_code'] }}</strong>
-                            <span class="tag">{{ $order['status'] }}</span>
+    <section id="view-account" data-panel-part hidden>@if($account !== null)
+        @php
+            $profile = $account['profile'];
+            $orders = $account['orders'];
+            $tickets = $account['tickets'];
+        @endphp
+        <div class="acct">
+            {{-- The side menu. account.js shows one section at a time from the URL hash (#profile, #tickets,
+                 #orders; #tickets/OR-… shows one order's tickets), so the home page menu can link straight to each. --}}
+            <aside class="acct-side">
+                <div class="acct-who">
+                    <span class="avatar" aria-hidden="true">{{ $profile['initial'] }}</span>
+                    <span class="who-text"><strong>{{ $profile['name'] }}</strong><span class="muted small">{{ $profile['email'] }}</span></span>
+                </div>
+                <nav class="acct-menu" aria-label="Your account">
+                    <a href="#profile" data-tab-link="profile">Profile</a>
+                    <a href="#tickets" data-tab-link="tickets">My tickets @if($account['upcoming'] > 0)<span class="count" title="Upcoming tickets you can still use">{{ $account['upcoming'] }}</span>@endif</a>
+                    <a href="#orders" data-tab-link="orders">Order history</a>
+                </nav>
+            </aside>
+            <div class="acct-body">
+                {{-- Profile: read-only. The same fields GET /api/auth/me returns, plus the phone from the newest checkout
+                     (OD-043: an account has no phone of its own) and the two totals. --}}
+                <section id="profile" class="acct-tab" data-tab="profile" aria-labelledby="profileTitle">
+                    <h2 id="profileTitle">Profile</h2>
+                    <dl class="facts">
+                        <div><dt>Name</dt><dd>{{ $profile['name'] }}</dd></div>
+                        <div><dt>Email</dt><dd>{{ $profile['email'] }}
+                            @if($profile['verified'])
+                                <span class="tag tag--ok" data-email-verified="yes">Verified</span>
+                            @else
+                                <span class="tag tag--warn" data-email-verified="no">Not verified</span>
+                            @endif
+                        </dd></div>
+                        <div><dt>Phone</dt><dd>@if($profile['phone'] !== null){{ $profile['phone'] }} <span class="muted small">(from your latest checkout)</span>@else<span class="muted">None yet. A phone number is asked for at checkout.</span>@endif</dd></div>
+                        <div><dt>Member since</dt><dd>{{ $profile['member_since'] ?? '—' }}</dd></div>
+                    </dl>
+                    <div class="stats">
+                        <div class="stat"><b data-stat="orders">{{ $profile['orders_count'] }}</b><span>{{ $profile['orders_count'] === 1 ? 'Order' : 'Orders' }}</span></div>
+                        <div class="stat"><b data-stat="tickets">{{ $profile['tickets_count'] }}</b><span>{{ $profile['tickets_count'] === 1 ? 'Ticket' : 'Tickets' }}</span></div>
+                    </div>
+                </section>
+
+                {{-- Order History: newest first; each order names its own event (orders.event_id, MISMATCH-036). --}}
+                <section id="orders" class="acct-tab" data-tab="orders" aria-labelledby="ordersTitle">
+                    <h2 id="ordersTitle">Order history</h2>
+                    <div id="orderList">
+                        @forelse($orders as $order)
+                            <article class="card order" data-order="{{ $order['public_code'] }}" data-status="{{ $order['status'] }}">
+                                <div class="order-head">
+                                    <strong>{{ $order['public_code'] }}</strong>
+                                    <span class="tag tag--{{ $order['status'] }}">{{ $order['status_label'] }}</span>
+                                </div>
+                                <p class="order-event">{{ $order['event_title'] ?? '—' }}</p>
+                                <dl class="facts facts--compact">
+                                    <div><dt>Date</dt><dd><time datetime="{{ $order['created_at'] }}">{{ $order['date'] }}</time></dd></div>
+                                    <div><dt>Tickets</dt><dd>{{ $order['tickets'] }} ticket(s)</dd></div>
+                                    <div><dt>Payment</dt><dd>{{ $order['payment_method'] ?? '—' }}</dd></div>
+                                    <div><dt>Total</dt><dd>{{ $order['total'] }}</dd></div>
+                                </dl>
+                                @if(!empty($order['pdf_url']) || $order['issued'] > 0)
+                                <p class="order-actions">
+                                    @if(!empty($order['pdf_url']))<a href="{{ $order['pdf_url'] }}">Download tickets (PDF)</a>@endif
+                                    @if($order['issued'] > 0)<a href="#tickets/{{ $order['public_code'] }}" data-view-tickets>View tickets</a>@endif
+                                </p>
+                                @endif
+                            </article>
+                        @empty
+                            <p class="muted">No orders yet.</p>
+                        @endforelse
+                    </div>
+                </section>
+
+                {{-- My Tickets: upcoming first (soonest first), then past (most recent first). Each links to its own
+                     ticket page, which shows the QR only while the ticket is usable (Task 24). --}}
+                <section id="tickets" class="acct-tab" data-tab="tickets" aria-labelledby="ticketsTitle">
+                    <h2 id="ticketsTitle">My tickets</h2>
+                    <p class="filter-bar" data-order-filter hidden>Showing the tickets of order <strong data-order-filter-code></strong> · <a href="#tickets">Show all tickets</a></p>
+                    @foreach(['upcoming' => 'Upcoming', 'past' => 'Past'] as $group => $heading)
+                        <div class="ticket-group" data-ticket-group="{{ $group }}">
+                            <h3>{{ $heading }}</h3>
+                            @forelse($tickets[$group] as $ticket)
+                                <article class="card ticket" data-order="{{ $ticket['order_code'] }}" data-status="{{ $ticket['status'] }}">
+                                    <div class="order-head">
+                                        <span class="tag">{{ $ticket['ticket_type'] }}</span>
+                                        <span class="tag tag--{{ $ticket['status'] }}">{{ $ticket['status_label'] }}</span>
+                                    </div>
+                                    <p class="order-event">{{ $ticket['event']['title'] }}</p>
+                                    <dl class="facts facts--compact">
+                                        <div><dt>When</dt><dd>@if($ticket['event']['date'])<time datetime="{{ $ticket['event']['starts_at'] }}">{{ $ticket['event']['date'] }}</time>@else—@endif</dd></div>
+                                        <div><dt>Venue</dt><dd>{{ $ticket['event']['venue'] ?: '—' }}</dd></div>
+                                        @if($ticket['gate'] !== null)<div><dt>Gate</dt><dd>{{ $ticket['gate'] }}</dd></div>@endif
+                                        <div><dt>Order</dt><dd>{{ $ticket['order_code'] }}</dd></div>
+                                        <div><dt>Ticket</dt><dd>{{ $ticket['code'] }}</dd></div>
+                                    </dl>
+                                    <p class="order-actions"><a href="/account/tickets/{{ $ticket['code'] }}">{{ $ticket['usable'] ? 'Show QR ticket' : 'View ticket' }}</a></p>
+                                </article>
+                            @empty
+                                <p class="muted" data-group-empty>{{ $group === 'upcoming' ? 'No upcoming tickets.' : 'No past tickets.' }}</p>
+                            @endforelse
+                            <p class="muted" data-filter-empty hidden>{{ $group === 'upcoming' ? 'No upcoming tickets in this order.' : 'No past tickets in this order.' }}</p>
                         </div>
-                        <p class="muted">{{ $orderTickets ? $orderTickets[0]['event']['title'] : '—' }} · {{ count($orderTickets) }} ticket(s) · {{ number_format($order['total_minor'] / 100, 2) }} {{ $order['currency'] }}</p>
-                        <p class="small muted">{{ $order['created_at'] }}</p>
-                        @if(!empty($order['pdf_url']))
-                        <p><a href="{{ $order['pdf_url'] }}">Download tickets (PDF)</a></p>
-                        @endif
-                        <ul>
-                            @foreach($orderTickets as $ticket)
-                                <li><a href="/account/tickets/{{ $ticket['code'] }}">{{ $ticket['code'] }}</a> — {{ $ticket['ticket_type'] }} — {{ $ticket['status'] }}</li>
-                            @endforeach
-                        </ul>
-                    </article>
-                @empty
-                    <p class="muted">No orders yet.</p>
-                @endforelse
-            @endif
+                    @endforeach
+                </section>
+            </div>
         </div>
-    @endif
-    </section>
+    @endif</section>
 </main>
 </body>
 </html>

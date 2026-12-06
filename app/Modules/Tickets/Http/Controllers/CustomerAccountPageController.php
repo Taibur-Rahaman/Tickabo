@@ -2,47 +2,57 @@
 
 namespace App\Modules\Tickets\Http\Controllers;
 
-use App\Modules\Orders\Models\Order;
-use App\Modules\Tickets\Models\Ticket;
+use App\Modules\Identity\Http\Middleware\PanelShell;
+use App\Modules\Identity\Support\UserLocale;
+use App\Modules\Marketplace\Services\HomepageContent;
+use App\Modules\Tickets\Services\CustomerAccount;
+use Carbon\Carbon;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\URL;
 
 /**
- * P1 (minimal): the customer's own orders + tickets list (GET /account).
+ * The customer's own account (GET /account) — Phase 5 / Brief C: the account as an e-commerce profile.
  *
- * Same shell pattern as Task 24 (GET /account/tickets/{code}): no session/cookie/CSRF, the bearer
- * token lives in the shared panel session (PATCH-13: /panel-assets/session.js), and the sign-in form is inline. A visitor without a bearer token gets
- * the sign-in shell and sees no order or ticket data at all. A signed-in customer gets the list
- * rendered server-side (the same fields GET /api/orders and GET /api/tickets return — no new
- * endpoint, no API change); after an in-page sign-in the JS fetches those two endpoints and
- * renders the same list client-side. Ownership is absolute: both queries are scoped to the
- * signed-in customer, so another customer's orders and tickets can never appear.
+ * Same shell pattern as Task 24 (GET /account/tickets/{code}): no session/cookie/CSRF, the bearer token lives in the
+ * shared panel session (PATCH-13: /panel-assets/session.js), and the sign-in form is inline. A visitor without a
+ * bearer token gets the sign-in shell and sees no profile, order or ticket data at all. A signed-in customer gets
+ * three read-only views rendered server-side: Profile (the GET /api/auth/me fields, verification state included),
+ * My Tickets (upcoming / past) and Order History (newest first, with the signed PDF link). Ownership is absolute:
+ * every query is scoped to the signed-in customer (App\Modules\Tickets\Services\CustomerAccount).
  *
- * The raw QR credential is never in this page (the list shows ticket codes and states only; the
- * themed ticket with its QR lives behind /account/tickets/{code}). No "commission"/"fee" text
- * appears anywhere on the page.
+ * DECISION-9 is not decided by the owner. This build follows the recorded defaults under the blanket "all" approval
+ * of 2026-12-06, correctable later: (b) no profile editing in v1 — no edit form, the password-change API is not
+ * surfaced; (c) no "claim my guest orders" entry point or hint in the profile. Claiming itself is unchanged (OD-038,
+ * GuestOrderClaim on email verification), and a guest order stays invisible here until it is claimed.
+ *
+ * The raw QR credential is never in this page (the themed ticket with its QR lives behind /account/tickets/{code}).
+ * No "commission"/"fee" text appears anywhere on the page.
  */
 final class CustomerAccountPageController
 {
     private const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
         ."connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
+    public function __construct(private readonly CustomerAccount $account) {}
+
     public function page(Request $request): Response
     {
-        $user = $request->user('sanctum');
-        $orders = null;
-        $tickets = null;
-        if ($user !== null && $user->isActive()) {
-            $orders = $this->ordersFor($user->id);
-            $tickets = $this->ticketsFor($user->id);
+        $user = PanelShell::user($request);
+        $data = null;
+        if ($user !== null) {
+            $tickets = $this->account->tickets($user);
+            $data = [
+                'profile' => $this->account->profile($user),
+                'orders' => $this->account->orders($user),
+                'tickets' => $tickets,
+                'upcoming' => count(array_filter($tickets['upcoming'], fn (array $t) => $t['usable'])),
+            ];
         }
 
         return response()->view('account', [
             'apiBase' => rtrim(url('/api'), '/'),
-            'orders' => $orders,
-            'tickets' => $tickets,
+            'account' => $data,
         ])->withHeaders([
             'Content-Security-Policy' => self::CSP,
             'X-Content-Type-Options' => 'nosniff',
@@ -53,52 +63,37 @@ final class CustomerAccountPageController
     }
 
     /**
-     * Same fields as GET /api/orders (PlacesOrders::presentOrder), minus the payment block — the
-     * list needs code, status, total and date only — plus the same signed PDF link, so the plain
-     * anchor on this page downloads (portal QA #10: the browser sends no bearer token).
+     * GET /account/menu — the home page header's profile menu (Profile / My Tickets / Order History / Sign out).
+     *
+     * The home page is one public, cookie-free page for everyone. /panel-assets/session.js on that page reads the
+     * browser's own stored sign-in and asks this URL for the menu (<meta name="tickabo-mount">) with the bearer token
+     * and X-Tickabo-Panel: mount; PanelShell decides as on every panel page: the menu for a valid token of an active
+     * account, an empty shell for anything else (session.js then drops the stored token). A plain navigation here is
+     * never a mount, so it goes to the account page instead of a bare fragment.
+     *
+     * The menu is part of the home page, so it is written in the home page's language (?lang=, which the page puts in
+     * its mount URL) rather than the account's stored one: one page, one language (Phase 4 owner rule). Its words are
+     * the home page's own admin-editable texts (config/homepage.php, group "account").
      */
-    private function ordersFor(string $userId): array
+    public function menu(Request $request): Response|RedirectResponse
     {
-        return Order::query()->where('user_id', $userId)->latest()->limit(100)->get()
-            ->map(fn (Order $o) => [
-                'public_code' => $o->public_code,
-                'status' => $o->status,
-                'total_minor' => $o->total_minor,
-                'currency' => $o->currency,
-                'pdf_url' => $o->status === Order::STATUS_PAID
-                    ? url(URL::temporarySignedRoute('orders.tickets.pdf.signed', now()->addHours(2), ['code' => $o->public_code], absolute: false))
-                    : null,
-                'created_at' => $o->created_at?->toIso8601String(),
-            ])->all();
-    }
+        if ($request->header('X-Tickabo-Panel') !== 'mount') {
+            return redirect()->route('account.index');
+        }
+        $locale = UserLocale::normalize($request->query('lang'));
+        app()->setLocale($locale);
+        Carbon::setLocale($locale);
+        $user = PanelShell::user($request);
 
-    /**
-     * Same fields as GET /api/tickets list rows (CustomerTicketController::row), same holder-only
-     * scope — duplicated here because that query is private to the API controller and this page
-     * must not add an endpoint to fetch them.
-     */
-    private function ticketsFor(string $userId): array
-    {
-        $rows = DB::table('tickets as t')
-            ->join('events as e', 'e.id', '=', 't.event_id')
-            ->join('ticket_types as tt', 'tt.id', '=', 't.ticket_type_id')
-            ->join('orders as o', 'o.id', '=', 't.order_id')
-            ->select(['t.public_code', 't.status', 't.issued_at', 't.consumed_at',
-                'e.public_code as event_code', 'e.title as event_title', 'e.venue as event_venue', 'e.starts_at as event_starts_at',
-                'tt.name as ticket_type', 'o.public_code as order_code'])
-            ->where('t.holder_user_id', $userId)
-            ->orderByDesc('t.issued_at')->orderBy('t.id')
-            ->get();
-        $iso = fn ($v) => $v ? \Illuminate\Support\Carbon::parse($v)->toIso8601ZuluString() : null;
-
-        return $rows->map(fn ($r) => [
-            'code' => $r->public_code,
-            'status' => $r->status,
-            'ticket_type' => $r->ticket_type,
-            'order_code' => $r->order_code,
-            'event' => ['code' => $r->event_code, 'title' => $r->event_title, 'venue' => $r->event_venue, 'starts_at' => $iso($r->event_starts_at)],
-            'issued_at' => $iso($r->issued_at),
-            'consumed_at' => $iso($r->consumed_at),
-        ])->all();
+        return response()->view('marketplace.account-menu', [
+            't' => HomepageContent::texts(),
+            'menu' => $user !== null ? $this->account->menu($user) : null,
+        ])->withHeaders([
+            'Content-Security-Policy' => "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+            'X-Content-Type-Options' => 'nosniff',
+            'X-Robots-Tag' => 'noindex, nofollow',
+            'Referrer-Policy' => 'no-referrer',
+            'Cache-Control' => 'no-cache, no-store',
+        ]);
     }
 }

@@ -235,7 +235,10 @@ class HomepageAdminTest extends TestCase
 
     public function test_every_text_on_the_page_is_an_editable_field_and_every_field_is_used(): void
     {
-        $views = file_get_contents(resource_path('views/marketplace/homepage.blade.php')).file_get_contents(resource_path('views/marketplace/partials/promo-card.blade.php'));
+        // Phase 5 / Brief C: the signed-in profile menu is part of the home page header (mounted from GET /account/menu),
+        // so its view is held to the same rules as the page: every word an editable text, none typed in.
+        $views = file_get_contents(resource_path('views/marketplace/homepage.blade.php')).file_get_contents(resource_path('views/marketplace/partials/promo-card.blade.php'))
+            .file_get_contents(resource_path('views/marketplace/account-menu.blade.php'));
         $js = (string) file_get_contents(public_path('marketplace-assets/home.js'));
 
         // No wording is typed into the page or its script: stripped of comments, neither holds a Bengali letter.

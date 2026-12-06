@@ -33,6 +33,13 @@ return [
     'nav.menu_label' => 'Menu',
     'nav.main_label' => 'Main menu',
     'nav.mobile_label' => 'Mobile menu',
+    // ---- Signed-in profile menu (Phase 5 / Brief C)
+    'account.menu_label' => 'Profile menu',
+    'account.profile' => 'Profile',
+    'account.tickets' => 'My tickets',
+    'account.upcoming' => 'upcoming',
+    'account.orders' => 'Order history',
+    'account.signout' => 'Sign out',
     // ---- Hero and search
     'hero.eyebrow' => 'Discover. Book. Experience.',
     'hero.title_1' => 'Find events.',
