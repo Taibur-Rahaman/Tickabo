@@ -21,10 +21,11 @@
     <link rel="stylesheet" href="/panel-assets/nav.css">
     <script src="/panel-assets/nav.js" defer></script>
     <script src="/account-assets/account.js" defer></script>
+    @include('partials.theme')
 </head>
 <body class="page-account">
 <header class="bar">
-    <div class="brand">Tickabo · My account</div>
+    @include('partials.brand', ['page' => 'My account'])
     <button id="logoutBtn" class="btn" type="button" hidden>Sign out</button>
 </header>
 {{-- Owner rule (2026-11-30): Home inside a dashboard takes the user back to the main website.

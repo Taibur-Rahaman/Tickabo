@@ -12,10 +12,11 @@
     <link rel="stylesheet" href="/history-assets/history.css">
     <link rel="stylesheet" href="/applicant-assets/organizer-application.css">
     <script src="/applicant-assets/organizer-application.js" defer></script>
+    @include('partials.theme')
 </head>
 <body>
 <header class="bar">
-    <div class="brand">Tickabo · Become an organizer</div>
+    @include('partials.brand', ['page' => 'Become an organizer'])
     <div id="who" class="muted small"></div>
     <button id="logoutBtn" class="btn" type="button" hidden>Sign out</button>
 </header>

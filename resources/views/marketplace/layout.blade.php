@@ -19,6 +19,8 @@
     @yield('head')
     {{-- Task 28: pages that @push('head') (guest checkout / lookup) need the stack rendered too. --}}
     @stack('head')
+    {{-- Brief E §2–§3: the site colours and the home page logo (this layout keeps its own page styles). --}}
+    @include('partials.theme', ['ui' => false])
 </head>
 <body class="@yield('body_class', 'page-home')">
 {{-- Task 28: pages other than the home page pass $home (the home page URL) and $skipHref/$skipText; the Task 25 section override still wins when a page defines it. --}}
@@ -33,10 +35,7 @@
 
 <header class="nav">
     <div class="nav-in">
-        <a class="brand" href="{{ $homeUrl }}" aria-label="Tickabo, প্রথম পাতা">
-            <span class="brand-latin">Tickabo</span>
-            <span class="brand-bn">টিকাবো</span>
-        </a>
+        @include('partials.brand', ['page' => ''])
         <nav class="nav-links" aria-label="প্রধান মেনু">
             @hasSection('nav')
                 @yield('nav')
@@ -64,6 +63,8 @@
         @else
         <a class="btn btn--black btn--sm" href="#events">টিকিট দেখুন</a>
         @endif
+        {{-- Brief E §4: the same combined sign-in entry as the home page header. --}}
+        <a class="btn btn--line btn--sm tk-header-login" href="/login">Admin / Organizer Login</a>
     </div>
 </header>
 

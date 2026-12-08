@@ -15,10 +15,11 @@
     <link rel="stylesheet" href="/panel-assets/nav.css">
     <script src="/panel-assets/nav.js" defer></script>
     <script src="/account-assets/account-ticket.js" defer></script>
+    @include('partials.theme')
 </head>
 <body>
 <header class="bar">
-    <div class="brand">Tickabo · Your ticket</div>
+    @include('partials.brand', ['page' => 'Your ticket'])
     <button id="logoutBtn" class="btn" type="button" hidden>Sign out</button>
 </header>
 {{-- Phase 3.6 (OD-037): customer nav. It is in the page (hidden until sign-in) because, on this URL, a signed-in

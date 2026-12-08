@@ -212,11 +212,12 @@ class HomeProfileMenuTest extends TestCase
     public function test_the_home_script_uses_the_one_shared_sign_in_and_keeps_no_token_of_its_own(): void
     {
         $js = preg_replace('#/\*.*?\*/#s', '', (string) file_get_contents(public_path('marketplace-assets/home.js')));
-        foreach (['Session.resume()', 'Session.adopt(data)', 'Session.signOut()', 'Session.expired(token)'] as $call) {
+        // Brief E §4: the upload panel (and its sign-in) left the home page; the header menu still uses the shared session.
+        foreach (['Session.resume()', 'Session.signOut()'] as $call) {
             $this->assertStringContainsString($call, $js, "the shared session: {$call}");
         }
         $this->assertStringContainsString("a.setAttribute('href', '/account?next=%2F')", $js, '"Log in" comes back to the home page');
-        $this->assertStringContainsString("token_name: 'homepage-artwork'", $js, 'the upload panel still signs in here');
+        $this->assertStringNotContainsString("token_name: 'homepage-artwork'", $js, 'no sign-in form on the home page any more');
         $this->assertDoesNotMatchRegularExpression('/localStorage|sessionStorage|indexedDB|crypto\.subtle/', $js, 'the token store is session.js alone');
         $this->assertDoesNotMatchRegularExpression('/[?&](access_|bearer_)?token=/i', $js, 'never a token in a URL');
         $this->assertDoesNotMatchRegularExpression('/document\.cookie\s*=\s*\'(?!tickabo_locale=)/', $js, 'no cookie except the language preference');
@@ -246,8 +247,9 @@ class HomeProfileMenuTest extends TestCase
         $p->setInput(json_encode([
             'script' => public_path('panel-assets/session.js'),
             'api' => '/api', // the home page's tickabo-api: its sign-out goes to /api/auth/logout
-            'login' => ['token' => $token, 'expires_at' => $login->json('expires_at')],
+            'login' => ['token' => $token, 'expires_at' => $login->json('expires_at'), 'portal' => 'customer'],
             'pages' => $pages,
+            'tokenKey' => 'token:customer',
             'forbidden' => null,
         ]));
         $p->mustRun();

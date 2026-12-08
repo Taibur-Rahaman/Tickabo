@@ -62,6 +62,12 @@ final class PanelNavigation
         if ($user === null || ! $user->isActive()) {
             return null;
         }
+        // Brief E §5: a sign-in made for one portal gets that portal's nav only (an admin sign-in of an account that
+        // is also an organizer never shows organizer links, and the other way round).
+        $portal = \App\Modules\Identity\Support\Portal::of(request());
+        if ($portal !== null) {
+            $areas = array_values(array_filter($areas, fn (string $a) => $a === $portal));
+        }
         foreach ($areas as $area) {
             $member = match ($area) {
                 // The Admin role is always platform-wide (only the organizer role is organizer-scoped).

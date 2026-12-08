@@ -35,6 +35,8 @@ class PerCategoryThemeSaveTest extends TestCase
 
     private User $host;
 
+    private User $admin;
+
     private Event $event;
 
     protected function setUp(): void
@@ -49,6 +51,7 @@ class PerCategoryThemeSaveTest extends TestCase
             'total_quantity' => 10, 'max_per_order' => 10, 'status' => 'on_sale',
         ]);
         $this->host = $this->user(Role::ORGANIZER, $org->id);
+        $this->admin = $this->user(Role::SUPER_ADMIN);
     }
 
     private function as(User $u): static
@@ -61,16 +64,19 @@ class PerCategoryThemeSaveTest extends TestCase
     public function test_two_categories_keep_their_own_designs_after_reload_and_render_them(): void
     {
         $base = "/api/organizer/events/{$this->event->id}/ticket-theme";
+        // DECISION-5 (Brief E fix): theme saves go through the admin endpoint — the organizer
+        // PUT refuses everyone without the `events.theme` grant. Same ThemeSave path, same body.
+        $adminBase = "/api/admin/events/{$this->event->id}/ticket-theme";
 
         // The picker offers both of the event's own categories.
         $this->as($this->host)->getJson($base)->assertOk()
-            ->assertJsonPath('data.classes', ['General', 'VIP', 'VVIP', 'Premium', 'Early Bird']);
+            ->assertJsonPath('data.classes', ['General', 'VIP']); // Brief E §8: this event's own categories only
 
         // Journey order: Maroon & Gold first, then Red & Black — for DIFFERENT categories.
         // (Before the fix the tab sent neither save with a class, so the second overwrote the first.)
-        $this->as($this->host)->putJson($base, ['theme' => 'maroon-gold', 'class' => 'VIP'])->assertOk()
+        $this->as($this->admin)->putJson($adminBase, ['theme' => 'maroon-gold', 'class' => 'VIP'])->assertOk()
             ->assertJsonPath('data.class_designs.VIP.theme', 'maroon-gold');
-        $this->as($this->host)->putJson($base, ['theme' => 'red-black', 'class' => 'General'])->assertOk()
+        $this->as($this->admin)->putJson($adminBase, ['theme' => 'red-black', 'class' => 'General'])->assertOk()
             ->assertJsonPath('data.class_designs.VIP.theme', 'maroon-gold')
             ->assertJsonPath('data.class_designs.General.theme', 'red-black');
 

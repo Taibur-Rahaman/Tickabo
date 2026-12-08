@@ -1,13 +1,27 @@
-/* Tickabo Ticket Studio (Phase 6, Brief D; OD-042). Vanilla JS, no build step.
+/* Tickabo Ticket Studio (Phase 6, Brief D; OD-042; rebuilt Brief E follow-up item 5 to the owner-approved
+ * "Layered Ticket" demo, same-to-same: same panels, same order, same controls — in English, wired to the
+ * real backend. Vanilla JS, no build step.
  * PATCH-13: the sign-in is the shared panel session (/panel-assets/session.js): one sign-in survives reloads, other
  * panels and tabs (token AES-GCM encrypted in IndexedDB, never Web Storage, never a URL). This page is a login
  * shell until session.js mounts its signed-in markup with the token.
- * Preview-first: on entry only the event + category bar and the ticket preview show. Edit opens the left panel;
+ * Preview-first: on entry only the event + category bar and the ticket preview show. Edit opens the left panels;
  * every change previews live through the server (the same validated body a save sends, rendered on an unsaved
- * copy), and Save stores the design for that ticket category and closes the panel again.
+ * copy), and Save stores the design for that ticket category and closes the panels again.
  * "Sample Fest" is always in the event list: a practice ticket with no event behind it (nothing is stored).
  * The role check after sign-in picks the organizer or the admin API; the server enforces every right.
  * Server-provided colours are applied through the CSSOM, never as markup.
+ * Layered model (demo): one full-page background image (layer 1), a low-opacity glass layer over it,
+ * independent header artwork, shapes/info containers, dynamic info from the event, a server QR, and the
+ * "Ticketing Partner: Tickabo" footer — all rendered by the server ticket renderer, so the preview is the
+ * real ticket. Full-width A4 (190 mm usable, 10 mm margins), never shrunk to fit the height.
+ * Demo elements that cannot be reproduced in the real Studio (no demo data, real backend): the demo's
+ * event create/rename/delete (events are opened in the Create Event wizard); category rename/delete
+ * (categories are the event's own ticket types); the editable ticket-info fields (a real ticket's
+ * name/phone/ticket/order numbers come from the buyer and the order, and season/tagline/artists do not
+ * exist on a real ticket); the Stretch fit and the separate header-text tone (the server only supports
+ * cover/contain for the background and resolves header text from the artwork automatically); the four
+ * custom-theme text colours (the server derives text colours for contrast). The info panel shows the
+ * event's real data instead, and the ticket itself is the server render, not the demo's client ticket.
  */
 (function () {
     'use strict';
@@ -20,9 +34,11 @@
     const AREA = meta('tickabo-studio-area') === 'admin' ? 'admin' : 'organizer';
     const S = {
         token: null, isAdmin: false, data: null, event: meta('tickabo-event') || null, events: [],
-        draft: null, cls: 'General', editing: false, customs: [], timer: null, seq: 0, artwork: null,
+        draft: null, cls: 'General', editing: false, customs: [], customSeq: 0, timer: null, seq: 0, artwork: null,
+        glassTouched: false, bgLabel: 'none',
     };
     const PAGE_NAMES = { A4: 'A4 (210 × 297 mm)', Legal: 'Legal (216 × 356 mm)', A3: 'A3 (297 × 420 mm)' };
+    const PAGE_LABELS = { A4: 'A4 (210 × 297 mm)', Legal: 'Legal (216 × 356 mm)', A3: 'A3 (297 × 420 mm)' };
     const STANDARD_TERMS = [
         'One ticket admits one person only.',
         'Age limit: 16+. Valid ticket and photo ID required.',
@@ -40,6 +56,10 @@
         ['page_bg', 'customPageBg'], ['grid_bg', 'customGridBg'], ['terms_bg', 'customTermsBg'], ['pill_bg', 'customPillBg'],
     ];
     const OPTION_KEYS = ['text_color', 'fit', 'page_size', 'glass_opacity', 'background_fit', 'background_position', 'header_position'];
+    // The demo's glass slider runs 0–40 (default 10). The server still accepts 0–100; a design saved
+    // earlier with a higher value keeps it — the slider only writes when the user moves it.
+    const GLASS_MAX = 40;
+    const GLASS_DEFAULT = 10;
 
     function banner(text, kind) {
         const b = $('banner');
@@ -129,20 +149,7 @@
         return n;
     }
 
-    function swatch(color) {
-        const s = el('span', 'swatch');
-        s.style.background = color;
-        s.title = color;
-        return s;
-    }
-
-    function gradChip(g) {
-        const c = el('span', 'grad-chip');
-        c.style.background = g.css;
-        c.style.color = g.on_gradient;
-        c.textContent = g.class;
-        return c;
-    }
+    function escHtml(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 
     // ------------------------------------------------------------------ draft (the design being edited)
 
@@ -170,12 +177,12 @@
         const opts = Object.assign({}, d.display_options || {});
         if (own) OPTION_KEYS.forEach((k) => { if (own[k] !== undefined) opts[k] = own[k]; });
         OPTION_KEYS.forEach((k) => { draft[k] = opts[k]; });
-        if (draft.glass_opacity === undefined || draft.glass_opacity === null) draft.glass_opacity = 12;
+        if (draft.glass_opacity === undefined || draft.glass_opacity === null) draft.glass_opacity = GLASS_DEFAULT;
         return draft;
     }
 
     function sampleDesign() {
-        return { theme: 'purple-stub', glass_opacity: 12, background_fit: 'cover', background_position: 'center', fit: 'image',
+        return { theme: 'purple-stub', glass_opacity: GLASS_DEFAULT, background_fit: 'cover', background_position: 'center', fit: 'image',
             header_position: 'center', text_color: 'auto', page_size: 'A4', background_preset: 'purple-night', header_preset: null };
     }
 
@@ -268,7 +275,7 @@
         $('printModal').hidden = false;
     }
 
-    // 10 · Print preview: the whole page at the chosen paper size, then the browser's print.
+    // 05 · Print preview: the whole page at the chosen paper size, then the browser's print.
     function printPreview() {
         return openModal(true);
     }
@@ -277,6 +284,23 @@
         const w = window.open('', '_blank');
         if (!w) { banner('Allow pop-ups to print.', 'warn'); return; }
         w.document.write(S.printHtml || ''); w.document.close(); w.focus(); w.print();
+    }
+
+    // ------------------------------------------------------------------ segmented controls (demo style)
+
+    function syncSeg(id, attr, val) {
+        document.querySelectorAll('#' + id + ' [' + attr + ']').forEach((b) => {
+            b.setAttribute('aria-pressed', b.getAttribute(attr) === val ? 'true' : 'false');
+        });
+    }
+
+    function segWire(id, attr, fn) {
+        const seg = $(id);
+        seg.addEventListener('click', (e) => {
+            const btn = e.target.closest('[' + attr + ']'); if (!btn) return;
+            seg.querySelectorAll('[' + attr + ']').forEach((b) => { b.setAttribute('aria-pressed', b === btn ? 'true' : 'false'); });
+            fn(btn.getAttribute(attr));
+        });
     }
 
     // ------------------------------------------------------------------ panel rendering
@@ -290,6 +314,8 @@
         renderArtwork();
         renderDisplay();
         renderTerms();
+        renderInfo();
+        renderSaved();
         const cur = $('currentTheme');
         cur.textContent = '';
         if (isSample()) {
@@ -336,134 +362,176 @@
         });
     }
 
+    // 02 · Theme: the five built-in themes as pill buttons (demo style), with the live ticket preview
+    // showing each theme — the picker needs no thumbnails of its own.
+    function themeDot(t) {
+        const dot = el('span', 'dot');
+        dot.style.background = t.primary && t.accent ? 'linear-gradient(135deg,' + t.primary + ',' + t.accent + ')' : (t.primary || '#7c3aed');
+        return dot;
+    }
+
     function renderThemes() {
-        const grid = $('themeGrid');
-        grid.textContent = '';
+        const box = $('themeBtns');
+        box.textContent = '';
         const themes = (S.data && S.data.themes) || (S.catalogue || []);
         themes.forEach((t) => {
-            const card = el('button', 'theme-card');
-            card.type = 'button';
-            if (S.draft.theme === t.key) card.classList.add('selected');
-            if (t.preview_url) {
-                const img = document.createElement('img');
-                img.src = t.preview_url; img.alt = t.name + ' design'; img.className = 'theme-thumb';
-                card.appendChild(img);
-            }
-            const head = el('div', 'theme-head');
-            head.appendChild(el('b', null, t.name));
-            card.appendChild(head);
-            card.appendChild(el('div', 'muted small', t.layout === 'banner' ? 'Full-page banner' : 'Stub + ADMIT ONE'));
-            const sw = el('div', 'swatches');
-            sw.appendChild(swatch(t.primary));
-            sw.appendChild(swatch(t.accent));
-            card.appendChild(sw);
-            const chips = el('div', 'grad-chips');
-            Object.values(t.class_gradients || {}).forEach((g) => chips.appendChild(gradChip(g)));
-            card.appendChild(chips);
-            card.addEventListener('click', () => {
+            const btn = el('button', 'theme-btn');
+            btn.type = 'button';
+            btn.setAttribute('data-theme', t.key);
+            btn.setAttribute('aria-pressed', S.draft.theme === t.key ? 'true' : 'false');
+            btn.appendChild(themeDot(t));
+            btn.appendChild(el('span', null, t.name));
+            btn.addEventListener('click', () => {
                 CUSTOM_FIELDS.forEach(([k]) => { delete S.draft[k]; });
                 delete S.draft.layout;
                 S.draft.theme = t.key;
                 renderThemes();
+                renderCustomList();
                 renderHeaderUpload();
                 schedulePreview();
             });
-            grid.appendChild(card);
+            box.appendChild(btn);
         });
     }
 
     // Custom themes: the ones saved on this event (per category or event-wide) plus the ones applied in
     // this session. Clicking one loads its colours back into the builder and the draft.
-    function renderCustomList() {
-        const list = $('customList');
-        list.textContent = '';
+    function customEntries() {
         const found = [];
         if (!isSample()) {
             Object.entries(S.data.class_designs || {}).forEach(([cls, e]) => { if (e.theme === 'custom') found.push(Object.assign({ label: 'Saved for ' + cls }, e)); });
             if (S.data.theme && S.data.theme.key === 'custom') found.push({ label: 'Event theme', primary: S.data.theme.primary, accent: S.data.theme.accent, layout: S.data.theme.layout, border: S.data.theme.border, grid_bg: S.data.theme.grid_bg, terms_bg: S.data.theme.terms_bg, pill_bg: S.data.theme.pill_bg, page_bg: S.data.theme.page_bg });
         }
-        S.customs.forEach((c, i) => found.push(Object.assign({ label: 'Custom ' + (i + 1) }, c)));
+        S.customs.forEach((c) => found.push(c));
+        return found;
+    }
+
+    function renderCustomList() {
+        const box = $('customThemes');
+        const found = customEntries();
+        box.textContent = '';
+        $('customEmpty').style.display = found.length ? 'none' : '';
         found.forEach((c) => {
-            const b = el('button', 'btn small', c.label);
-            b.type = 'button';
-            if (c.primary) b.prepend(swatch(c.primary));
-            b.addEventListener('click', () => { loadCustom(c); applyCustom(); });
-            list.appendChild(b);
+            const btn = el('button', 'theme-btn');
+            btn.type = 'button';
+            btn.setAttribute('data-theme', 'custom:' + (c.id || c.label || c.name || ''));
+            btn.setAttribute('aria-pressed', S.draft.theme === 'custom' && S.draft.primary === c.primary ? 'true' : 'false');
+            if (c.primary) btn.appendChild(themeDot(c));
+            btn.appendChild(el('span', null, c.name || c.label || 'Custom theme'));
+            btn.addEventListener('click', () => { loadCustom(c); applyCustom(); });
+            box.appendChild(btn);
         });
     }
 
     function loadCustom(c) {
         CUSTOM_FIELDS.forEach(([k, id]) => { if (c[k]) $(id).value = c[k].toLowerCase(); });
         if (c.layout) $('customLayout').value = c.layout;
+        if (c.name) $('customName').value = c.name;
     }
 
     function customFromForm() {
-        const c = { layout: $('customLayout').value };
+        const c = { name: ($('customName').value || 'My Theme').trim() || 'My Theme', layout: $('customLayout').value };
         CUSTOM_FIELDS.forEach(([k, id]) => { c[k] = $(id).value.toUpperCase(); });
         return c;
+    }
+
+    // Typing in the builder previews the colours live (demo behaviour); Apply keeps the theme in the
+    // list under its name. The four text colours the demo's builder shows have no server field — the
+    // server always derives text colours for contrast, so they are not offered here.
+    function liveCustom() {
+        const c = customFromForm();
+        S.draft.theme = 'custom';
+        Object.assign(S.draft, c);
+        $('ctState').textContent = 'Previewing — press Apply to keep this as a theme.';
+        renderThemes();
+        renderCustomList();
+        schedulePreview();
     }
 
     function applyCustom() {
         const c = customFromForm();
         S.draft.theme = 'custom';
         Object.assign(S.draft, c);
-        if (!S.customs.some((x) => JSON.stringify(x) === JSON.stringify(c))) S.customs.push(c);
+        const existing = S.customs.find((x) => x.name === c.name);
+        if (existing) { Object.assign(existing, c); }
+        else { S.customSeq++; S.customs.push(Object.assign({ id: 'c' + S.customSeq }, c)); }
         renderThemes();
         renderCustomList();
+        $('ctState').textContent = '\u201C' + c.name + '\u201D theme added to the list — saving this category keeps these colours.';
         schedulePreview();
     }
 
-    // 1 · Background. Presets + upload are Admin + Moderator only (the organizer API has no background
-    // route at all); on Sample Fest anyone can TRY a preset because nothing is stored.
+    // 01 · Background. Presets + upload are Admin + Moderator only (the organizer API has no background
+    // route at all); on Sample Fest anyone can TRY a preset because nothing is stored. An upload on
+    // Sample Fest cannot be previewed (the server preview only takes preset keys), so it asks for a real
+    // event instead. The stored background has no public URL (private disk), so the current-background
+    // preview shows the preset image only on Sample Fest; on a real event the live ticket preview shows it.
+    function backgroundPresets() {
+        return (S.data && S.data.background_presets) || S.backgroundPresets || [];
+    }
+
+    function presetLabel(key) {
+        if (!key) return 'White';
+        const p = backgroundPresets().find((x) => x.key === key);
+        return p ? p.name : key;
+    }
+
     function renderBackground() {
-        const box = $('backgroundUpload');
-        box.textContent = '';
         const d = S.data || {};
-        const presets = (S.data && S.data.background_presets) || S.backgroundPresets || [];
+        const presets = backgroundPresets();
         const canPick = isSample() || d.can_upload_background;
-        if (!isSample() && d.has_background) box.appendChild(el('p', 'muted small', 'A full-page background is set for this event.'));
+        const current = isSample() ? (S.draft.background_preset || null) : (d.has_background ? 'set' : null);
+        S.bgLabel = isSample() ? presetLabel(S.draft.background_preset || null) : (d.has_background ? 'set for this event' : 'none');
+
+        const img = $('orgPreview');
+        const empty = $('orgPreviewEmpty');
+        if (isSample() && S.draft.background_preset) {
+            const p = presets.find((x) => x.key === S.draft.background_preset);
+            if (p && p.url) { img.src = p.url; img.hidden = false; empty.hidden = true; }
+            else { img.hidden = true; empty.hidden = false; empty.textContent = 'No background image yet'; }
+        } else {
+            img.hidden = true; empty.hidden = false;
+            empty.textContent = isSample() ? 'No background image yet' : (d.has_background ? 'A background is set for this event — see it on the ticket preview.' : 'No background image yet');
+        }
+        $('orgBadge').textContent = 'Current background: ' + (isSample() ? presetLabel(S.draft.background_preset || null) : (d.has_background ? 'set for this event' : 'none'));
+        $('bgState').textContent = isSample()
+            ? (S.draft.background_preset ? 'Now the ' + presetLabel(S.draft.background_preset) + ' image is the page background — not inside the ticket.' : 'No page background — only the ticket\u2019s own design is shown.')
+            : (d.has_background ? 'A background is set for this event — the ticket preview shows it.' : 'No page background — only the ticket\u2019s own design is shown.');
+
+        const grid = $('bgPresets');
+        grid.textContent = '';
         if (canPick) {
-            const grid = el('div', 'preset-grid');
-            presets.concat([{ key: '', name: 'White (none)', url: null }]).forEach((p) => {
-                const card = el('button', 'preset-card');
+            presets.concat([{ key: '', name: 'White', url: null }]).forEach((p) => {
+                const card = el('button', 'preset-thumb');
                 card.type = 'button';
-                if (isSample() && (S.draft.background_preset || '') === p.key) card.classList.add('selected');
+                card.setAttribute('data-bg', p.key);
+                card.setAttribute('data-label', p.name);
+                if (isSample()) card.setAttribute('aria-pressed', (S.draft.background_preset || '') === p.key ? 'true' : 'false');
                 if (p.url) {
-                    const img = document.createElement('img');
-                    img.src = p.url; img.alt = p.name; img.className = 'preset-img';
-                    card.appendChild(img);
+                    const im = document.createElement('img');
+                    im.src = p.url; im.alt = '';
+                    card.appendChild(im);
                 } else {
-                    card.appendChild(el('span', 'preset-img'));
+                    card.appendChild(el('span', 'preset-white'));
                 }
-                card.appendChild(el('span', 'small', p.name));
+                card.appendChild(el('span', null, p.name));
                 card.addEventListener('click', () => pickBackground(p.key));
                 grid.appendChild(card);
             });
-            box.appendChild(grid);
         }
-        if (!isSample() && d.can_upload_background) {
-            const scope = document.createElement('select');
+        let scope = $('backgroundScope');
+        if (!isSample() && d.can_upload_background && !scope) {
+            scope = document.createElement('select');
             scope.id = 'backgroundScope'; scope.className = 'input';
             scope.setAttribute('aria-label', 'Which tickets this background is for');
             [['class', 'Only the category being edited'], ['event', 'All categories of this event']].forEach(([v, t]) => {
                 const o = document.createElement('option'); o.value = v; o.textContent = t; scope.appendChild(o);
             });
-            box.appendChild(scope);
-            const slot = el('div', 'slot');
-            slot.appendChild(el('b', 'small', 'Custom background — A4 2480 × 3508 px'));
-            const input = document.createElement('input');
-            input.type = 'file'; input.accept = 'image/png,image/jpeg,image/webp'; input.className = 'input';
-            input.setAttribute('aria-label', 'Upload a full-page background image');
-            const upBtn = el('button', 'btn', 'Upload background');
-            upBtn.type = 'button';
-            upBtn.addEventListener('click', () => { if (input.files && input.files[0]) uploadBackground(input.files[0]); else banner('Choose an image first.', 'warn'); });
-            slot.appendChild(input);
-            slot.appendChild(upBtn);
-            box.appendChild(slot);
-            const own = d.class_backgrounds || [];
-            if (own.length) box.appendChild(el('p', 'muted small', 'Categories with their own background: ' + own.join(', ') + '.'));
-        } else if (!isSample()) {
-            box.appendChild(el('p', 'muted small', 'The full-page background is set by an admin or moderator.'));
+            $('bgPresets').after(scope);
+        }
+        if (scope) scope.hidden = isSample() || !d.can_upload_background;
+        if (!isSample() && !d.can_upload_background) {
+            grid.appendChild(el('p', 'muted small', 'The full-page background is set by an admin or moderator.'));
         }
     }
 
@@ -486,6 +554,7 @@
     }
 
     async function uploadBackground(file) {
+        if (isSample()) { banner('Uploads apply to a real event — pick one of your events to upload a background. On Sample Fest, try the presets.', 'warn'); return; }
         banner('Uploading the background\u2026', 'ok');
         const cls = backgroundClass();
         const r = await apiFile(base() + '/background', 'background', file, cls ? { class: cls } : {});
@@ -496,53 +565,35 @@
         banner(cls ? 'Background uploaded for ' + cls + '.' : 'Background uploaded.', 'ok');
     }
 
-    // 4 · Header image: presets + the 1400x560 upload (organizer, moderator and admin).
+    // 03 · Header image: presets + the 1400x560 upload (organizer, moderator and admin). The demo's
+    // separate header-text tone has no server field — the server measures the artwork and picks the
+    // readable header text automatically (its Auto behaviour), guarded against white-on-white.
     function renderHeaderUpload() {
-        const box = $('headerUpload');
+        const box = $('headerPresets');
         box.textContent = '';
         const d = S.data || {};
         const presets = ((S.data && S.data.header_background_presets) || S.headerPresets || []);
-        if (presets.length) {
-            const grid = el('div', 'preset-grid');
-            presets.forEach((p) => {
-                const card = el('button', 'preset-card');
-                card.type = 'button';
-                if (isSample() && S.draft.header_preset === p.key) card.classList.add('selected');
-                const img = document.createElement('img');
-                img.src = p.url; img.alt = p.name; img.className = 'preset-img';
-                card.appendChild(img);
-                card.appendChild(el('span', 'small', p.name));
-                card.addEventListener('click', () => saveBannerPreset(p.key));
-                grid.appendChild(card);
-            });
-            box.appendChild(grid);
-        }
+        presets.forEach((p) => {
+            const card = el('button', 'preset-thumb');
+            card.type = 'button';
+            if (isSample()) card.setAttribute('aria-pressed', S.draft.header_preset === p.key ? 'true' : 'false');
+            const img = document.createElement('img');
+            img.src = p.url; img.alt = p.name;
+            card.appendChild(img);
+            card.appendChild(el('span', null, p.name));
+            card.addEventListener('click', () => saveBannerPreset(p.key));
+            box.appendChild(card);
+        });
+        const state = $('headState');
         if (isSample()) {
-            if (S.draft.header_preset) {
-                const rm = el('button', 'btn', 'No header image');
-                rm.type = 'button';
-                rm.addEventListener('click', () => { S.draft.header_preset = null; renderHeaderUpload(); schedulePreview(); });
-                box.appendChild(rm);
-            }
-            return;
+            state.textContent = S.draft.header_preset
+                ? 'The header slot now shows the ' + ((presets.find((p) => p.key === S.draft.header_preset) || {}).name || 'preset') + ' artwork.'
+                : 'The ticket\u2019s own built-in art is in the header — no header image is set.';
+        } else {
+            state.textContent = d.has_banner
+                ? 'A header image is set for this event.'
+                : 'The ticket\u2019s own built-in art is in the header — no header image is set.';
         }
-        const slot = el('div', 'slot');
-        slot.appendChild(el('b', 'small', 'Header artwork — 1400 × 560 px'));
-        const input = document.createElement('input');
-        input.type = 'file'; input.accept = 'image/png,image/jpeg,image/webp'; input.className = 'input';
-        input.setAttribute('aria-label', 'Upload a header image');
-        const upBtn = el('button', 'btn', 'Upload header');
-        upBtn.type = 'button';
-        upBtn.addEventListener('click', () => { if (input.files && input.files[0]) uploadBanner(input.files[0]); else banner('Choose an image first.', 'warn'); });
-        slot.appendChild(input);
-        slot.appendChild(upBtn);
-        if (d.has_banner) {
-            const rm = el('button', 'btn', 'Remove header image');
-            rm.type = 'button';
-            rm.addEventListener('click', removeBanner);
-            slot.appendChild(rm);
-        }
-        box.appendChild(slot);
     }
 
     async function saveBannerPreset(key) {
@@ -557,6 +608,7 @@
     }
 
     async function uploadBanner(file) {
+        if (isSample()) { banner('Uploads apply to a real event — pick one of your events to upload a header image. On Sample Fest, try the presets.', 'warn'); return; }
         banner('');
         const r = await apiFile(base() + '/banner', 'banner', file);
         if (handleError(r)) return;
@@ -567,6 +619,7 @@
     }
 
     async function removeBanner() {
+        if (isSample()) { S.draft.header_preset = null; renderHeaderUpload(); schedulePreview(); return; }
         banner('');
         const r = await api(base() + '/banner', { method: 'DELETE' });
         if (handleError(r)) return;
@@ -616,32 +669,110 @@
         });
     }
 
+    // 02 (continued) + 03 (fitting) + 04 (page size): the segmented controls and the glass slider.
+    // The demo's single fit control drives the page background: Crop = cover, Fit = contain. Stretch has
+    // no server value (background_fit is cover|contain only), so it is not offered. The header fit the
+    // old panel offered wrote an option nothing renders, so it is gone; the stored value still survives
+    // a save untouched.
     function renderDisplay() {
         const o = S.draft;
-        $('displayTextColor').value = o.text_color || 'auto';
-        $('displayFit').value = o.fit || 'image';
-        $('displayPageSize').value = o.page_size || 'A4';
-        $('glassOpacity').value = o.glass_opacity === undefined || o.glass_opacity === null ? 12 : o.glass_opacity;
-        $('glassValue').textContent = $('glassOpacity').value;
-        $('backgroundFit').value = o.background_fit || 'cover';
+        syncSeg('textToneSeg', 'data-ttone', o.text_color || 'auto');
+        syncSeg('fitSeg', 'data-fit', o.background_fit || 'cover');
+        syncSeg('pageSeg', 'data-page', o.page_size || 'A4');
+        const g = (o.glass_opacity === undefined || o.glass_opacity === null) ? GLASS_DEFAULT : o.glass_opacity;
+        $('glassOpacity').value = Math.min(GLASS_MAX, g);
+        $('glassValue').textContent = String(g) + '%';
+        S.glassTouched = false;
         $('backgroundPosition').value = o.background_position || 'center';
         $('headerPosition').value = o.header_position || 'center';
+        $('pageState').textContent = 'Page size: ' + (PAGE_LABELS[o.page_size || 'A4'] || o.page_size) + ' — the stage is laid out at the true ' + (o.page_size || 'A4') + ' ratio; print/PDF uses this size.';
         const d = S.data || {};
         const word = (hex) => (hex === '#FFFFFF' ? 'white' : 'black');
-        const r = $('resolvedText');
-        r.textContent = (!isSample() && d.header_text_color) ? 'Saved design: text over the header image renders ' + word(d.header_text_color) + '.' : '';
+        $('resolvedText').textContent = (!isSample() && d.header_text_color) ? 'Saved design: text over the header image renders ' + word(d.header_text_color) + '.' : '';
+        $('guardState').textContent = (o.text_color === 'white' || o.text_color === 'black')
+            ? 'Manual text colour is set — the contrast guard still flips it if it would vanish (white on white, black on black).'
+            : '';
     }
 
-    function readDisplay() {
-        S.draft.text_color = $('displayTextColor').value;
-        S.draft.fit = $('displayFit').value;
-        S.draft.page_size = $('displayPageSize').value;
-        S.draft.glass_opacity = parseInt($('glassOpacity').value, 10);
-        S.draft.background_fit = $('backgroundFit').value;
-        S.draft.background_position = $('backgroundPosition').value;
-        S.draft.header_position = $('headerPosition').value;
-        $('glassValue').textContent = String(S.draft.glass_opacity);
-        schedulePreview();
+    // Ticket info — the event's real data (read-only). Gate number, gate opening time and venue come
+    // from the event automatically; buyer details come from the order.
+    function renderInfo() {
+        $('infoCategory').textContent = S.cls;
+        if (isSample()) {
+            $('infoEvent').textContent = 'Sample Fest (practice)';
+            $('infoWhen').textContent = 'Sample date — see the ticket.';
+            return;
+        }
+        const ev = (S.data && S.data.event) || {};
+        $('infoEvent').textContent = ev.title || '—';
+        let when = '—';
+        if (ev.starts_at) {
+            try { when = new Date(ev.starts_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }); } catch (e) { when = String(ev.starts_at); }
+        }
+        $('infoWhen').textContent = when + (ev.venue ? ' · ' + ev.venue : '');
+    }
+
+    // 05 · Saved designs: one row per category with its own saved design (demo's saved list).
+    function renderSaved() {
+        const box = $('savedList');
+        box.textContent = '';
+        if (isSample()) {
+            box.appendChild(el('p', 'hint', 'No designs saved yet — Sample Fest is not stored.'));
+            return;
+        }
+        const designs = S.data.class_designs || {};
+        const names = Object.keys(designs);
+        const themes = (S.data.themes || []);
+        const themeName = (key) => {
+            if (key === 'custom') return 'Custom theme';
+            const t = themes.find((x) => x.key === key);
+            return t ? t.name : key;
+        };
+        if (!names.length) {
+            box.appendChild(el('p', 'hint', 'No category has its own saved design yet — categories use the event design.'));
+            return;
+        }
+        names.forEach((name) => {
+            const d = designs[name];
+            const item = el('div', 'saved-item');
+            item.appendChild(el('b', null, name + ' — saved design'));
+            item.appendChild(el('span', null, 'Theme: ' + themeName(d.theme) + ' · Glass: ' + (d.glass_opacity !== undefined && d.glass_opacity !== null ? d.glass_opacity : GLASS_DEFAULT) + '% · Page: ' + (d.page_size || 'A4') + ' · Header: ' + (S.data.has_banner ? 'uploaded image' : 'built-in art')));
+            box.appendChild(item);
+        });
+    }
+
+    // 05 · Copy template configuration (demo): the current design as JSON, for the category being edited.
+    function currentDesignConfig() {
+        const d = {
+            event: isSample() ? 'Sample Fest' : ((S.data && S.data.event && S.data.event.title) || ''),
+            category: S.cls,
+            theme: S.draft.theme || 'purple-full',
+            background: S.bgLabel,
+            glass_opacity: S.draft.glass_opacity,
+            text_color: S.draft.text_color,
+            background_fit: S.draft.background_fit,
+            background_position: S.draft.background_position,
+            header_position: S.draft.header_position,
+            page_size: S.draft.page_size,
+            page_size_label: PAGE_LABELS[S.draft.page_size || 'A4'],
+        };
+        if (S.draft.theme === 'custom') d.custom_theme = customFromForm();
+        return d;
+    }
+
+    function copyConfig() {
+        const text = JSON.stringify(currentDesignConfig(), null, 2);
+        const done = () => { $('copyState').textContent = 'Template configuration copied — for the ' + S.cls + ' category.'; };
+        const fallbackCopy = () => {
+            const ta = document.createElement('textarea');
+            ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+            document.body.appendChild(ta); ta.select();
+            try { document.execCommand('copy'); } catch (e) { /* clipboard unavailable */ }
+            document.body.removeChild(ta);
+        };
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(done, () => { fallbackCopy(); done(); });
+        } else { fallbackCopy(); done(); }
     }
 
     // Terms & Conditions: admin only. The organizer page never shows the editor.
@@ -664,10 +795,16 @@
     // ------------------------------------------------------------------ flow
 
     function setEditing(on) {
+        if (AREA === 'organizer') on = false; // DECISION-5: organizers only look at the designs
         S.editing = on;
+        document.body.classList.toggle('editing', on);
         $('editPanel').hidden = !on;
-        $('editBtn').hidden = on;
-        $('modeStatus').textContent = on ? 'Edit mode' : 'Preview mode';
+        $('editBtn').hidden = on || AREA === 'organizer';
+        $('modeStatus').textContent = on
+            ? 'Edit mode — changes preview live; Save stores them for this category.'
+            : (AREA === 'organizer'
+                ? 'Preview only. The Tickabo team sets the ticket designs.'
+                : 'Preview mode — only the ticket is shown. Press Edit to change the design.');
     }
 
     async function switchClass(name) {
@@ -677,7 +814,7 @@
         await loadPreview();
     }
 
-    // 11 · Save template: the design goes to the category being edited only; other categories keep theirs.
+    // 05 · Save template: the design goes to the category being edited only; other categories keep theirs.
     async function saveForCategory() {
         if (isSample()) { setEditing(false); await loadPreview(); banner('Sample Fest is not stored — pick one of your events to save a design.', 'ok'); return; }
         banner('');
@@ -692,18 +829,20 @@
     }
 
     function renderEvents() {
-        const sel = $('eventSelect');
-        sel.textContent = '';
-        const sample = document.createElement('option');
-        sample.value = SAMPLE; sample.textContent = 'Sample Fest (practice)';
-        sel.appendChild(sample);
-        S.events.forEach((e) => {
-            const o = document.createElement('option');
-            o.value = e.id;
-            o.textContent = e.title + (e.status === 'draft' ? ' (draft)' : '');
-            sel.appendChild(o);
+        [$('eventSelect'), $('eventSelectEdit')].forEach((sel) => {
+            if (!sel) return;
+            sel.textContent = '';
+            const sample = document.createElement('option');
+            sample.value = SAMPLE; sample.textContent = 'Sample Fest (practice)';
+            sel.appendChild(sample);
+            S.events.forEach((e) => {
+                const o = document.createElement('option');
+                o.value = e.id;
+                o.textContent = e.title + (e.status === 'draft' ? ' (draft)' : '');
+                sel.appendChild(o);
+            });
+            sel.value = isSample() ? SAMPLE : S.event;
         });
-        sel.value = isSample() ? SAMPLE : S.event;
     }
 
     async function loadEvent(id) {
@@ -751,8 +890,8 @@
         $('loginPassword').value = '';
         try {
             S.token = null;
-            const r = await api('/auth/login', { method: 'POST', body: { email, password, token_name: 'event-theme' } });
-            if (r.status !== 200 || !r.data.token) return banner(r.status === 429 ? 'Too many attempts. Wait a minute.' : 'Sign-in failed.', 'bad');
+            const r = await api('/auth/login', { method: 'POST', body: { email, password, portal: (window.TickaboSession && TickaboSession.portal ? TickaboSession.portal() : 'customer'), token_name: 'event-theme' } });
+            if (r.status !== 200 || !r.data.token) return banner(r.status === 429 ? 'Too many attempts. Wait a minute.' : (r.status === 403 && r.data && r.data.message ? r.data.message : 'Sign-in failed.'), 'bad');
             const s = await TickaboSession.adopt(r.data);
             if (s.status !== 200) return signedOut(TickaboSession.refusal(s.status));
             await enter(s.token);
@@ -780,6 +919,13 @@
                     : 'This page is for organizers and admins only.');
             }
             $('who').textContent = profile.name || '';
+            // DECISION-5 (Brief E §2): only a moderator / admin / Super Admin creates or changes ticket designs. The
+            // organizer placement is preview-only: no Edit button, no save.
+            if (AREA === 'organizer') {
+                $('editBtn').hidden = true;
+                $('editBtn').disabled = true;
+                $('modeStatus').textContent = 'Preview only. The Tickabo team sets the ticket designs.';
+            }
             $('backLink').href = S.isAdmin ? '/admin#studio' : '/organizer#studio';
             $('backLink').textContent = S.isAdmin ? '\u2190 Back to the admin dashboard' : '\u2190 Back to the organizer dashboard';
             banner('');
@@ -799,13 +945,37 @@
     // The panel's elements arrive with the mount (they are not in the login shell): wire them each time.
     TickaboSession.onMount(() => {
         $('eventSelect').addEventListener('change', () => { setEditing(false); loadEvent($('eventSelect').value); });
+        $('eventSelectEdit').addEventListener('change', () => { setEditing(false); loadEvent($('eventSelectEdit').value); });
         $('topClass').addEventListener('change', () => switchClass($('topClass').value));
         $('saveClass').addEventListener('change', () => switchClass($('saveClass').value));
         $('editBtn').addEventListener('click', async () => { setEditing(true); render(); await loadPreview(); });
-        $('displayForm').addEventListener('submit', (ev) => { ev.preventDefault(); readDisplay(); });
-        $('displayForm').addEventListener('change', readDisplay);
-        $('glassOpacity').addEventListener('input', readDisplay);
+        $('exitEditBtn').addEventListener('click', async () => { setEditing(false); render(); await loadPreview(); window.scrollTo(0, 0); });
         $('customForm').addEventListener('submit', (ev) => { ev.preventDefault(); applyCustom(); });
+        CUSTOM_FIELDS.forEach(([, id]) => { $(id).addEventListener('input', liveCustom); });
+        $('customLayout').addEventListener('change', liveCustom);
+        $('glassOpacity').addEventListener('input', () => {
+            S.glassTouched = true;
+            S.draft.glass_opacity = parseInt($('glassOpacity').value, 10) || 0;
+            $('glassValue').textContent = String(S.draft.glass_opacity) + '%';
+            schedulePreview();
+        });
+        segWire('textToneSeg', 'data-ttone', (v) => { S.draft.text_color = v; renderDisplay(); schedulePreview(); });
+        segWire('fitSeg', 'data-fit', (v) => { S.draft.background_fit = v; schedulePreview(); });
+        segWire('pageSeg', 'data-page', (v) => { S.draft.page_size = v; renderDisplay(); schedulePreview(); });
+        $('backgroundPosition').addEventListener('change', () => { S.draft.background_position = $('backgroundPosition').value; schedulePreview(); });
+        $('headerPosition').addEventListener('change', () => { S.draft.header_position = $('headerPosition').value; schedulePreview(); });
+        $('bgFile').addEventListener('change', function () { const f = this.files && this.files[0]; this.value = ''; if (f) uploadBackground(f); });
+        $('bgReset').addEventListener('click', () => pickBackground('purple-night'));
+        $('bgClear').addEventListener('click', () => pickBackground(''));
+        const dz = $('bgDropZone');
+        ['dragenter', 'dragover'].forEach((evName) => dz.addEventListener(evName, (e) => { e.preventDefault(); dz.classList.add('drag'); }));
+        ['dragleave', 'drop'].forEach((evName) => dz.addEventListener(evName, (e) => { e.preventDefault(); dz.classList.remove('drag'); }));
+        dz.addEventListener('drop', (e) => {
+            const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+            if (f && f.type && f.type.indexOf('image/') === 0) uploadBackground(f);
+        });
+        $('headFile').addEventListener('change', function () { const f = this.files && this.files[0]; this.value = ''; if (f) uploadBanner(f); });
+        $('headReset').addEventListener('click', removeBanner);
         $('addClassBtn').addEventListener('click', () => {
             const name = $('saveClassCustom').value.trim().replace(/\s+/g, ' ');
             if (!name) { banner('Type a category name first.', 'warn'); return; }
@@ -817,6 +987,7 @@
         $('printNowBtn').addEventListener('click', printNow);
         $('printCloseBtn').addEventListener('click', () => { $('printModal').hidden = true; });
         $('saveDesignBtn').addEventListener('click', saveForCategory);
+        $('copyCfgBtn').addEventListener('click', copyConfig);
         $('termsStandardBtn').addEventListener('click', () => { $('termsText').value = STANDARD_TERMS.join('\n'); });
         $('termsSaveBtn').addEventListener('click', saveTerms);
     });

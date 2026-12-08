@@ -54,7 +54,14 @@ final class ActivityQuery
 
     public function base(): Builder
     {
-        return DB::table('audit_logs as a');
+        // Brief E follow-up item 2: successful sign-ins and sign-outs are noise, not security history. They are no
+        // longer recorded (AuthController), and rows written before that change are hidden here too, so every
+        // activity listing agrees. A FAILED sign-in (auth.login with result=failure) is a failed access attempt
+        // and stays visible.
+        return DB::table('audit_logs as a')
+            ->whereNot(fn (Builder $w) => $w
+                ->where(fn (Builder $b) => $b->where('a.action', 'auth.login')->where('a.result', 'success'))
+                ->orWhereIn('a.action', ['auth.logout', 'auth.logout_all']));
     }
 
     /** Restrict to rows about resources owned by these organizers. */

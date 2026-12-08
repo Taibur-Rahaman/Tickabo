@@ -15,10 +15,10 @@
     unicode-range: U+0951-0952, U+0964-0965, U+0980-09FE, U+1CD0, U+1CD2, U+1CD5-1CD6, U+1CD8, U+1CE1, U+1CEA, U+1CED, U+1CF2, U+1CF5-1CF7, U+200C-200D, U+20B9, U+25CC, U+A8F1; }
 
 :root {
-    --primary: #101828; --accent: #6941C6; --accent-dark: #53389E; --accent-soft: #F4F3FF;
-    --bg: #F8FAFC; --surface: #FFFFFF;
-    --text: #101828; --body: #344054; --muted: #667085; --line: #E4E7EC; --fill: #F2F4F7;
-    --good: #067647; --used: #F79009; --bad: #D92D20; --info: #6941C6; --warn: #B54708;
+    --primary: var(--tk-primary, #101828); --accent: var(--tk-accent, #6941C6); --accent-dark: var(--tk-accent-dark, #53389E); --accent-soft: var(--tk-accent-soft, #F4F3FF);
+    --bg: var(--tk-bg, #F8FAFC); --surface: #FFFFFF;
+    --text: var(--tk-primary, #101828); --body: #344054; --muted: #667085; --line: #E4E7EC; --fill: #F2F4F7;
+    --good: #067647; --used: #F79009; --bad: #D92D20; --info: var(--tk-accent, #6941C6); --warn: #B54708;
     --light-yellow: #F79009; --light-blue: #2E90FA; --light-green: #12B76A; --light-red: #F04438;
     --glass: rgba(255, 255, 255, .72); --glass-line: rgba(16, 24, 40, .08);
     --shadow: 0 1px 2px rgba(16, 24, 40, .05), 0 6px 18px -8px rgba(16, 24, 40, .14);
@@ -30,7 +30,7 @@ html, body { margin: 0; color: var(--text); font: 15px/1.5 var(--font); -webkit-
 html { background: var(--bg); }
 /* Soft accent light behind the page: it is what the frosted bars and cards blur. */
 body { min-height: 100vh; padding-bottom: calc(86px + env(safe-area-inset-bottom));
-    background: radial-gradient(120% 60% at 100% 0%, rgba(105, 65, 198, .13), transparent 60%),
+    background: radial-gradient(120% 60% at 100% 0%, rgba(var(--tk-accent-rgb, 105, 65, 198), .13), transparent 60%),
         radial-gradient(90% 50% at 0% 12%, rgba(46, 144, 250, .08), transparent 55%), var(--bg);
     background-attachment: fixed; }
 [hidden] { display: none !important; }
@@ -123,11 +123,11 @@ button, input, select { font: inherit; }
 .input { width: 100%; min-height: 46px; padding: 10px 13px; font-size: 1rem; color: var(--text); background: var(--fill); border: 1px solid transparent; border-radius: 12px; }
 .input::placeholder { color: #5F6B7E; }
 select.input { appearance: auto; }
-.input:focus { outline: none; border-color: var(--accent); background: var(--surface); box-shadow: 0 0 0 3px rgba(105, 65, 198, .16); }
+.input:focus { outline: none; border-color: var(--accent); background: var(--surface); box-shadow: 0 0 0 3px rgba(var(--tk-accent-rgb, 105, 65, 198), .16); }
 .btn { min-height: 46px; padding: 0 16px; font-size: .95rem; font-weight: 600; color: var(--accent); background: var(--accent-soft); border: 0; border-radius: 12px; cursor: pointer; transition: transform .08s, opacity .15s; }
 .btn:active { transform: scale(.98); opacity: .85; }
 .btn:disabled { opacity: .5; cursor: default; }
-.btn.primary { background: var(--accent); color: #fff; box-shadow: 0 6px 16px -8px rgba(105, 65, 198, .7); }
+.btn.primary { background: var(--accent); color: #fff; box-shadow: 0 6px 16px -8px rgba(var(--tk-accent-rgb, 105, 65, 198), .7); }
 .btn.danger { color: #B42318; background: #FEF3F2; margin-top: 14px; }
 .btn.quiet { min-height: 36px; padding: 0 4px; color: var(--muted); background: none; font-size: .84rem; text-decoration: underline; }
 .btn.big { flex: 1; min-height: 52px; font-size: 1.02rem; }
@@ -197,11 +197,11 @@ code.mono { display: block; word-break: break-all; font-size: .78rem; line-heigh
 
 /* ---- opening card: one second, letters in one by one, then STAFF ---- */
 .splash { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center;
-    background: radial-gradient(90% 60% at 50% 35%, rgba(105, 65, 198, .22), transparent 70%), var(--bg);
+    background: radial-gradient(90% 60% at 50% 35%, rgba(var(--tk-accent-rgb, 105, 65, 198), .22), transparent 70%), var(--bg);
     animation: splash-out .22s ease-in 1s forwards; }
 .flashcard { padding: 26px 30px 22px; border-radius: 26px; text-align: center; background: var(--glass); border: 1px solid var(--glass-line);
     -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px);
-    box-shadow: 0 24px 60px -24px rgba(105, 65, 198, .55), 0 2px 8px rgba(16, 24, 40, .06);
+    box-shadow: 0 24px 60px -24px rgba(var(--tk-accent-rgb, 105, 65, 198), .55), 0 2px 8px rgba(16, 24, 40, .06);
     animation: card-in .28s cubic-bezier(.2, .9, .3, 1.2) both; }
 .flash-word { display: flex; justify-content: center; gap: .04em; font-size: clamp(1.7rem, 8.5vw, 2.3rem); font-weight: 700; letter-spacing: .06em; color: var(--primary); }
 .flash-word span { opacity: 0; transform: translateY(10px) scale(.8); animation: letter-in .22s cubic-bezier(.2, .9, .3, 1.3) forwards; }

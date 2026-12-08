@@ -255,7 +255,10 @@ class AdminLoginTest extends TestCase
 
         $this->postJson('/api/auth/login', ['email' => $this->super->email, 'password' => 'password', 'token_name' => 'admin-login'])
             ->assertOk();
-        $this->assertSame(1, AuditLog::query()->where('action', 'auth.login')->where('result', 'success')->count());
+        // Follow-up item 2: a successful sign-in is routine noise, not security history — it is not recorded.
+        // The one auth.login row is still the failed attempt above.
+        $this->assertSame(0, AuditLog::query()->where('action', 'auth.login')->where('result', 'success')->count());
+        $this->assertSame(1, AuditLog::query()->where('action', 'auth.login')->count());
     }
 
     public function test_sign_in_reuses_the_existing_login_limiter(): void

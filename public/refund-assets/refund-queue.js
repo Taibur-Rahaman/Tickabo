@@ -257,8 +257,11 @@
         $('loginPassword').value = '';
         try {
             S.token = null;
-            const r = await api('/auth/login', { method: 'POST', body: { email, password, token_name: 'refund-queue' } });
-            if (r.status !== 200) return banner(r.status === 429 ? 'Too many attempts. Wait a minute.' : 'Sign-in failed.', 'bad');
+            // Brief E §5: this one page serves admins and organizers. Sign in as admin; an organizer account is
+            // refused there (403), so it signs in on the organizer side instead.
+            let r = await api('/auth/login', { method: 'POST', body: { email, password, portal: 'admin', token_name: 'refund-queue' } });
+            if (r.status === 403) r = await api('/auth/login', { method: 'POST', body: { email, password, portal: 'organizer', token_name: 'refund-queue' } });
+            if (r.status !== 200) return banner(r.status === 429 ? 'Too many attempts. Wait a minute.' : (r.status === 403 && r.data && r.data.message ? r.data.message : 'Sign-in failed.'), 'bad');
             const s = await TickaboSession.adopt(r.data);
             if (s.status !== 200) return signedOut(TickaboSession.refusal(s.status));
             await enter(s.token);
@@ -272,7 +275,9 @@
             if (me.status === 401) return expiredOut();
             $('who').textContent = me.ok ? (me.data.data.name || '') : '';
             const roles = (me.ok && me.data.data.roles) || [];
-            const isAdmin = roles.some((a) => a.role === 'super_admin' || (a.role === 'admin' && a.scope_type === null));
+            // Brief E §5: the sign-in's portal decides the list (an admin sign-in never reads the organizer list).
+            const portal = me.ok ? me.data.data.portal : null;
+            const isAdmin = portal ? portal === 'admin' : roles.some((a) => a.role === 'super_admin' || (a.role === 'admin' && a.scope_type === null));
             S.listPath = isAdmin ? '/admin/refund-requests' : '/organizer/refund-requests';
             $('view-login').hidden = true;
             $('view-queue').hidden = false;

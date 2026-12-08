@@ -26,6 +26,8 @@ return Application::configure(basePath: dirname(__DIR__))
             'device' => AuthenticateDevice::class,
             // PATCH-13: panel pages answer the login shell to anonymous visitors, the panel to a bearer token.
             'panel.shell' => PanelShell::class,
+            // Brief E §5: admin routes need an admin-portal sign-in, organizer routes an organizer-portal one.
+            'portal' => \App\Modules\Identity\Http\Middleware\EnsurePortal::class,
         ]);
         // Bearer-token API: no redirect to a login page for unauthenticated API calls.
         // Same for the scanner app shell (GET /scanner/app): the PWA fetches it with a

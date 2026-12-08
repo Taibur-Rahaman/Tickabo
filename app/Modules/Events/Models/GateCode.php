@@ -7,7 +7,8 @@ use Illuminate\Database\Eloquent\Model;
 
 /**
  * OD-030: a Gate Code lets whoever holds it join one gate of one event as staff. Issuing it is the
- * organizer's approval. Only code_hash is stored; the plain code is shown once, at issuance.
+ * organizer's approval. The join check uses code_hash only. Brief E §7: the code is also kept encrypted
+ * (code_encrypted, app key) so the organizer can see and copy an active code at any time.
  */
 class GateCode extends Model
 {
@@ -21,11 +22,11 @@ class GateCode extends Model
 
     protected $fillable = [];
 
-    protected $hidden = ['code_hash'];
+    protected $hidden = ['code_hash', 'code_encrypted'];
 
     protected function casts(): array
     {
-        return ['expires_at' => 'datetime', 'revoked_at' => 'datetime', 'join_count' => 'integer'];
+        return ['expires_at' => 'datetime', 'revoked_at' => 'datetime', 'join_count' => 'integer', 'code_encrypted' => 'encrypted'];
     }
 
     public function isUsable(): bool

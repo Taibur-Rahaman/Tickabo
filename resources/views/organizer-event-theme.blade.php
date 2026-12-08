@@ -5,8 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex">
     <title>Tickabo · Ticket Studio</title>
-    {{-- Ticket Studio (Phase 6, Brief D; OD-042). Non-secret runtime config only. --}}
-    {{-- All data comes from the authenticated API after sign-in; the page itself holds nothing. --}}
+    {{-- Ticket Studio (Phase 6, Brief D; OD-042; rebuilt Brief E follow-up item 5 to the owner-approved
+         "Layered Ticket" demo, same-to-same: same panels, same order, same controls — in English, wired
+         to the real backend. All data comes from the authenticated API after sign-in; the page itself
+         holds nothing. The ticket preview stays server-rendered (the same renderer issued tickets use),
+         so the preview shows the real ticket with a server QR — never a demo ticket. --}}
     <meta name="tickabo-api" content="{{ $apiBase }}">
     @include('panel.session')
     <meta name="tickabo-event" content="{{ $eventId }}">
@@ -16,10 +19,11 @@
     <link rel="stylesheet" href="/history-assets/history.css">
     <link rel="stylesheet" href="/organizer-assets/event-theme.css">
     <script src="/organizer-assets/event-theme.js" defer></script>
+    @include('partials.theme')
 </head>
 <body>
 <header class="bar">
-    <div class="brand">Tickabo · {{ ($studioArea ?? 'organizer') === 'admin' ? 'Ticket Design Studio (admin)' : 'Ticket theme' }}</div>
+    @include('partials.brand', ['page' => ($studioArea ?? 'organizer') === 'admin' ? 'Ticket Design Studio · Admin' : 'Ticket Design Studio'])
     <div id="who" class="muted small"></div>
     <button id="logoutBtn" class="btn" type="button" hidden>Sign out</button>
 </header>
@@ -39,43 +43,92 @@
     </section>
 
     <section id="view-picker" data-panel-part hidden>@if($signedIn)
-        {{-- Preview-first (Brief D): on entry only this bar and the ticket preview show. Edit opens the
-             left panel; Save closes it again and the saved design shows on the ticket. --}}
-        <div class="studio-top">
-            <label class="muted small">Event
-                <select id="eventSelect" class="input" aria-label="Event"></select>
-            </label>
-            <label class="muted small">Ticket category
-                <select id="topClass" class="input" aria-label="Ticket category to preview"></select>
-            </label>
-            <button id="editBtn" class="btn primary" type="button">Edit design</button>
-            <span id="modeStatus" class="muted small">Preview mode</span>
-            <a id="backLink" class="muted small" href="/organizer">← Back to the dashboard</a>
+        {{-- Preview-first (Brief D; layered demo): on entry only this bar and the ticket preview show.
+             Edit opens the left panels; Save closes them again and the saved design shows on the ticket.
+             Panel order follows the Layered Ticket demo exactly: event & category, page customise
+             (01 background, 02 theme & glass, 03 header, 04 page size), ticket info, 05 print & save. --}}
+        <div class="catbar">
+            <div class="catbar-row">
+                <label class="catbar-field grow">Event
+                    <select id="eventSelect" class="input" aria-label="Event"></select>
+                </label>
+                <label class="catbar-field grow">Ticket category
+                    <select id="topClass" class="input" aria-label="Ticket category to preview"></select>
+                </label>
+                <button id="editBtn" class="btn primary" type="button">Edit design</button>
+                <a id="backLink" class="muted small" href="/organizer">← Back to the dashboard</a>
+            </div>
+            <p class="headtone-note" id="modeStatus" role="status">Preview mode — only the ticket is shown. Press Edit to change the design.</p>
         </div>
 
-        <div class="studio">
-            <aside id="editPanel" class="studio-panel" hidden aria-label="Edit design">
-                <div class="panel-head">
-                    {{-- The category being edited: switch any category's design from here. Filled from the
-                         API after sign-in (seeded classes, the event's ticket types, anything saved). --}}
-                    <label class="muted small">Editing the design for
+        <div class="layout">
+            <div class="panels-col" id="editPanel" hidden>
+                {{-- Panel 1 — Event & category: which ticket is being edited. Events are opened in the
+                     Create Event wizard, not here; categories are this event's own ticket types. --}}
+                <div class="panel">
+                    <h2>Event &amp; category — which ticket you are editing</h2>
+                    <label class="catbar-field">Event
+                        <select id="eventSelectEdit" class="input" aria-label="Event to edit"></select>
+                    </label>
+                    <p class="hint">Only your own open events are listed here — never another organizer's event.</p>
+                    <label class="catbar-field" style="margin-top:12px">Category
                         <select id="saveClass" class="input" aria-label="Ticket category">
                             <option>General</option>
                         </select>
                     </label>
+                    <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
+                        <button type="button" class="btn" id="exitEditBtn">Back to preview</button>
+                    </div>
+                    <div id="currentTheme" class="muted small"></div>
+                    <label class="catbar-field" style="margin-top:12px">New category name
+                        <input id="saveClassCustom" class="input" type="text" maxlength="100" placeholder="e.g. Student, Gold, Backstage" aria-label="Custom category name" autocomplete="off">
+                    </label>
+                    <div style="margin-top:8px"><button id="addClassBtn" class="btn" type="button">Edit this category</button></div>
+                    <p class="hint">Each category keeps its own saved design — General, VIP, VVIP, Premium and your own. A design applies to tickets whose ticket type has that name.</p>
+                    <ul id="classList" class="class-list small"></ul>
                 </div>
-                <div id="currentTheme" class="muted small"></div>
 
-                <h3>1 · Background</h3>
-                <p class="muted small">The full-page background covers the whole page behind the ticket. Designer spec (300 DPI): background A4 2480×3508, A3 3508×4961, Legal 2550×4200 — free of text, QR codes, barcodes and info containers.</p>
-                <div id="backgroundUpload" class="stack wide"></div>
+                {{-- Panel 2 — Page customise: the layered model. Layer 1 is one full-page background
+                     image; over it sits a low-opacity glass layer; the header artwork is independent;
+                     shapes and info containers sit on top; the QR comes from the server. --}}
+                <div class="panel" id="customizePanel">
+                    <h2>Page customise</h2>
 
-                <h3>2 · Theme</h3>
-                <p class="muted small">Five ticket layouts, each used exactly as designed — only your ticket's info is placed in it. Pick one, or build your own colours below.</p>
-                <div id="themeGrid" class="theme-grid"></div>
-                <details id="customBox" class="custom-box">
-                    <summary>Custom theme</summary>
-                    <form id="customForm" class="custom-grid">
+                    <h2 style="margin-top:4px">01 — Page Background</h2>
+                    <div class="org-preview" id="orgPreviewBox">
+                        <img id="orgPreview" src="" alt="Current page background" hidden>
+                        <div class="org-preview-empty" id="orgPreviewEmpty">No background image yet</div>
+                        <span class="org-badge" id="orgBadge">Current background: none</span>
+                    </div>
+                    <div class="preset-row" id="bgPresets" role="group" aria-label="Background images"></div>
+                    <label class="dropzone" id="bgDropZone">
+                        <strong>Upload a new background image</strong>
+                        <span>Click to choose an image, or drag &amp; drop it here. The upload changes the page background only — never the ticket design.</span>
+                        <input type="file" id="bgFile" accept="image/png,image/jpeg,image/webp">
+                    </label>
+                    <div style="margin-top:10px">
+                        <button type="button" class="btn" id="bgReset">Back to the default background</button>
+                        <button type="button" class="btn" id="bgClear">Show without a background</button>
+                    </div>
+                    <p class="hint"><span id="bgState">No page background — only the ticket's own design is shown.</span> Designer spec (300 DPI): background A4 2480×3508, A3 3508×4961, Legal 2550×4200 — free of text, QR codes, barcodes and info containers.</p>
+
+                    <h2 style="margin-top:18px">02 — Theme &amp; Glass Effect</h2>
+                    {{-- The theme-preset grid keeps its id="themeGrid" container (the preset buttons render into #themeBtns). --}}
+                    <div id="themeGrid">
+                        <div class="themes" id="themeBtns"></div>
+                    </div>
+                    <h2 style="margin-top:16px;font-size:13.5px">Custom theme — build your own</h2>
+                    <div class="themes" id="customThemes" style="margin-top:10px"></div>
+                    <p class="hint" id="customEmpty">No custom theme built yet — set the colours below and press Apply, and the theme joins this list.</p>
+                    <form id="customForm" class="custom-grid" autocomplete="off">
+                        <label class="muted small">Theme name<input id="customName" class="input" type="text" value="My Theme" maxlength="100" aria-label="Custom theme name"></label>
+                        <label class="muted small">Layout
+                            {{-- Only the two layouts that exist (config/ticket_themes.php `layouts`). --}}
+                            <select id="customLayout" class="input" aria-label="Layout">
+                                <option value="stub">Stub + ADMIT ONE</option>
+                                <option value="banner">Full-page banner</option>
+                            </select>
+                        </label>
                         <label class="muted small">Main / header box <input id="customPrimary" class="input color" type="color" value="#7C3AED" aria-label="Main box colour"></label>
                         <label class="muted small">Accent <input id="customAccent" class="input color" type="color" value="#A855F7" aria-label="Accent colour"></label>
                         <label class="muted small">Accent 2 (ADMIT ONE strip end) <input id="customAccent2" class="input color" type="color" value="#2563EB" aria-label="Second accent colour"></label>
@@ -84,96 +137,88 @@
                         <label class="muted small">Info box background <input id="customGridBg" class="input color" type="color" value="#FFFFFF" aria-label="Info box background"></label>
                         <label class="muted small">Terms box background <input id="customTermsBg" class="input color" type="color" value="#2E1065" aria-label="Terms box background"></label>
                         <label class="muted small">Pill / footer background <input id="customPillBg" class="input color" type="color" value="#7C3AED" aria-label="Pill and footer background"></label>
-                        <label class="muted small">Layout
-                            {{-- Only the two layouts that exist (config/ticket_themes.php `layouts`). --}}
-                            <select id="customLayout" class="input" aria-label="Layout">
-                                <option value="stub">Stub + ADMIT ONE</option>
-                                <option value="banner">Full-page banner</option>
-                            </select>
-                        </label>
                         <p class="muted small span2">Text on every box is chosen automatically for contrast — never white on white or black on black.</p>
                         <button class="btn primary span2" type="submit">Apply custom theme</button>
                     </form>
-                    <div id="customList" class="custom-list"></div>
-                </details>
+                    <p class="headtone-note" id="ctState" role="status"></p>
 
-                <form id="displayForm" class="stack wide">
-                <h3>3 · Glass opacity</h3>
-                <p class="muted small">A frosted-glass layer over the background, so the artwork shows through. 0 = no glass, 100 = white.</p>
-                    <label class="muted small">Glass opacity <output id="glassValue">12</output>%
-                        <input id="glassOpacity" class="range" type="range" min="0" max="100" step="1" value="12" aria-label="Glass opacity">
-                    </label>
-                <h3>4 · Header image</h3>
-                <p class="muted small">Your own header artwork, independent of the background. Upload slots and their fixed sizes: header 1400×560, footer 1400×100, promo poster 1600×1000 (marketplace card).</p>
-                <div id="headerUpload" class="stack wide"></div>
-                <div id="artworkSlots" class="stack wide"></div>
-                <h3>5 · Crop, fit and positioning</h3>
-                <p class="muted small">Cover fills the page and crops the edges; contain fits the whole image. Position picks which part stays visible.</p>
-                    <label class="muted small">Background fit
-                        <select id="backgroundFit" class="input" aria-label="Background fit">
-                            <option value="cover">Cover (fill the page)</option>
-                            <option value="contain">Contain (fit the whole image)</option>
-                        </select>
-                    </label>
-                    <label class="muted small">Background position
+                    <label style="display:block;font-size:13.5px;font-weight:700;margin-top:16px">Glass opacity — <span id="glassValue">10%</span></label>
+                    <input type="range" id="glassOpacity" class="range" min="0" max="40" step="1" value="10" aria-label="Glass opacity">
+
+                    <h2 style="margin-top:16px;font-size:13.5px">Text colour</h2>
+                    <div class="seg" id="textToneSeg">
+                        <button type="button" data-ttone="auto" aria-pressed="true">Auto</button>
+                        <button type="button" data-ttone="white" aria-pressed="false">White</button>
+                        <button type="button" data-ttone="black" aria-pressed="false">Black</button>
+                    </div>
+                    <p class="headtone-note" id="guardState" role="status"></p>
+                    <p id="resolvedText" class="muted small"></p>
+
+                    <h2 style="margin-top:18px">03 — Header Artwork</h2>
+                    <div class="preset-row" id="headerPresets" role="group" aria-label="Header artwork"></div>
+                    <label class="file-btn">Upload a header image<input type="file" id="headFile" accept="image/png,image/jpeg,image/webp"></label>
+                    <button type="button" class="btn" id="headReset" style="margin-left:8px">Back to the built-in art</button>
+                    <p class="hint" id="headState">The ticket's own built-in art is in the header — no header image is set. Upload slots and their fixed sizes: header 1400×560, footer 1400×100, promo poster 1600×1000.</p>
+
+                    <h2 style="margin-top:16px;font-size:13.5px">Image fitting</h2>
+                    <div class="seg" id="fitSeg">
+                        <button type="button" data-fit="cover" aria-pressed="true">Crop</button>
+                        <button type="button" data-fit="contain" aria-pressed="false">Fit</button>
+                    </div>
+                    <label class="catbar-field" style="margin-top:12px">Background position
                         <select id="backgroundPosition" class="input" aria-label="Background position">
                             <option value="center">Centre</option>
                             <option value="top">Top</option>
                             <option value="bottom">Bottom</option>
                         </select>
                     </label>
-                    <label class="muted small">Header fit
-                        <select id="displayFit" class="input" aria-label="Header fit">
-                            <option value="image">Fit to image</option>
-                            <option value="page">Fit to page</option>
-                        </select>
-                    </label>
-                    <label class="muted small">Header position
+                    <label class="catbar-field" style="margin-top:8px">Header position
                         <select id="headerPosition" class="input" aria-label="Header position">
                             <option value="center">Centre</option>
                             <option value="top">Top</option>
                         </select>
                     </label>
-                <h3>6 · Text colour</h3>
-                <p class="muted small">Automatic follows the header and background. White or Black overrides it — the contrast guard still flips it if it would vanish (white on white, black on black).</p>
-                    <label class="muted small">Text colour
-                        <select id="displayTextColor" class="input" aria-label="Text colour">
-                            <option value="auto">Automatic</option>
-                            <option value="white">White</option>
-                            <option value="black">Black</option>
-                        </select>
-                    </label>
-                <p id="resolvedText" class="muted small"></p>
-                <h3>7 · Page size</h3>
-                <p class="muted small">The page canvas is a true A4 (210 × 297 mm), Legal or A3 page. Design specs: header 1400×560, footer 1400×100, background A4 2480×3508.</p>
-                    <label class="muted small">Page size
-                        <select id="displayPageSize" class="input" aria-label="Page size">
-                            <option value="A4">A4</option>
-                            <option value="Legal">Legal</option>
-                            <option value="A3">A3</option>
-                        </select>
-                    </label>
-                </form>
+                    <h2 style="margin-top:16px;font-size:13.5px">Footer &amp; promo artwork</h2>
+                    <div id="artworkSlots" class="stack wide"></div>
 
-                <h3>8 · Ticket category</h3>
-                <p class="muted small">Each category keeps its own saved design — General, VIP, VVIP, Premium and your own. Switch the category at the top of this panel; add a category with your own name here. A design applies to tickets whose ticket type has that name.</p>
-                <label class="muted small">New category name
-                    <input id="saveClassCustom" class="input" type="text" maxlength="100" placeholder="e.g. Student, Gold, Backstage" aria-label="Custom category name" autocomplete="off">
-                </label>
-                <button id="addClassBtn" class="btn" type="button">Edit this category</button>
-                <ul id="classList" class="class-list small"></ul>
+                    <h2 style="margin-top:18px">04 — Page Size</h2>
+                    <div class="seg" id="pageSeg">
+                        <button type="button" data-page="A4" aria-pressed="true">A4</button>
+                        <button type="button" data-page="A3" aria-pressed="false">A3</button>
+                        <button type="button" data-page="Legal" aria-pressed="false">Legal</button>
+                    </div>
+                    <p class="headtone-note" id="pageState">Page size: A4 (210 × 297 mm)</p>
+                </div>
 
-                <h3>9 · Full-page preview</h3>
-                <p class="muted small">The ticket on the right is the true page. Open it alone to see the whole page at full size.</p>
-                <button id="fullPreviewBtn" class="btn" type="button">Open full-page preview</button>
+                {{-- Panel 3 — Ticket info: what the ticket shows, read from the event. The demo's editable
+                     info fields cannot be reproduced here: a real ticket's name, phone, ticket number and
+                     order number come from the buyer and the order, and its season / tagline / artists do
+                     not exist on a real ticket — the preview is server-rendered from the event's real data. --}}
+                <div class="panel">
+                    <h2>Ticket info — shown from the event</h2>
+                    <dl class="info-list">
+                        <div><dt>Event</dt><dd id="infoEvent">—</dd></div>
+                        <div><dt>Category</dt><dd id="infoCategory">—</dd></div>
+                        <div><dt>Date &amp; venue</dt><dd id="infoWhen">—</dd></div>
+                    </dl>
+                    <p class="hint">Gate number, gate opening time and venue come from the event's data automatically — they cannot be changed here. The name, phone, ticket number and order number on a real ticket come from the buyer and the order, not from this Studio.</p>
+                </div>
 
-                <h3>10 · Print preview and print</h3>
-                <p class="muted small">The whole page at the chosen paper size — nothing cut off at the bottom, at any size.</p>
-                <button id="printBtn" class="btn" type="button">Print preview</button>
-
-                <h3>11 · Save template</h3>
-                <p id="saveHint" class="muted small">Saves this design for the category picked at the top of the panel and returns to the preview. Tickets sold from now on use it; tickets already sold keep the design they were sold with.</p>
-                <button id="saveDesignBtn" class="btn primary" type="button">Save template for this category</button>
+                {{-- Panel 4 — 05 Print & save. --}}
+                <div class="panel">
+                    <h2>05 — Print &amp; Save</h2>
+                    <div class="builder-actions">
+                        <button id="fullPreviewBtn" class="btn" type="button">Open full-page preview</button>
+                        <button id="printBtn" class="btn" type="button">Print preview</button>
+                    </div>
+                    <p class="hint">The whole page at the chosen paper size — nothing cut off at the bottom, at any size.</p>
+                    <button id="saveDesignBtn" class="btn primary" type="button" style="margin-top:6px">Save template for this category</button>
+                    <p id="saveHint" class="muted small">Saves this design for the category picked at the top of the panel and returns to the preview. Tickets sold from now on use it; tickets already sold keep the design they were sold with.</p>
+                    <p class="headtone-note" id="saveState" role="status"></p>
+                    <div id="savedList"></div>
+                    <button type="button" class="btn" id="copyCfgBtn" style="margin-top:12px">Copy template configuration</button>
+                    <p class="headtone-note" id="copyState" role="status"></p>
+                </div>
 
                 <section id="termsBox" hidden>
                     <h3>Terms &amp; Conditions (admin only)</h3>
@@ -182,11 +227,16 @@
                     <button id="termsStandardBtn" class="btn" type="button">Fill in the standard terms</button>
                     <button id="termsSaveBtn" class="btn primary" type="button">Save terms</button>
                 </section>
-            </aside>
+            </div>
 
-            <div class="studio-stage">
-                <h2 id="stageTitle">General ticket — preview</h2>
-                <div id="previewBox" class="preview-box"></div>
+            <div class="stage-col">
+                <div class="stage-head">
+                    <h2 id="stageTitle">General ticket — preview</h2>
+                    <span>Preview — the QR is not a ticket</span>
+                </div>
+                <div class="stage" id="stageBox">
+                    <div id="previewBox" class="preview-box"></div>
+                </div>
             </div>
         </div>
     @endif

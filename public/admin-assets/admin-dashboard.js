@@ -16,7 +16,7 @@
     const $ = (id) => document.getElementById(id);
     const meta = (n) => (document.querySelector('meta[name="' + n + '"]') || {}).content || '';
     const API = meta('tickabo-api');
-    const S = { token: null, page: 'dashboard', loaded: {}, ordersPage: 1, ordersLast: 1, eventsPage: 1, eventsLast: 1, organizersPage: 1, organizersLast: 1, usersPage: 1, usersLast: 1, devicesPage: 1, devicesLast: 1, activityPage: 1, activityLast: 1, staffPage: 1, staffLast: 1, connectPage: 1, connectLast: 1, approvalsPage: 1, approvalsLast: 1, pollTimer: null };
+    const S = { token: null, page: 'dashboard', loaded: {}, ordersPage: 1, ordersLast: 1, eventsPage: 1, eventsLast: 1, organizersPage: 1, organizersLast: 1, usersPage: 1, usersLast: 1, devicesPage: 1, devicesLast: 1, activityPage: 1, activityLast: 1, staffPage: 1, staffLast: 1, connectPage: 1, connectLast: 1, approvalsPage: 1, approvalsLast: 1, analyticsView: 'event', analyticsPage: 1, analyticsLast: 1, pollTimer: null };
 
     function banner(text, kind) {
         const b = $('banner');
@@ -160,6 +160,25 @@
         if (handleError(r)) return;
         closeRoleChange();
         banner('Role ' + action + 'd: ' + role + ' for ' + u.email + '.', 'ok');
+        await loadUsers();
+    }
+
+    // Brief E follow-up item 7: open a new organizer account (name, email, password). The server
+    // creates a separate account + organizer and grants the organizer role only.
+    async function createOrganizer(ev) {
+        ev.preventDefault();
+        const msg = $('orgCreateMsg');
+        msg.textContent = '';
+        const r = await api('/admin/organizers', { method: 'POST', body: {
+            name: $('orgName').value.trim(),
+            email: $('orgEmail').value.trim(),
+            password: $('orgPassword').value,
+        } });
+        if (handleError(r)) return;
+        $('orgCreateForm').reset();
+        banner('Organizer account created for ' + r.data.data.email + '. They sign in on the Organizer side.', 'ok');
+        msg.textContent = 'Created — they sign in on the Organizer side.';
+        S.usersPage = 1;
         await loadUsers();
     }
 
@@ -722,7 +741,63 @@
     // One page at a time, picked from the sidebar (#hash). The dashboard loads at sign-in; the list pages load the
     // first time they are opened, and again whenever they are reopened (no stale copy is kept between visits).
 
-    const PAGES = ['dashboard', 'analytics', 'organizers', 'approvals', 'events', 'studio', 'orders', 'fee', 'qr-rules', 'service-charge', 'settings', 'users', 'staff', 'activity'];
+    const PAGES = ['dashboard', 'analytics', 'organizers', 'approvals', 'events', 'studio', 'orders', 'fee', 'qr-rules', 'service-charge', 'settings', 'colors', 'users', 'staff', 'activity'];
+
+    // ------------------------------------------------------------------ theme colours (Brief E §3)
+    // GET/PUT/DELETE /api/admin/brand-theme. After a change the page re-links /theme.css with the new version, so
+    // this page shows the new colours at once; every other page picks them up on its next load.
+    function applyThemeVersion(version) {
+        document.querySelectorAll('link[rel="stylesheet"][href^="/theme.css"]').forEach((l) => { l.href = '/theme.css?v=' + encodeURIComponent(version); });
+    }
+    // Brief E follow-up item 6: the hex textbox next to each picker. Picker input writes the textbox;
+    // typing a valid #RRGGBB in the textbox writes the picker. An invalid textbox value is marked and
+    // never reaches the picker (the server also rejects it with 422 on save).
+    const HEX_RE = /^#[0-9A-Fa-f]{6}$/;
+    function syncHexFromPicker(picker) {
+        const hex = document.querySelector('#colorsForm input[data-hex-for="' + picker.dataset.color + '"]');
+        if (hex) { hex.value = picker.value.toUpperCase(); hex.removeAttribute('aria-invalid'); }
+    }
+    function syncPickerFromHex(hex) {
+        const v = hex.value.trim();
+        if (!HEX_RE.test(v)) { hex.setAttribute('aria-invalid', 'true'); return; }
+        hex.removeAttribute('aria-invalid');
+        hex.value = v.toUpperCase();
+        const picker = document.querySelector('#colorsForm input[data-color="' + hex.dataset.hexFor + '"]');
+        if (picker) picker.value = v.toLowerCase();
+    }
+    function showColors(d) {
+        document.querySelectorAll('#colorsForm input[data-color]').forEach((i) => { if (d.colors && d.colors[i.dataset.color]) { i.value = d.colors[i.dataset.color].toLowerCase(); syncHexFromPicker(i); } });
+        $('colorsInfo').textContent = d.is_default ? 'Using the default colours.' : 'Using your own colours. Reset to default goes back to the original look.';
+        if (d.version) applyThemeVersion(d.version);
+    }
+    async function loadColors() {
+        const r = await api('/admin/brand-theme');
+        if (r.status === 403) { $('colorsInfo').textContent = 'Only a Super Admin or an Admin with home page rights can change the colours.'; return; }
+        if (handleError(r)) return;
+        showColors(r.data.data || {});
+    }
+    async function saveColors(ev) {
+        ev.preventDefault();
+        const colors = {};
+        document.querySelectorAll('#colorsForm input[data-color]').forEach((i) => { colors[i.dataset.color] = i.value.toUpperCase(); });
+        const r = await api('/admin/brand-theme', { method: 'PUT', body: { colors } });
+        if (r.status === 422) {
+            const errs = (r.data && r.data.errors) || {};
+            const first = Object.keys(errs).map((k) => errs[k][0])[0];
+            banner(first || 'Check the colours.', 'warn');
+            return;
+        }
+        if (handleError(r)) return;
+        showColors(r.data.data || {});
+        banner('Colours saved. All pages use them now.', 'good');
+    }
+    async function resetColors() {
+        if (!window.confirm('Go back to the default colours?')) return;
+        const r = await api('/admin/brand-theme', { method: 'DELETE' });
+        if (handleError(r)) return;
+        showColors(r.data.data || {});
+        banner('Back to the default colours.', 'good');
+    }
 
     function showPage(name) {
         if (PAGES.indexOf(name) < 0) name = 'dashboard';
@@ -732,9 +807,11 @@
             if (a.dataset.page === name) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
         });
         if (name === 'orders') loadOrders();
+        else if (name === 'analytics') loadAnalytics();
         else if (name === 'events') loadEvents();
         else if (name === 'organizers') loadOrganizers();
         else if (name === 'studio') loadStudioEvents();
+        else if (name === 'colors') loadColors();
         window.scrollTo(0, 0);
     }
 
@@ -771,10 +848,36 @@
         cell(tr, o.code, 'mono');
         cell(tr, o.paid_at ? localTime(o.paid_at) : (o.created_at ? localTime(o.created_at) : '—'));
         codeTitle(tr, o.event && o.event.code, o.event && o.event.title);
+        if (full) cell(tr, o.organizer ? (o.organizer.name || '') : '—');
         if (full) cell(tr, o.customer ? (o.customer.name || '') + (o.customer.email ? ' · ' + o.customer.email : '') : '—');
         cell(tr, o.tickets, 'num');
         cell(tr, money(o.total_minor), 'num');
         statusCell(tr, o.status);
+    }
+
+    // Brief E follow-up item 1: the organizer dropdown is filled from the per-organizer totals the orders
+    // endpoint returns, so it lists exactly the organizers that have orders under the current status/search.
+    function fillOrganizerFilter(totals) {
+        const sel = $('fOrderOrganizer');
+        const current = sel.value;
+        sel.textContent = '';
+        const all = document.createElement('option');
+        all.value = '';
+        all.textContent = 'All';
+        sel.appendChild(all);
+        (totals || []).forEach((t) => {
+            const o = document.createElement('option');
+            o.value = t.organizer.id;
+            o.textContent = t.organizer.name + ' (' + t.orders + ')';
+            sel.appendChild(o);
+        });
+        sel.value = (totals || []).some((t) => t.organizer.id === current) ? current : '';
+    }
+
+    function showOrganizerTotals(totals) {
+        const el = $('ordersOrganizerTotals');
+        if (!totals || !totals.length) { el.textContent = ''; return; }
+        el.textContent = totals.map((t) => t.organizer.name + ': ' + t.orders + ' orders · ' + t.orders_paid + ' paid · ' + money(t.gross_minor)).join('  |  ');
     }
 
     async function loadRecentOrders() {
@@ -793,6 +896,7 @@
         const body = $('ordersBody');
         const p = new URLSearchParams();
         if ($('fOrderStatus').value) p.set('status', $('fOrderStatus').value);
+        if ($('fOrderOrganizer').value) p.set('organizer_id', $('fOrderOrganizer').value);
         if ($('fOrderQ').value.trim()) p.set('q', $('fOrderQ').value.trim());
         p.set('page', String(S.ordersPage));
         p.set('per_page', '25');
@@ -801,12 +905,14 @@
         if (handleError(r)) { body.textContent = ''; return; }
         body.textContent = '';
         const rows = r.data.data || [];
+        fillOrganizerFilter(r.data.organizer_totals);
+        showOrganizerTotals(r.data.organizer_totals);
         S.ordersLast = (r.data.meta && r.data.meta.last_page) || 1;
         const total = (r.data.meta && r.data.meta.total) || 0;
         $('ordersInfo').textContent = total ? ('Page ' + S.ordersPage + ' of ' + S.ordersLast + ' · ' + total + ' orders, newest first') : 'No orders match.';
         $('ordersPrevBtn').disabled = S.ordersPage <= 1;
         $('ordersNextBtn').disabled = S.ordersPage >= S.ordersLast;
-        if (!rows.length) emptyRow(body, 7, 'No orders match.');
+        if (!rows.length) emptyRow(body, 8, 'No orders match.');
         rows.forEach((o) => orderRow(body, o, true));
     }
 
@@ -815,6 +921,64 @@
         $('fOrderQ').value = $('topSearchInput').value.trim();
         S.ordersPage = 1;
         if (location.hash !== '#orders') location.hash = '#orders'; else loadOrders();
+    }
+
+    // ---- analytics (Brief E follow-up items 3-4: event view + organizer view, same page, real numbers only)
+    // The endpoint answers 403 for accounts without the platform-wide orders grant; the page then says so
+    // instead of showing an empty table.
+
+    function gateUsageText(gates) {
+        if (!gates || !gates.length) return 'No scans yet.';
+        return gates.map((g) => g.name + ': ' + g.admissions + ' in / ' + g.scans + ' scans').join(' · ');
+    }
+
+    async function loadAnalytics() {
+        const view = S.analyticsView;
+        $('analyticsEventBtn').className = 'btn' + (view === 'event' ? ' primary' : '');
+        $('analyticsOrganizerBtn').className = 'btn' + (view === 'organizer' ? ' primary' : '');
+        $('section-analytics-event').hidden = view !== 'event';
+        $('section-analytics-organizer').hidden = view !== 'organizer';
+        const p = new URLSearchParams();
+        p.set('view', view);
+        p.set('page', String(S.analyticsPage));
+        p.set('per_page', '25');
+        const r = await api('/admin/analytics?' + p.toString());
+        if (r.status === 403) { $('analyticsInfo').textContent = 'This account has no platform-wide orders grant.'; return; }
+        if (handleError(r)) return;
+        const rows = r.data.data || [];
+        S.analyticsLast = (r.data.meta && r.data.meta.last_page) || 1;
+        const total = (r.data.meta && r.data.meta.total) || 0;
+        $('analyticsInfo').textContent = total
+            ? ('Page ' + S.analyticsPage + ' of ' + S.analyticsLast + ' · ' + total + (view === 'event' ? ' events' : ' organizers'))
+            : (view === 'event' ? 'No events yet.' : 'No organizers yet.');
+        $('analyticsPrevBtn').disabled = S.analyticsPage <= 1;
+        $('analyticsNextBtn').disabled = S.analyticsPage >= S.analyticsLast;
+        if (view === 'event') {
+            const body = $('analyticsEventBody');
+            body.textContent = '';
+            if (!rows.length) emptyRow(body, 6, 'No events yet.');
+            rows.forEach((a) => {
+                const tr = body.insertRow();
+                codeTitle(tr, a.event && a.event.code, a.event && a.event.title);
+                cell(tr, a.organizer ? (a.organizer.name || '') : '—');
+                cell(tr, a.tickets_sold, 'num');
+                cell(tr, money(a.revenue_minor), 'num');
+                cell(tr, a.check_ins, 'num');
+                cell(tr, gateUsageText(a.gates));
+            });
+        } else {
+            const body = $('analyticsOrganizerBody');
+            body.textContent = '';
+            if (!rows.length) emptyRow(body, 5, 'No organizers yet.');
+            rows.forEach((a) => {
+                const tr = body.insertRow();
+                cell(tr, a.organizer ? (a.organizer.name || '') : '—');
+                cell(tr, a.events, 'num');
+                cell(tr, a.tickets_sold, 'num');
+                cell(tr, money(a.revenue_minor), 'num');
+                cell(tr, a.check_ins, 'num');
+            });
+        }
     }
 
     // ---- gate scans (shared read model)
@@ -1055,8 +1219,8 @@
         $('loginPassword').value = '';
         try {
             S.token = null;
-            const r = await api('/auth/login', { method: 'POST', body: { email, password, token_name: 'admin-dashboard' } });
-            if (r.status !== 200) return banner(r.status === 429 ? 'Too many attempts. Wait a minute.' : 'Sign-in failed.', 'bad');
+            const r = await api('/auth/login', { method: 'POST', body: { email, password, portal: (window.TickaboSession && TickaboSession.portal ? TickaboSession.portal() : 'customer'), token_name: 'admin-dashboard' } });
+            if (r.status !== 200) return banner(r.status === 429 ? 'Too many attempts. Wait a minute.' : (r.status === 403 && r.data && r.data.message ? r.data.message : 'Sign-in failed.'), 'bad');
             const s = await TickaboSession.adopt(r.data);
             if (s.status !== 200) return signedOut(TickaboSession.refusal(s.status));
             await enter(s.token);
@@ -1127,6 +1291,7 @@
     // The panel's elements arrive with the mount (they are not in the login shell): wire them each time.
     TickaboSession.onMount(() => {
         $('userSearch').addEventListener('submit', (ev) => { ev.preventDefault(); closeRoleChange(); S.usersPage = 1; loadUsers(); });
+        $('orgCreateForm').addEventListener('submit', createOrganizer);
         $('usersPrevBtn').addEventListener('click', () => { if (S.usersPage > 1) { S.usersPage--; loadUsers(); } });
         $('usersNextBtn').addEventListener('click', () => { if (S.usersPage < S.usersLast) { S.usersPage++; loadUsers(); } });
         $('deviceFilters').addEventListener('submit', (ev) => { ev.preventDefault(); closeRevoke(); S.devicesPage = 1; loadDevices(); });
@@ -1149,6 +1314,10 @@
         $('ordersFilter').addEventListener('submit', (ev) => { ev.preventDefault(); S.ordersPage = 1; loadOrders(); });
         $('ordersPrevBtn').addEventListener('click', () => { if (S.ordersPage > 1) { S.ordersPage--; loadOrders(); } });
         $('ordersNextBtn').addEventListener('click', () => { if (S.ordersPage < S.ordersLast) { S.ordersPage++; loadOrders(); } });
+        $('analyticsEventBtn').addEventListener('click', () => { S.analyticsView = 'event'; S.analyticsPage = 1; loadAnalytics(); });
+        $('analyticsOrganizerBtn').addEventListener('click', () => { S.analyticsView = 'organizer'; S.analyticsPage = 1; loadAnalytics(); });
+        $('analyticsPrevBtn').addEventListener('click', () => { if (S.analyticsPage > 1) { S.analyticsPage--; loadAnalytics(); } });
+        $('analyticsNextBtn').addEventListener('click', () => { if (S.analyticsPage < S.analyticsLast) { S.analyticsPage++; loadAnalytics(); } });
         $('eventsFilter').addEventListener('submit', (ev) => { ev.preventDefault(); S.eventsPage = 1; loadEvents(); });
         $('eventsPrevBtn').addEventListener('click', () => { if (S.eventsPage > 1) { S.eventsPage--; loadEvents(); } });
         $('eventsNextBtn').addEventListener('click', () => { if (S.eventsPage < S.eventsLast) { S.eventsPage++; loadEvents(); } });
@@ -1156,6 +1325,10 @@
         $('organizersNextBtn').addEventListener('click', () => { if (S.organizersPage < S.organizersLast) { S.organizersPage++; loadOrganizers(); } });
         $('studioForm').addEventListener('submit', openStudio);
         $('languageForm').addEventListener('submit', saveLanguage);
+        $('colorsForm').addEventListener('submit', saveColors);
+        $('colorsReset').addEventListener('click', resetColors);
+        document.querySelectorAll('#colorsForm input[data-color]').forEach((p) => p.addEventListener('input', () => syncHexFromPicker(p)));
+        document.querySelectorAll('#colorsForm input[data-hex-for]').forEach((h) => h.addEventListener('input', () => syncPickerFromHex(h)));
     });
 
     document.addEventListener('DOMContentLoaded', () => {

@@ -13,10 +13,11 @@
     <link rel="stylesheet" href="/panel-assets/nav.css">
     <script src="/panel-assets/nav.js" defer></script>
     <script src="/history-assets/history.js" defer></script>
+    @include('partials.theme')
 </head>
 <body>
 <header class="bar">
-    <div class="brand">Tickabo · History</div>
+    @include('partials.brand', ['page' => 'History'])
     <div id="who" class="muted small"></div>
     <button id="logoutBtn" class="btn" type="button" hidden>Sign out</button>
 </header>
@@ -49,7 +50,7 @@
             </label>
             <label>Type of action
                 <select id="fGroup">
-                    <option value="">Everything</option>
+                    <option value="">All</option>
                     <option value="approvals">Approvals</option>
                     <option value="tickets">Ticket changes</option>
                     <option value="money">Money</option>

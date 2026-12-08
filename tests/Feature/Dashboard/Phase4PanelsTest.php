@@ -38,8 +38,9 @@ class Phase4PanelsTest extends TestCase
             'ordersBody', 'eventsBody', 'organizersBody', 'studioEvent', 'platformFeePercent', 'languageForm', 'queuePayoutsLive', 'queueRefundsLive'] as $id) {
             $this->assertStringContainsString('id="'.$id.'"', $html, $id);
         }
-        // Coming Soon: Analytics and QR Security Rules only. Homepage Layout and Service Charge exist, so they are links.
-        $this->assertSame(2, substr_count($html, '<span class="soon">Coming Soon</span>'));
+        // Coming Soon: QR Security Rules only — Analytics is real now (Brief E follow-up items 3-4).
+        // Homepage Layout and Service Charge exist, so they are links.
+        $this->assertSame(1, substr_count($html, '<span class="soon">Coming Soon</span>'));
         $this->assertStringContainsString('href="/admin/homepage"', $html);
         $this->assertStringContainsString('href="/admin/payment-gateways"', $html);
         // No fake notification count, no sample data, no inline style or script (CSP).
@@ -90,10 +91,11 @@ class Phase4PanelsTest extends TestCase
         }
         $this->assertSame(3, substr_count($html, '<span class="soon">Coming Soon</span>'), 'Seating, Coupons, Promotions only');
         foreach (['kpiOrders', 'kpiSold', 'kpiRevenue', 'kpiAdmitted', 'salesBars', 'categoryList', 'dashEventList', 'recentOrdersBody',
-            'recentScansBody', 'allOrdersBody', 'checkinBody', 'wizard', 'wizardSteps', 'panel-artwork', 'bindingsBody', 'languageForm'] as $id) {
+            'recentScansBody', 'allOrdersBody', 'checkinBody', 'wizard', 'wizardSteps', 'panel-artwork', 'assignGrid', 'assignForm', 'bindingsInfo', 'languageForm'] as $id) {
             $this->assertStringContainsString('id="'.$id.'"', $html, $id);
         }
-        foreach (['Basic Information', 'Date &amp; Venue', 'Artwork &amp; Media', 'Ticket Types', 'Ticket Design', 'Settings', 'Preview &amp; Publish'] as $step) {
+        // Brief E §10: the five Create Event steps, in order.
+        foreach (['1 · Basic info', '2 · Tickets', '3 · Gates', '4 · Payment', '5 · Review &amp; publish'] as $step) {
             $this->assertStringContainsString($step, $html, "wizard step {$step}");
         }
         $this->assertStringNotContainsString('style="', $html);

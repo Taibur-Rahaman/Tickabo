@@ -861,7 +861,7 @@
         $('loginPassword').value = '';
         try {
             S.token = null;
-            const r = await api('/auth/login', { method: 'POST', body: { email, password, token_name: 'scanner' } });
+            const r = await api('/auth/login', { method: 'POST', body: { email, password, portal: 'scanner', token_name: 'scanner' } });
             if (r.status !== 200) return banner(r.status === 429 ? 'অনেকবার চেষ্টা হয়েছে। এক মিনিট অপেক্ষা করো।' : 'সাইন ইন হয়নি। ইমেইল আর পাসওয়ার্ড মিলিয়ে দেখো।', 'bad');
             S.token = r.data.token;
             const me = await api('/auth/me');

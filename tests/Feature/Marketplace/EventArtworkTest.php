@@ -274,7 +274,10 @@ class EventArtworkTest extends TestCase
         $this->assertFileExists(public_path(ltrim(ArtworkStore::builtInUrl('header'), '/')));
     }
 
-    public function test_the_home_page_shows_the_first_featured_events_uploads_end_to_end(): void
+    // Brief E follow-up item 9: site slots belong to the site, event slots belong to the event.
+    // The organizer's uploads show only on that event's own card / featured slide — the footer
+    // strip and the subscribe box stay the site's own images.
+    public function test_the_home_page_shows_the_featured_events_own_banner_only_on_its_own_slide(): void
     {
         $html = $this->get('/')->assertOk()->getContent();
         $this->assertStringContainsString('src="'.ArtworkStore::builtInUrl('header').'"', $html);
@@ -283,11 +286,51 @@ class EventArtworkTest extends TestCase
             $this->upload($this->host, $this->organizerUrl(slot: $slot), $this->image($w, $h))->assertCreated();
         }
         $this->app['auth']->forgetGuards();
+
+        // No pick yet: no Featured section at all, even though the event has artwork.
         $html = $this->get('/')->assertOk()->getContent();
-        foreach (['header', 'footer', 'promo'] as $slot) {
-            $this->assertMatchesRegularExpression('#src="'.preg_quote(url('/artwork/'.$this->event->public_code.'/'.$slot), '#').'\?v=[0-9a-f]{12}"[^>]*data-art-slot="'.$slot.'"#', $html);
-        }
-        $this->assertStringNotContainsString('default-header.svg" alt="" width="1400"', $html);
+        $this->assertStringNotContainsString('id="featured"', $html);
+
+        // Pick it: the slide shows the event's own header banner…
+        HomepageContent::saveFeatured([$this->event->public_code], null);
+        $html = $this->get('/')->assertOk()->getContent();
+        $this->assertMatchesRegularExpression('#<div class="f-img"><img src="'.preg_quote(url('/artwork/'.$this->event->public_code.'/header'), '#').'\?v=[0-9a-f]{12}"#', $html);
+        // …but the footer strip and the subscribe box stay the site's own images.
+        $this->assertStringContainsString('src="'.ArtworkStore::builtInUrl('footer').'" alt="" loading="lazy" data-art-slot="footer"', $html);
+        $this->assertStringContainsString('<div class="p-img"><img src="'.ArtworkStore::builtInUrl('promo').'" alt="" loading="lazy" data-art-slot="promo">', $html);
+        $this->assertStringNotContainsString('src="'.url('/artwork/'.$this->event->public_code.'/footer'), $html);
+        // Brief E §9: the hero picture is never an event's banner — it stays the site's own image.
+        $this->assertStringNotContainsString('<img class="main" src="'.url('/artwork/'.$this->event->public_code.'/header'), $html); // its own featured card may still show it
+        $this->assertStringContainsString('src="'.ArtworkStore::builtInUrl('header').'" alt="" width="1400"', $html);
+    }
+
+    // Item 9, footer slot: the admin's footer upload (from the admin home page editor) is what the
+    // footer strip shows; removing it brings the built-in picture back. An event's footer never does.
+    public function test_the_admins_footer_upload_is_the_footer_strip_and_an_events_footer_never_is(): void
+    {
+        $this->upload($this->host, $this->organizerUrl(slot: 'footer'), $this->image(1400, 100))->assertCreated();
+        $admin = $this->user(Role::SUPER_ADMIN);
+
+        // The event's footer upload alone changes nothing on the strip: still the built-in site image.
+        $this->app['auth']->forgetGuards();
+        $html = $this->get('/')->assertOk()->getContent();
+        $this->assertStringContainsString('src="'.ArtworkStore::builtInUrl('footer').'" alt="" loading="lazy" data-art-slot="footer"', $html);
+        $this->assertStringNotContainsString('src="'.url('/artwork/'.$this->event->public_code.'/footer'), $html);
+
+        // The admin uploads a footer image for the site: the strip shows the admin's upload.
+        $this->upload($admin, '/api/admin/homepage/artwork/footer', $this->image(1400, 100))->assertCreated();
+        $siteFooter = HomepageContent::siteArtworkUrl('footer');
+        $this->assertNotNull($siteFooter);
+        $this->assertStringNotContainsString(ArtworkStore::builtInUrl('footer'), $siteFooter);
+        $this->app['auth']->forgetGuards();
+        $html = $this->get('/')->assertOk()->getContent();
+        $this->assertStringContainsString('src="'.$siteFooter.'" alt="" loading="lazy" data-art-slot="footer"', $html);
+
+        // Removing the admin's upload brings the built-in picture back.
+        $this->as($admin)->deleteJson('/api/admin/homepage/artwork/footer')->assertOk();
+        $this->app['auth']->forgetGuards();
+        $html = $this->get('/')->assertOk()->getContent();
+        $this->assertStringContainsString('src="'.ArtworkStore::builtInUrl('footer').'" alt="" loading="lazy" data-art-slot="footer"', $html);
     }
 
     // ---------------------------------------------------------------- public route discipline
@@ -374,10 +417,10 @@ class EventArtworkTest extends TestCase
         $this->assertMatchesRegularExpression('#<img class="main" src="'.preg_quote($siteHeader, '#').'\?v=[0-9a-f]{12}"#', $this->get('/')->getContent());
         // The event route falls back to that site image as well.
         $this->assertStringStartsWith($siteHeader.'?v=', $this->get('/artwork/'.$this->event->public_code.'/header')->assertRedirect()->headers->get('Location'));
-        // The event's own upload still wins.
+        // Brief E §9: an event's own header upload does NOT replace the admin's hero picture.
         $this->upload($this->host, $this->organizerUrl(slot: 'header'), $this->image(1400, 560))->assertCreated();
         $this->app['auth']->forgetGuards();
-        $this->assertStringContainsString('<img class="main" src="'.url('/artwork/'.$this->event->public_code.'/header').'?v=', $this->get('/')->getContent());
+        $this->assertMatchesRegularExpression('#<img class="main" src="'.preg_quote($siteHeader, '#').'\?v=[0-9a-f]{12}"#', $this->get('/')->getContent());
 
         // Replace deletes the old file; remove goes back to nothing.
         $this->upload($super, '/api/admin/homepage/artwork/hero_background', $this->image(1920, 720))->assertCreated();

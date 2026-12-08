@@ -143,6 +143,9 @@ function load(path) {
 const filled = (doc) => Object.values(doc.els).filter((e) => e.id !== 'view-login' && e.inner.trim() !== '').map((e) => e.id);
 const empty = (doc) => Object.values(doc.els).filter((e) => e.id !== 'view-login').every((e) => e.inner.trim() === '');
 
+// Brief E §5: session.js keeps one sign-in per portal under 'token:<portal>'.
+const TK = input.tokenKey || 'token';
+
 (async () => {
     const steps = [];
     const [first, ...others] = input.pages.map((p) => p.path);
@@ -154,7 +157,7 @@ const empty = (doc) => Object.values(doc.els).filter((e) => e.id !== 'view-login
 
     // 2. Sign-in on that page: the login response is handed to adopt(); the panel mounts.
     r = await page.S.adopt(input.login);
-    const box = row('token');
+    const box = row(TK);
     const key = row('key');
     const ct = box ? Buffer.from(box.ct).toString('latin1') : '';
     steps.push({
@@ -179,15 +182,24 @@ const empty = (doc) => Object.values(doc.els).filter((e) => e.id !== 'view-login
     if (input.forbidden) {
         page = load(input.forbidden);
         r = await page.S.resume();
-        steps.push({ step: 'forbidden', status: r.status, kept: !!row('token'), empty: empty(page.doc) });
+        steps.push({ step: 'forbidden', status: r.status, kept: !!row(TK), empty: empty(page.doc) });
         forbiddenPath = null;
+    }
+
+    // 5b. Brief E §5: a page of ANOTHER portal does not use this sign-in at all — it shows its own login shell
+    //     and asks the server nothing.
+    if (input.otherPortal) {
+        const n0 = calls.length;
+        page = load(input.otherPortal);
+        r = await page.S.resume();
+        steps.push({ step: 'other-portal', token: r.token, calls: calls.length - n0, kept: !!row(TK), loginShown: !page.doc.els['view-login'].hidden });
     }
 
     // 6. Sign-out: revoked on the server, gone from storage, panel removed.
     page = load(first);
     await page.S.resume();
     await page.S.signOut();
-    steps.push({ step: 'sign-out', revoked, stored: !!row('token'), empty: empty(page.doc), token: page.S.token() });
+    steps.push({ step: 'sign-out', revoked, stored: !!row(TK), empty: empty(page.doc), token: page.S.token() });
 
     // 7. The next load is the login shell again, with no request.
     const before = calls.length;
@@ -198,7 +210,7 @@ const empty = (doc) => Object.values(doc.els).filter((e) => e.id !== 'view-login
     // 8. A token the server no longer accepts (here: the revoked one) is dropped, not retried forever.
     page = load(first);
     r = await page.S.adopt(input.login); // the server answers the shell for a revoked token
-    steps.push({ step: 'rejected-token', status: r.status, token: r.token, stored: !!row('token'), empty: empty(page.doc) });
+    steps.push({ step: 'rejected-token', status: r.status, token: r.token, stored: !!row(TK), empty: empty(page.doc) });
 
     // 9. An expired sign-in is dropped at load without asking the server.
     revoked = false;
@@ -207,7 +219,7 @@ const empty = (doc) => Object.values(doc.els).filter((e) => e.id !== 'view-login
     const n = calls.length;
     page = load(first);
     r = await page.S.resume();
-    steps.push({ step: 'expired', token: r.token, calls: calls.length - n, stored: !!row('token') });
+    steps.push({ step: 'expired', token: r.token, calls: calls.length - n, stored: !!row(TK) });
 
     process.stdout.write(JSON.stringify({ steps, calls, storage, cookie: cookieTouched }));
 })().catch((e) => { process.stderr.write(String((e && e.stack) || e)); process.exit(1); });

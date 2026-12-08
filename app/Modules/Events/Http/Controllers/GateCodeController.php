@@ -11,7 +11,8 @@ use Illuminate\Support\Str;
 
 /**
  * OD-030 (Task 14): organizer issues and revokes Gate Codes for its own events (staff.manage, same
- * access rule and 403 convention as the Task 5 staff endpoints). The plain code is returned once.
+ * access rule and 403 convention as the Task 5 staff endpoints). Brief E §7: the list shows each active code
+ * (organizer only, never cached), so the organizer can copy it again at any time.
  */
 final class GateCodeController
 {
@@ -22,7 +23,8 @@ final class GateCodeController
         $model = $this->events->event($request->user(), $event, 'staff.manage', 'gate_code.list');
         $rows = GateCode::query()->where('event_id', $model->id)->orderByDesc('created_at')->get();
 
-        return response()->json(['data' => $rows->map(fn (GateCode $c) => GateCodeService::presentForOrganizer($c))->all()]);
+        return response()->json(['data' => $rows->map(fn (GateCode $c) => GateCodeService::presentForOrganizer($c))->all()])
+            ->header('Cache-Control', 'no-store, private');
     }
 
     public function store(Request $request, string $event): JsonResponse
@@ -35,8 +37,7 @@ final class GateCodeController
         [$code, $plain] = $this->codes->issue($model, $request->user(), $data['gate_id'], $data['expires_at'] ?? null);
 
         $out = GateCodeService::presentForOrganizer($code);
-        // Shown once. Only its keyed hash is stored, so it cannot be shown again: revoke and issue a new one if lost.
-        $out['code'] = GateCodeService::display($plain);
+        $out['code'] = GateCodeService::display($plain); // also in the list from now on (Brief E §7)
         $out['scanner_url'] = rtrim((string) config('app.url'), '/').'/scanner';
 
         return response()->json(['data' => $out], 201)->header('Cache-Control', 'no-store');

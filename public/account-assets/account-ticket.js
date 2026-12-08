@@ -64,7 +64,7 @@
             res = await fetch(API + '/auth/login', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-                body: JSON.stringify({ email: $('loginEmail').value.trim(), password: $('loginPassword').value }),
+                body: JSON.stringify({ email: $('loginEmail').value.trim(), password: $('loginPassword').value, portal: 'customer' }),
                 credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
             });
         } catch (err) {

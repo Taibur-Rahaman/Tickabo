@@ -1,0 +1,122 @@
+<?php
+
+namespace App\Modules\Identity\Support;
+
+use App\Modules\Identity\Models\Role;
+use App\Modules\Identity\Models\User;
+use App\Modules\Identity\Services\AccessControl;
+use Illuminate\Http\Request;
+use Laravel\Sanctum\PersonalAccessToken;
+
+/**
+ * Brief E §5: role-separated portals. Every browser sign-in names the portal it is for, and the token it gets
+ * carries exactly one ability, `portal:<name>`:
+ *
+ *  - admin      only a Super Admin or Admin account can get one (POST /api/auth/login answers 403 otherwise);
+ *  - organizer  only an account holding the Organizer role can get one;
+ *  - customer   any active account (the default when no portal is named, and every new registration);
+ *  - scanner    any active account (the scanner's own APIs still check staff assignments).
+ *
+ * The admin APIs and pages accept only an admin-portal token, the organizer APIs and pages only an
+ * organizer-portal token (EnsurePortal, route alias `portal`). So an account that holds several roles (the
+ * owner's account holds Super Admin + Organizer + Customer) must sign in through each portal separately, and an
+ * admin sign-in never silently becomes an organizer session, or the other way round.
+ *
+ * A token with no portal ability (the wildcard `*` of tokens made before this change, and of tokens made in
+ * code, e.g. tests and console commands) is not tied to a portal: the role checks still apply to it as before.
+ * Browser sign-ins never get one any more.
+ */
+final class Portal
+{
+    public const ADMIN = 'admin';
+
+    public const ORGANIZER = 'organizer';
+
+    public const CUSTOMER = 'customer';
+
+    public const SCANNER = 'scanner';
+
+    public const ALL = [self::ADMIN, self::ORGANIZER, self::CUSTOMER, self::SCANNER];
+
+    private const PREFIX = 'portal:';
+
+    public static function ability(string $portal): string
+    {
+        return self::PREFIX.$portal;
+    }
+
+    /** The portal the request's bearer token was issued for, or null for a token that is not tied to one. */
+    public static function of(Request $request): ?string
+    {
+        $user = $request->user('sanctum') ?? $request->user();
+        $token = $user?->currentAccessToken();
+        if (! $token instanceof PersonalAccessToken) {
+            return null;
+        }
+        $abilities = $token->getAttribute('abilities');
+        if (! is_array($abilities) || in_array('*', $abilities, true)) {
+            return null;
+        }
+        foreach ($abilities as $ability) {
+            if (is_string($ability) && str_starts_with($ability, self::PREFIX)) {
+                $portal = substr($ability, strlen(self::PREFIX));
+
+                return in_array($portal, self::ALL, true) ? $portal : null;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * True when this request may use a route of one of $portals: its token is for one of them, or it is not
+     * tied to a portal (see the class comment). An anonymous request passes too: authentication is the
+     * route's own job (auth:sanctum / panel.shell), not this check's.
+     *
+     * @param  list<string>  $portals
+     */
+    public static function allows(Request $request, array $portals): bool
+    {
+        $user = $request->user('sanctum') ?? $request->user();
+        if ($user === null) {
+            return true;
+        }
+        $token = $user->currentAccessToken();
+        if (! $token instanceof PersonalAccessToken) {
+            return true;
+        }
+        $abilities = $token->getAttribute('abilities');
+        if (! is_array($abilities) || in_array('*', $abilities, true)) {
+            return true;
+        }
+        $portal = self::of($request);
+
+        // A portal-less, non-wildcard token (abilities named for something else) gets no panel at all.
+        return $portal !== null && in_array($portal, $portals, true);
+    }
+
+    /** May this account sign in to $portal at all? The role is read fresh from the database. */
+    public static function accountMayEnter(User $user, string $portal, AccessControl $access): bool
+    {
+        if (! $user->isActive()) {
+            return false;
+        }
+
+        return match ($portal) {
+            self::ADMIN => $access->isSuperAdmin($user) || $access->hasRole($user, Role::ADMIN),
+            self::ORGANIZER => $access->hasRole($user, Role::ORGANIZER),
+            self::CUSTOMER, self::SCANNER => true,
+            default => false,
+        };
+    }
+
+    /** Plain words for a refused portal sign-in. */
+    public static function refusal(string $portal): string
+    {
+        return match ($portal) {
+            self::ADMIN => 'This is not an admin account. Organizers sign in on the Organizer side.',
+            self::ORGANIZER => 'This is not an organizer account. Admins sign in on the Admin side.',
+            default => 'This account cannot sign in here.',
+        };
+    }
+}

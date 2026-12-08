@@ -5,9 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex">
     <title>Tickabo · Email verified</title>
+    @include('partials.theme')
 </head>
 <body>
-<header><div>Tickabo</div></header>
+<header class="bar">@include('partials.brand', ['page' => ''])</header>
 <main>
     @if ($alreadyVerified)
     <h2>Email already verified</h2>

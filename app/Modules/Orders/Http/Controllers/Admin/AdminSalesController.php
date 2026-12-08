@@ -19,7 +19,15 @@ use Illuminate\Validation\Rule;
  * order, event or scan shows the same state in both panels. Read-only: no route here changes anything.
  *
  *  GET /api/admin/orders       every order (newest first). Platform-wide orders.view grant.
- *                               ?status= one order status, ?q= an order code (OR-…) or a ticket code (TK-…).
+ *                               ?status= one order status, ?q= an order code (OR-…) or a ticket code (TK-…),
+ *                               ?organizer_id= one organizer (Brief E follow-up item 1). The response also
+ *                               carries organizer_totals: per-organizer order count, paid orders, paid gross and
+ *                               ticket count over the same status/search filters (before the organizer filter),
+ *                               so the admin sees each organizer's totals separately.
+ *  GET /api/admin/analytics    (Brief E follow-up items 3-4) ?view=event|organizer, platform-wide orders.view grant.
+ *                               Event view: per event tickets sold, revenue (paid orders only), check-ins and gate
+ *                               usage. Organizer view: per organizer events, tickets sold, revenue, check-ins.
+ *                               Real numbers from the live records; nothing is invented.
  *  GET /api/admin/events       every event INCLUDING cancelled ones (the homepage events source excludes them).
  *                               Platform-wide events.search grant. ?status=draft|published|cancelled, ?q= title or EV code.
  *  GET /api/admin/organizers   every organizer with events, paid orders and paid gross. admin.users.view grant.
@@ -44,6 +52,7 @@ final class AdminSalesController
         $data = $request->validate([
             'status' => ['nullable', Rule::in([Order::STATUS_PENDING_PAYMENT, Order::STATUS_PAID, Order::STATUS_PAYMENT_FAILED, Order::STATUS_EXPIRED, Order::STATUS_PAYMENT_REVIEW, Order::STATUS_CANCELLED, Order::STATUS_REFUNDED])],
             'q' => ['nullable', 'string', 'max:20'],
+            'organizer_id' => ['nullable', 'uuid', Rule::exists('organizers', 'id')],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
         $query = $this->sales->ordersQuery(null);
@@ -56,11 +65,41 @@ final class AdminSalesController
             $query->where(fn ($w) => $w->where('o.public_code', $q)
                 ->orWhereExists(fn ($t) => $t->from('tickets')->whereColumn('tickets.order_id', 'o.id')->where('tickets.public_code', $q)));
         }
+        // Per-organizer totals over the status/search filters, before the organizer filter narrows the list.
+        $totals = $this->sales->organizerTotals(clone $query);
+        if (! empty($data['organizer_id'])) {
+            $query->where('e.organizer_id', $data['organizer_id']);
+        }
         $page = $query->paginate($data['per_page'] ?? 25);
 
         return response()->json([
             'data' => collect($page->items())->map(fn ($r) => SalesReadModel::presentOrder($r))->all(),
+            'organizer_totals' => $totals,
             'meta' => $this->meta($page),
+        ]);
+    }
+
+    public function analytics(Request $request): JsonResponse
+    {
+        if ($denied = $this->deny($request, 'orders.view', 'admin.analytics.list')) {
+            return $denied;
+        }
+        $data = $request->validate([
+            'view' => ['nullable', Rule::in(['event', 'organizer'])],
+            'page' => ['nullable', 'integer', 'min:1'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+        ]);
+        $view = $data['view'] ?? 'event';
+        $perPage = (int) ($data['per_page'] ?? 25);
+        $page = (int) ($data['page'] ?? 1);
+        $out = $view === 'organizer'
+            ? $this->sales->analyticsByOrganizer(null, $page, $perPage)
+            : $this->sales->analyticsByEvent(null, $page, $perPage);
+
+        return response()->json([
+            'view' => $view,
+            'data' => $out['data'],
+            'meta' => $out['meta'],
         ]);
     }
 

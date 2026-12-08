@@ -363,8 +363,12 @@ class GateCodeOnboardingTest extends TestCase
         foreach ($logged as $line) {
             $this->assertStringNotContainsString($normalized, $line);
         }
+        // Brief E §7: the organizer (and only the organizer, through the authenticated list) sees the active code
+        // again at any time. It is stored encrypted, so the plain code is still in no table, log or audit row above.
         $this->as($this->host)->getJson("/api/organizer/events/{$this->event->id}/gate-codes")->assertOk()
-            ->assertJsonMissingPath('data.0.code')->assertJsonMissingPath('data.0.code_hash');
+            ->assertJsonPath('data.0.code', GateCodeService::display($normalized))
+            ->assertJsonMissingPath('data.0.code_hash')->assertJsonMissingPath('data.0.code_encrypted')
+            ->assertHeader('Cache-Control', 'no-store, private');
     }
 
     public function test_the_admin_device_approval_path_is_unchanged(): void

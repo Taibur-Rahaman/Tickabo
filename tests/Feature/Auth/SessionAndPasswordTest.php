@@ -86,7 +86,7 @@ class SessionAndPasswordTest extends TestCase
             ->assertStatus(422)->assertJsonValidationErrors('password');
     }
 
-    public function test_logout_all_revokes_every_token_and_is_audited(): void
+    public function test_logout_all_revokes_every_token(): void
     {
         $user = $this->user(Role::CUSTOMER);
         $a = $this->bearer($user, 'a');
@@ -99,6 +99,7 @@ class SessionAndPasswordTest extends TestCase
         $this->as($a)->getJson('/api/auth/me')->assertUnauthorized();
         $this->as($b)->getJson('/api/auth/me')->assertUnauthorized();
         $this->as($otherToken)->getJson('/api/auth/me')->assertOk(); // nobody else is affected
-        $this->assertDatabaseHas('audit_logs', ['action' => 'auth.logout_all', 'actor_user_id' => $user->id]);
+        // Brief E follow-up item 2: sign-outs are routine noise, not security history — no audit row is written.
+        $this->assertDatabaseMissing('audit_logs', ['action' => 'auth.logout_all', 'actor_user_id' => $user->id]);
     }
 }

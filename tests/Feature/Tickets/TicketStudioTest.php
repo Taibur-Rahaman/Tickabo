@@ -27,6 +27,8 @@ final class TicketStudioTest extends TestCase
 
     private User $host;
 
+    private User $admin;
+
     private Event $event;
 
     private TicketType $general;
@@ -42,6 +44,7 @@ final class TicketStudioTest extends TestCase
         $this->vip = TicketType::create(['event_id' => $this->event->id, 'name' => 'VIP', 'price_minor' => 250000, 'currency' => 'BDT',
             'total_quantity' => 10, 'max_per_order' => 10, 'status' => 'on_sale']);
         $this->host = $this->user(Role::ORGANIZER, $org->id);
+        $this->admin = $this->user(Role::SUPER_ADMIN);
     }
 
     private function as(User $u): static
@@ -49,6 +52,13 @@ final class TicketStudioTest extends TestCase
         $this->app['auth']->forgetGuards();
 
         return $this->actingAs($u, 'sanctum');
+    }
+
+    // DECISION-5 (Brief E fix): theme saves go through the admin endpoint — the organizer
+    // PUT refuses everyone without the `events.theme` grant. Same ThemeSave path, same body.
+    private function saveTheme(array $body)
+    {
+        return $this->as($this->admin)->putJson("/api/admin/events/{$this->event->id}/ticket-theme", $body);
     }
 
     public function test_event_dropdown_lists_only_the_organizers_own_active_and_upcoming_events(): void
@@ -122,9 +132,9 @@ final class TicketStudioTest extends TestCase
 
     public function test_a_per_category_save_really_applies_to_tickets_bought_in_that_category(): void
     {
-        $this->as($this->host)->putJson("/api/organizer/events/{$this->event->id}/ticket-theme", ['theme' => 'red-black', 'class' => 'VIP'])->assertOk();
-        $this->as($this->host)->putJson("/api/organizer/events/{$this->event->id}/ticket-theme", ['theme' => 'white-red', 'class' => 'Premium'])->assertOk();
-        $this->as($this->host)->putJson("/api/organizer/events/{$this->event->id}/ticket-theme", ['theme' => 'maroon-gold', 'class' => 'General'])->assertOk()
+        $this->saveTheme(['theme' => 'red-black', 'class' => 'VIP'])->assertOk();
+        $this->saveTheme(['theme' => 'white-red', 'class' => 'Premium'])->assertOk();
+        $this->saveTheme(['theme' => 'maroon-gold', 'class' => 'General'])->assertOk()
             ->assertJsonPath('data.class_designs.VIP.theme', 'red-black')
             ->assertJsonPath('data.class_designs.Premium.theme', 'white-red')
             ->assertJsonPath('data.class_designs.General.theme', 'maroon-gold');
@@ -159,7 +169,7 @@ final class TicketStudioTest extends TestCase
     {
         $body = ['theme' => 'custom', 'primary' => '#123456', 'accent' => '#ffaa00', 'layout' => 'stub', 'border' => '#00ff00',
             'page_bg' => '#101010', 'grid_bg' => '#fafafa', 'terms_bg' => '#202060', 'pill_bg' => '#ee1111', 'accent2' => '#0000aa', 'class' => 'VIP'];
-        $this->as($this->host)->putJson("/api/organizer/events/{$this->event->id}/ticket-theme", $body)->assertOk()
+        $this->saveTheme($body)->assertOk()
             ->assertJsonPath('data.class_designs.VIP.grid_bg', '#FAFAFA')
             ->assertJsonPath('data.class_designs.VIP.border', '#00FF00');
         $vip = TicketThemes::forEvent($this->event->fresh(), 'VIP');
@@ -174,7 +184,7 @@ final class TicketStudioTest extends TestCase
         $this->assertStringContainsString('border:1px solid #00FF00', $html);
         // Built-in themes carry none of the custom keys (they render exactly as before).
         $this->assertArrayNotHasKey('grid_bg', TicketThemes::resolve('purple-stub', null));
-        $this->as($this->host)->putJson("/api/organizer/events/{$this->event->id}/ticket-theme", ['theme' => 'custom', 'primary' => '#123456', 'accent' => '#ffaa00', 'grid_bg' => 'white'])
+        $this->saveTheme(['theme' => 'custom', 'primary' => '#123456', 'accent' => '#ffaa00', 'grid_bg' => 'white'])
             ->assertUnprocessable();
     }
 
@@ -227,14 +237,15 @@ final class TicketStudioTest extends TestCase
         $html = $this->as($this->host)->get('/organizer/ticket-studio')->assertOk()->getContent();
         $this->assertStringContainsString('name="tickabo-event" content=""', $html);
         $page = $this->as($this->host)->get("/organizer/events/{$this->event->id}/theme")->assertOk()->getContent();
-        $this->assertMatchesRegularExpression('#<aside id="editPanel"[^>]*\bhidden\b#', $page, 'the edit panel is closed on entry');
+        // Brief E follow-up item 5 (layered rebuild): the edit panels are a div.panels-col, closed on entry.
+        $this->assertMatchesRegularExpression('#<div class="panels-col" id="editPanel"[^>]*\bhidden\b#', $page, 'the edit panels are closed on entry');
         $this->assertMatchesRegularExpression('#<section id="termsBox"[^>]*\bhidden\b#', $page, 'the terms editor starts hidden (admin only)');
-        foreach (['eventSelect', 'topClass', 'editBtn', 'fullPreviewBtn', 'printBtn', 'saveDesignBtn', 'addClassBtn', 'termsSaveBtn', 'termsStandardBtn', 'printNowBtn', 'printCloseBtn', 'customForm'] as $id) {
+        foreach (['eventSelect', 'eventSelectEdit', 'topClass', 'editBtn', 'exitEditBtn', 'fullPreviewBtn', 'printBtn', 'saveDesignBtn', 'copyCfgBtn', 'addClassBtn', 'saveClassCustom', 'classList', 'termsSaveBtn', 'termsStandardBtn', 'printNowBtn', 'printCloseBtn', 'customForm', 'themeBtns', 'customThemes', 'bgPresets', 'bgDropZone', 'bgFile', 'bgReset', 'bgClear', 'orgPreview', 'headFile', 'headReset', 'glassOpacity', 'textToneSeg', 'fitSeg', 'pageSeg', 'savedList', 'infoEvent'] as $id) {
             $this->assertStringContainsString('id="'.$id.'"', $page);
         }
         $js = file_get_contents(public_path('organizer-assets/event-theme.js'));
         // Every button on the page is wired to a handler.
-        foreach (['editBtn', 'fullPreviewBtn', 'printBtn', 'saveDesignBtn', 'addClassBtn', 'termsSaveBtn', 'termsStandardBtn', 'printNowBtn', 'printCloseBtn'] as $id) {
+        foreach (['editBtn', 'exitEditBtn', 'fullPreviewBtn', 'printBtn', 'saveDesignBtn', 'copyCfgBtn', 'addClassBtn', 'termsSaveBtn', 'termsStandardBtn', 'printNowBtn', 'printCloseBtn'] as $id) {
             $this->assertStringContainsString("\$('{$id}').addEventListener", $js, $id.' is wired');
         }
         foreach (["'/ticket-studio/events'", "'/ticket-studio/sample-preview?class='", "'/background/preset'", "'/ticket-terms'", 'Sample Fest'] as $needle) {

@@ -44,6 +44,28 @@ final class AdminLoginController
     }
 
     /**
+     * Brief E §4: GET /login — the "Admin / Organizer Login" page linked from the site header. One page, two sides
+     * ("Are you Admin or Organizer?"). Each side signs in through POST /api/auth/login with its portal; the server
+     * refuses an account without that role (§5) and, on success, names the portal's start page in the answer. The
+     * page itself holds no data and names no panel address.
+     */
+    public function portal(Request $request): Response
+    {
+        $side = $request->query('side');
+
+        return response()->view('portal-login', [
+            'apiBase' => rtrim(url('/api'), '/'),
+            'side' => in_array($side, ['admin', 'organizer'], true) ? $side : null,
+        ])->withHeaders([
+            'Content-Security-Policy' => self::CSP,
+            'X-Content-Type-Options' => 'nosniff',
+            'X-Frame-Options' => 'DENY',
+            'Referrer-Policy' => 'no-referrer',
+            'Cache-Control' => 'no-cache, no-store',
+        ]);
+    }
+
+    /**
      * ?next= must name an /admin/* path on this site. Anything else — an absolute URL, a
      * protocol-relative URL, a traversal, the login page itself — falls back to the default.
      * The check runs on the decoded value Laravel hands us, so %2F / %2e tricks land here too.

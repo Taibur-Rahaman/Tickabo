@@ -102,7 +102,7 @@ final class GateCodeService
             }
             $code = new GateCode;
             $code->forceFill([
-                'event_id' => $event->id, 'gate_id' => $gate->id, 'code_hash' => self::hash($plain),
+                'event_id' => $event->id, 'gate_id' => $gate->id, 'code_hash' => self::hash($plain), 'code_encrypted' => $plain,
                 'status' => GateCode::STATUS_ACTIVE, 'active_gate_id' => $gate->id, 'expires_at' => $expires, 'issued_by' => $actor->id,
             ])->save();
 
@@ -314,6 +314,21 @@ final class GateCodeService
             'expires_at' => $c->expires_at->toIso8601ZuluString(), 'issued_by' => $c->issued_by,
             'revoked_at' => $c->revoked_at?->toIso8601ZuluString(), 'join_count' => $c->join_count,
             'created_at' => $c->created_at?->toIso8601ZuluString(),
+            // Brief E §7: the code itself, always visible to the organizer while it can still be used to join.
+            // A replaced, revoked or expired code is never shown again. null = issued before codes were kept.
+            'code' => $c->state() === GateCode::STATUS_ACTIVE ? self::storedCode($c) : null,
         ];
+    }
+
+    /** The stored code in its display form (XXXXX-XXXXX), or null when there is no readable copy. */
+    private static function storedCode(GateCode $c): ?string
+    {
+        try {
+            $plain = $c->code_encrypted;
+        } catch (\Illuminate\Contracts\Encryption\DecryptException) {
+            return null; // the app key changed since: the code cannot be read, issue a new one
+        }
+
+        return is_string($plain) && self::normalize($plain) !== null ? self::display(self::normalize($plain)) : null;
     }
 }

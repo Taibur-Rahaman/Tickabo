@@ -1,7 +1,9 @@
-{{-- OD-046: the design's promo card. Image = the first featured event's promo artwork (else the site's image);
-     the button takes the visitor to the real newsletter form in the footer. Texts are admin-editable. --}}
+{{-- OD-046: the design's promo card. Image = the site's own promo image (an admin's upload at
+     /admin/homepage, else the built-in picture) — never a featured event's banner. Each image has
+     one owner: the subscribe box belongs to the site, an event's banner belongs to that event.
+     The button takes the visitor to the real newsletter form in the footer. Texts are admin-editable. --}}
 <div class="promo-card">
-    <div class="p-img"><img src="{{ $artwork['promo'] }}" alt="" loading="lazy" data-art-slot="promo"></div>
+    <div class="p-img"><img src="{{ $site_artwork['promo'] }}" alt="" loading="lazy" data-art-slot="promo"></div>
     <div>
         <h3>{{ $t['promo.title_1'] ?? '' }}@if (($t['promo.title_2'] ?? '') !== '')<br>{{ $t['promo.title_2'] }}@endif</h3>
         @if (($t['promo.text'] ?? '') !== '')<p>{{ $t['promo.text'] }}</p>@endif

@@ -3,6 +3,7 @@
 namespace App\Modules\Identity\Http\Controllers\Admin;
 
 use App\Modules\Audit\Services\AuditLogger;
+use App\Modules\Identity\Models\Organizer;
 use App\Modules\Identity\Models\Role;
 use App\Modules\Identity\Models\User;
 use App\Modules\Identity\Models\UserRoleAssignment;
@@ -12,8 +13,10 @@ use App\Modules\Identity\Services\RoleChangeDenied;
 use App\Modules\Identity\Services\ProfilePresenter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 /** Super Admin, or Admin with an explicit grant. A role name alone is never enough. */
 final class UserAdminController
@@ -64,6 +67,64 @@ final class UserAdminController
             ])->all(),
             'meta' => ['current_page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'per_page' => $page->perPage(), 'total' => $page->total()],
         ]);
+    }
+
+    /**
+     * Brief E follow-up item 7: open a NEW organizer account (name, email, password) from the admin panel.
+     * This creates a separate account and a separate Organizer row, then grants the organizer role through
+     * RoleAssignmentService — the same path the application-approval flow uses. The admin's own account is
+     * untouched: it does NOT gain the organizer role, so it still cannot sign in to the organizer portal.
+     * The new account holds the organizer role only, so the portal-tied sign-in (Brief E §5) lets it into
+     * the organizer portal and refuses the admin portal.
+     *
+     * Super Admin, or an Admin with a platform-wide `admin.roles.manage` grant. An organizer-scoped grant
+     * cannot open an account: the organizer does not exist yet, so there is nothing to scope it to.
+     */
+    public function createOrganizer(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'email' => ['required', 'string', 'email', 'max:255'],
+            'password' => ['required', 'string', 'min:8', 'max:255'],
+        ]);
+        $actor = $request->user();
+        $email = strtolower($data['email']);
+
+        if (! $this->access->can($actor, 'admin.roles.manage', null)) {
+            $this->audit->record('admin.organizer_created', 'denied', $actor->id, 'user', null, ['reason' => 'missing_permission', 'email' => $email]);
+
+            return response()->json(['message' => 'Forbidden.'], 403);
+        }
+        // Sign-in looks the address up lower-cased, so the uniqueness check must be too.
+        if (User::query()->where('email', $email)->exists()) {
+            throw ValidationException::withMessages(['email' => 'An account with this email already exists.']);
+        }
+
+        try {
+            [$user, $organizer] = DB::transaction(function () use ($actor, $data, $email) {
+                $user = User::create([
+                    'name' => $data['name'],
+                    'email' => $email,
+                    'password' => $data['password'], // hashed by the User model's 'hashed' cast
+                ]);
+                $organizer = Organizer::create(['name' => $data['name'], 'status' => 'active']);
+                $this->roles->change($actor, $user, 'assign', Role::ORGANIZER, $organizer->id, []);
+
+                return [$user, $organizer];
+            });
+        } catch (RoleChangeDenied $e) {
+            $this->audit->record('admin.organizer_created', 'denied', $actor->id, 'user', null, [
+                'reason' => $e->reason, 'email' => $email,
+            ]);
+
+            return response()->json(['message' => $e->getMessage(), 'reason' => $e->reason], 403);
+        }
+
+        $this->audit->record('admin.organizer_created', 'success', $actor->id, 'user', $user->id, ['organizer_id' => $organizer->id]);
+
+        return response()->json([
+            'data' => array_merge($this->profiles->present($user->fresh()), ['organizer_id' => $organizer->id]),
+        ], 201);
     }
 
     public function changeRole(Request $request, string $user): JsonResponse

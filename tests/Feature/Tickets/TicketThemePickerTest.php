@@ -28,6 +28,8 @@ class TicketThemePickerTest extends TestCase
 
     private User $host;
 
+    private User $admin;
+
     private Event $event;
 
     private Ticket $ticket;
@@ -38,6 +40,7 @@ class TicketThemePickerTest extends TestCase
         $org = $this->organizer('Dhaka Live');
         [$this->event, $gate, $type] = $this->publishedEvent($org);
         $this->host = $this->user(Role::ORGANIZER, $org->id);
+        $this->admin = $this->user(Role::SUPER_ADMIN);
         [$this->ticket] = $this->paidTicket($type);
     }
 
@@ -46,6 +49,13 @@ class TicketThemePickerTest extends TestCase
         $this->app['auth']->forgetGuards();
 
         return $this->actingAs($u, 'sanctum');
+    }
+
+    // DECISION-5 (Brief E fix): theme saves go through the admin endpoint — the organizer
+    // PUT refuses everyone without the `events.theme` grant. Same ThemeSave path, same body.
+    private function saveTheme(array $body)
+    {
+        return $this->as($this->admin)->putJson("/api/admin/events/{$this->event->id}/ticket-theme", $body);
     }
 
     private function adminShow(User $u)
@@ -197,7 +207,7 @@ class TicketThemePickerTest extends TestCase
             'event_id' => $this->event->id, 'name' => 'VIP', 'price_minor' => 150000, 'currency' => 'BDT',
             'total_quantity' => 20, 'max_per_order' => 2, 'status' => 'on_sale',
         ]);
-        $this->as($this->host)->putJson("/api/organizer/events/{$this->event->id}/ticket-theme", ['theme' => 'purple-stub'])->assertOk();
+        $this->saveTheme(['theme' => 'purple-stub'])->assertOk();
         // Portal QA #6: the theme is frozen at sale — the VIP ticket must be sold after the
         // theme is set for the new gradient to be its sale-time theme.
         [$vipTicket] = $this->paidTicket($vip);
@@ -211,7 +221,7 @@ class TicketThemePickerTest extends TestCase
 
     public function test_organizer_preview_uses_the_general_gradient(): void
     {
-        $this->as($this->host)->putJson("/api/organizer/events/{$this->event->id}/ticket-theme", ['theme' => 'purple-stub'])->assertOk();
+        $this->saveTheme(['theme' => 'purple-stub'])->assertOk();
         $html = $this->as($this->host)->get("/api/organizer/events/{$this->event->id}/ticket-theme/preview")
             ->assertOk()->assertHeader('Content-Type', 'text/html; charset=UTF-8')->getContent();
         $this->assertStringContainsString(TicketThemes::gradientForClass('General', TicketThemes::resolve('purple-stub', null))['css'], $html);
@@ -292,26 +302,27 @@ class TicketThemePickerTest extends TestCase
         $html = $this->panelPage("/organizer/events/{$this->event->id}/theme", $this->host)->assertOk()->getContent();
         $this->assertStringContainsString('<meta name="tickabo-session" content="signed-in">', $html);
         $this->assertStringContainsString('id="themeGrid"', $html);
-        $this->assertStringContainsString('id="backgroundUpload"', $html);
-        $this->assertStringContainsString('id="headerUpload"', $html);
+        // The layered rebuild's controls (Brief E follow-up item 5 replaces the old Brief D panel:
+        // background/header uploads are now preset rows + dropzone/file inputs, and the old display
+        // form is the text-tone / fit / page-size segments).
+        $this->assertStringContainsString('id="bgPresets"', $html);
+        $this->assertStringContainsString('id="bgDropZone"', $html);
+        $this->assertStringContainsString('id="bgFile"', $html);
+        $this->assertStringContainsString('id="headerPresets"', $html);
+        $this->assertStringContainsString('id="headFile"', $html);
         $this->assertStringContainsString('id="printBtn"', $html);
         $this->assertStringContainsString('id="saveDesignBtn"', $html);
         $this->assertStringContainsString('id="saveClass"', $html);
-        $this->assertStringContainsString('id="displayForm"', $html);
-        $this->assertStringContainsString('id="displayTextColor"', $html);
-        $this->assertStringContainsString('id="displayFit"', $html);
-        $this->assertStringContainsString('id="displayPageSize"', $html);
+        $this->assertStringContainsString('id="textToneSeg"', $html);
+        $this->assertStringContainsString('id="fitSeg"', $html);
+        $this->assertStringContainsString('id="pageSeg"', $html);
         $this->assertStringContainsString('id="glassOpacity"', $html);
-        $this->assertStringContainsString('id="backgroundFit"', $html);
         $this->assertStringContainsString('id="backgroundPosition"', $html);
         $this->assertStringContainsString('id="headerPosition"', $html);
         $this->assertStringContainsString('id="customForm"', $html);
         $this->assertStringContainsString('id="previewBox"', $html);
-        // FINAL A4 TICKET SPEC (owner 2026-11-28 ~09:10 +06, authoritative): the Studio panel is
-        // 11 steps — Background → Theme → Glass opacity → Header image → Crop, fit and
-        // positioning → Text colour → Page size → Ticket category → Full-page preview →
-        // Print preview and print → Save template, exactly in that order.
-        $order = ['1 · Background', '2 · Theme', '3 · Glass opacity', '4 · Header image', '5 · Crop, fit and positioning', '6 · Text colour', '7 · Page size', '8 · Ticket category', '9 · Full-page preview', '10 · Print preview and print', '11 · Save template'];
+        // The layered Studio's panels, in order (the old 11-step Brief D order went with that panel).
+        $order = ['Event &amp; category', 'Page customise', '01 — Page Background', '02 — Theme &amp; Glass Effect', '03 — Header Artwork', '04 — Page Size', 'Ticket info', '05 — Print &amp; Save'];
         $pos = -1;
         foreach ($order as $step) {
             $p = strpos($html, $step);
@@ -332,20 +343,20 @@ class TicketThemePickerTest extends TestCase
         $this->assertStringContainsString("'/admin/events/'", $js);
         $this->assertStringContainsString("'/ticket-theme'", $js);
         $this->assertStringContainsString("'/banner/preset'", $js);
-        $this->assertStringContainsString("'backgroundUpload'", $js);
+        $this->assertStringContainsString("'bgFile'", $js);
         $this->assertStringContainsString("'glassOpacity'", $js);
-        $this->assertStringContainsString("'backgroundFit'", $js);
+        $this->assertStringContainsString("'fitSeg'", $js);
         $this->assertStringContainsString("'backgroundPosition'", $js);
         $this->assertStringContainsString("'headerPosition'", $js);
         $this->assertStringContainsString("'/background'", $js, 'the admin background upload path is wired');
         $this->assertStringContainsString('uploadBackground', $js);
-        $this->assertStringContainsString("'headerUpload'", $js);
+        $this->assertStringContainsString("'headFile'", $js);
         $this->assertStringContainsString("'printBtn'", $js);
         $this->assertStringContainsString("'saveDesignBtn'", $js);
         $this->assertStringContainsString("'/preview?class='", $js);
         $this->assertStringContainsString('printPreview', $js);
         $this->assertStringContainsString('saveForCategory', $js);
-        $this->assertStringContainsString("'displayForm'", $js);
+        $this->assertStringContainsString("'textToneSeg'", $js);
         $this->assertStringContainsString("'tickabo-event'", $js);
     }
 
@@ -364,45 +375,45 @@ class TicketThemePickerTest extends TestCase
 
     public function test_display_options_persist_and_survive_a_theme_change(): void
     {
-        $this->as($this->host)->putJson("/api/organizer/events/{$this->event->id}/ticket-theme", ['theme' => 'maroon-gold', 'text_color' => 'white', 'fit' => 'page', 'page_size' => 'A3'])->assertOk()
+        $this->saveTheme(['theme' => 'maroon-gold', 'text_color' => 'white', 'fit' => 'page', 'page_size' => 'A3'])->assertOk()
             ->assertJsonPath('data.display_options.text_color', 'white')
             ->assertJsonPath('data.display_options.fit', 'page')
             ->assertJsonPath('data.display_options.page_size', 'A3')
             ->assertJsonPath('data.header_text_color', '#FFFFFF');
         // A theme change without options keeps them.
-        $this->as($this->host)->putJson("/api/organizer/events/{$this->event->id}/ticket-theme", ['theme' => 'red-black'])->assertOk()
+        $this->saveTheme(['theme' => 'red-black'])->assertOk()
             ->assertJsonPath('data.display_options.text_color', 'white')
             ->assertJsonPath('data.display_options.page_size', 'A3');
         // Invalid values are rejected and land nothing.
-        $this->as($this->host)->putJson("/api/organizer/events/{$this->event->id}/ticket-theme", ['theme' => 'red-black', 'text_color' => 'pink'])->assertUnprocessable();
-        $this->as($this->host)->putJson("/api/organizer/events/{$this->event->id}/ticket-theme", ['theme' => 'red-black', 'fit' => 'stretch'])->assertUnprocessable();
-        $this->as($this->host)->putJson("/api/organizer/events/{$this->event->id}/ticket-theme", ['theme' => 'red-black', 'page_size' => 'A5'])->assertUnprocessable();
+        $this->saveTheme(['theme' => 'red-black', 'text_color' => 'pink'])->assertUnprocessable();
+        $this->saveTheme(['theme' => 'red-black', 'fit' => 'stretch'])->assertUnprocessable();
+        $this->saveTheme(['theme' => 'red-black', 'page_size' => 'A5'])->assertUnprocessable();
         $this->assertSame('red-black', $this->event->fresh()->ticket_theme);
     }
 
     public function test_text_colour_auto_adapts_and_the_guard_never_matches_the_background(): void
     {
         // No banner, dark page (maroon-gold): auto is white.
-        $this->as($this->host)->putJson("/api/organizer/events/{$this->event->id}/ticket-theme", ['theme' => 'maroon-gold'])->assertOk()
+        $this->saveTheme(['theme' => 'maroon-gold'])->assertOk()
             ->assertJsonPath('data.header_text_color', '#FFFFFF');
         // No banner, light page (purple-full, white page): auto is black.
-        $this->as($this->host)->putJson("/api/organizer/events/{$this->event->id}/ticket-theme", ['theme' => 'purple-full'])->assertOk()
+        $this->saveTheme(['theme' => 'purple-full'])->assertOk()
             ->assertJsonPath('data.header_text_color', '#000000');
         // Manual white on a light page is flipped to black by the guard (never white-on-white).
-        $this->as($this->host)->putJson("/api/organizer/events/{$this->event->id}/ticket-theme", ['theme' => 'purple-full', 'text_color' => 'white'])->assertOk()
+        $this->saveTheme(['theme' => 'purple-full', 'text_color' => 'white'])->assertOk()
             ->assertJsonPath('data.header_text_color', '#000000');
         // Manual black on a dark page is flipped to white (never black-on-black).
-        $this->as($this->host)->putJson("/api/organizer/events/{$this->event->id}/ticket-theme", ['theme' => 'maroon-gold', 'text_color' => 'black'])->assertOk()
+        $this->saveTheme(['theme' => 'maroon-gold', 'text_color' => 'black'])->assertOk()
             ->assertJsonPath('data.header_text_color', '#FFFFFF');
         // Manual white on a dark page stays white.
-        $this->as($this->host)->putJson("/api/organizer/events/{$this->event->id}/ticket-theme", ['theme' => 'maroon-gold', 'text_color' => 'white'])->assertOk()
+        $this->saveTheme(['theme' => 'maroon-gold', 'text_color' => 'white'])->assertOk()
             ->assertJsonPath('data.header_text_color', '#FFFFFF');
     }
 
     public function test_text_colour_follows_an_uploaded_banner(): void
     {
         // Light theme page, then a solid black banner: auto text turns white.
-        $this->as($this->host)->putJson("/api/organizer/events/{$this->event->id}/ticket-theme", ['theme' => 'purple-full'])->assertOk()
+        $this->saveTheme(['theme' => 'purple-full'])->assertOk()
             ->assertJsonPath('data.header_text_color', '#000000');
         $this->as($this->host)->post("/api/organizer/events/{$this->event->id}/ticket-theme/banner", ['banner' => $this->png(100, 100, 0, 0, 0)], ['Accept' => 'application/json'])
             ->assertCreated();
@@ -516,7 +527,7 @@ class TicketThemePickerTest extends TestCase
         // Portal QA #6: the theme is frozen at sale — each layout is checked on a ticket sold
         // after that theme was set, not on the ticket sold before either change (setUp).
         $type = TicketType::query()->where('event_id', $this->event->id)->firstOrFail();
-        $this->as($this->host)->putJson("/api/organizer/events/{$this->event->id}/ticket-theme", ['theme' => 'purple-stub'])->assertOk();
+        $this->saveTheme(['theme' => 'purple-stub'])->assertOk();
         [$stubTicket] = $this->paidTicket($type);
         $stub = $this->as(User::findOrFail($stubTicket->holder_user_id))->get("/api/tickets/{$stubTicket->public_code}/view")->assertOk()->getContent();
         $this->assertStringContainsString('ADMIT ONE', $stub);
@@ -524,7 +535,7 @@ class TicketThemePickerTest extends TestCase
         $this->assertStringContainsString('Terms &amp; Conditions', $stub);
         $this->assertStringContainsString('Ticketing Partner: <b>Tickabo</b>', $stub);
 
-        $this->as($this->host)->putJson("/api/organizer/events/{$this->event->id}/ticket-theme", ['theme' => 'purple-full'])->assertOk();
+        $this->saveTheme(['theme' => 'purple-full'])->assertOk();
         [$bannerTicket] = $this->paidTicket($type);
         $banner = $this->as(User::findOrFail($bannerTicket->holder_user_id))->get("/api/tickets/{$bannerTicket->public_code}/view")->assertOk()->getContent();
         $this->assertStringNotContainsString('ADMIT ONE', $banner);
@@ -553,17 +564,17 @@ class TicketThemePickerTest extends TestCase
     public function test_design_saves_per_ticket_category_and_renders_per_class(): void
     {
         // VIP gets red-black; the event theme stays the default for everyone else.
-        $this->as($this->host)->putJson("/api/organizer/events/{$this->event->id}/ticket-theme", ['theme' => 'red-black', 'class' => 'VIP'])->assertOk()
+        $this->saveTheme(['theme' => 'red-black', 'class' => 'VIP'])->assertOk()
             ->assertJsonPath('data.class_designs.VIP.theme', 'red-black')
-            ->assertJsonPath('data.classes', ['General', 'VIP', 'VVIP', 'Premium', 'Early Bird']);
+            ->assertJsonPath('data.classes', ['General', 'VIP']); // Brief E §8: the event's own + saved names only
         $this->assertNull($this->event->fresh()->ticket_theme, 'a per-category save does not touch the event theme');
         // Premium gets maroon-gold; VIP keeps red-black.
-        $this->as($this->host)->putJson("/api/organizer/events/{$this->event->id}/ticket-theme", ['theme' => 'maroon-gold', 'class' => 'Premium'])->assertOk()
+        $this->saveTheme(['theme' => 'maroon-gold', 'class' => 'Premium'])->assertOk()
             ->assertJsonPath('data.class_designs.VIP.theme', 'red-black')
             ->assertJsonPath('data.class_designs.Premium.theme', 'maroon-gold');
         // A name that cannot be a category name is rejected, and nothing is stored for it.
         foreach (["Stu\ndent", "Tab\there", str_repeat('x', 101)] as $bad) {
-            $this->as($this->host)->putJson("/api/organizer/events/{$this->event->id}/ticket-theme", ['theme' => 'red-black', 'class' => $bad])->assertUnprocessable();
+            $this->saveTheme(['theme' => 'red-black', 'class' => $bad])->assertUnprocessable();
         }
         $this->assertSame(['VIP', 'Premium'], array_keys($this->event->fresh()->ticket_theme_colors['by_class']));
         // Render: VIP sees red-black, Premium sees maroon-gold, General sees the event default.
@@ -594,7 +605,7 @@ class TicketThemePickerTest extends TestCase
         $this->assertStringContainsString('@media print', $html);
         $this->assertStringContainsString('page-break-inside: avoid', $html, 'rows never split — nothing cut off at the bottom');
         // Legal is selectable and sizes the page; the design specs are published in the picker.
-        $this->as($this->host)->putJson("/api/organizer/events/{$this->event->id}/ticket-theme", ['theme' => 'purple-full', 'page_size' => 'Legal'])->assertOk();
+        $this->saveTheme(['theme' => 'purple-full', 'page_size' => 'Legal'])->assertOk();
         $html = $this->as($this->host)->get("/api/organizer/events/{$this->event->id}/ticket-theme/preview")->assertOk()->getContent();
         $this->assertStringContainsString('@page { size: Legal', $html);
         $picker = $this->get("/organizer/events/{$this->event->id}/theme")->assertOk()->getContent();
@@ -620,19 +631,19 @@ class TicketThemePickerTest extends TestCase
         $this->assertSame(2480, TicketThemes::assetSpecs()['background_a4']['width']);
         $this->assertSame(3508, TicketThemes::assetSpecs()['background_a4']['height']);
         // Persisted through the organizer route, and they survive a theme change.
-        $this->as($this->host)->putJson("/api/organizer/events/{$this->event->id}/ticket-theme", ['theme' => 'maroon-gold', 'glass_opacity' => 45, 'background_fit' => 'contain', 'background_position' => 'top', 'header_position' => 'top'])->assertOk()
+        $this->saveTheme(['theme' => 'maroon-gold', 'glass_opacity' => 45, 'background_fit' => 'contain', 'background_position' => 'top', 'header_position' => 'top'])->assertOk()
             ->assertJsonPath('data.display_options.glass_opacity', 45)
             ->assertJsonPath('data.display_options.background_fit', 'contain')
             ->assertJsonPath('data.display_options.background_position', 'top')
             ->assertJsonPath('data.display_options.header_position', 'top');
-        $this->as($this->host)->putJson("/api/organizer/events/{$this->event->id}/ticket-theme", ['theme' => 'red-black'])->assertOk()
+        $this->saveTheme(['theme' => 'red-black'])->assertOk()
             ->assertJsonPath('data.display_options.glass_opacity', 45, 'a theme change never wipes the glass/crop choices')
             ->assertJsonPath('data.display_options.background_fit', 'contain');
         // Out-of-range and unknown values are rejected, never stored.
-        $this->as($this->host)->putJson("/api/organizer/events/{$this->event->id}/ticket-theme", ['theme' => 'purple-full', 'glass_opacity' => 101])->assertUnprocessable();
-        $this->as($this->host)->putJson("/api/organizer/events/{$this->event->id}/ticket-theme", ['theme' => 'purple-full', 'glass_opacity' => -1])->assertUnprocessable();
-        $this->as($this->host)->putJson("/api/organizer/events/{$this->event->id}/ticket-theme", ['theme' => 'purple-full', 'background_fit' => 'stretch'])->assertUnprocessable();
-        $this->as($this->host)->putJson("/api/organizer/events/{$this->event->id}/ticket-theme", ['theme' => 'purple-full', 'background_position' => 'left'])->assertUnprocessable();
+        $this->saveTheme(['theme' => 'purple-full', 'glass_opacity' => 101])->assertUnprocessable();
+        $this->saveTheme(['theme' => 'purple-full', 'glass_opacity' => -1])->assertUnprocessable();
+        $this->saveTheme(['theme' => 'purple-full', 'background_fit' => 'stretch'])->assertUnprocessable();
+        $this->saveTheme(['theme' => 'purple-full', 'background_position' => 'left'])->assertUnprocessable();
     }
 
     public function test_asset_specs_are_the_300dpi_designer_sizes(): void
@@ -710,7 +721,7 @@ class TicketThemePickerTest extends TestCase
     public function test_per_category_template_keeps_its_own_glass_and_fit_options(): void
     {
         // VIP gets its own glass + fit; General keeps the event defaults.
-        $this->as($this->host)->putJson("/api/organizer/events/{$this->event->id}/ticket-theme", ['theme' => 'red-black', 'class' => 'VIP', 'glass_opacity' => 80, 'background_fit' => 'contain', 'page_size' => 'A3'])->assertOk()
+        $this->saveTheme(['theme' => 'red-black', 'class' => 'VIP', 'glass_opacity' => 80, 'background_fit' => 'contain', 'page_size' => 'A3'])->assertOk()
             ->assertJsonPath('data.class_designs.VIP.glass_opacity', 80)
             ->assertJsonPath('data.class_designs.VIP.background_fit', 'contain');
         $fresh = $this->event->fresh();
@@ -731,16 +742,16 @@ class TicketThemePickerTest extends TestCase
     {
         $admin = $this->user(Role::SUPER_ADMIN);
         $url = "/api/organizer/events/{$this->event->id}/ticket-theme";
-        $this->as($this->host)->putJson($url, ['theme' => 'red-black', 'class' => 'VIP', 'glass_opacity' => 60])->assertOk();
+        $this->saveTheme(['theme' => 'red-black', 'class' => 'VIP', 'glass_opacity' => 60])->assertOk();
         $this->as($admin)->post("/api/admin/events/{$this->event->id}/ticket-theme/background", ['background' => $this->png(200, 200)], ['Accept' => 'application/json'])->assertCreated();
         $background = TicketThemes::backgroundPath($this->event->fresh()->ticket_theme_colors);
         $this->assertNotNull($background);
 
         // The organizer changes the event theme, then its display options, then picks a custom theme.
-        $this->as($this->host)->putJson($url, ['theme' => 'maroon-gold'])->assertOk()
+        $this->saveTheme(['theme' => 'maroon-gold'])->assertOk()
             ->assertJsonPath('data.class_designs.VIP.theme', 'red-black')->assertJsonPath('data.has_background', true);
-        $this->as($this->host)->putJson($url, ['theme' => 'maroon-gold', 'page_size' => 'A3', 'text_color' => 'white'])->assertOk();
-        $this->as($this->host)->putJson($url, ['theme' => 'custom', 'primary' => '#112233', 'accent' => '#445566', 'layout' => 'stub'])->assertOk()
+        $this->saveTheme(['theme' => 'maroon-gold', 'page_size' => 'A3', 'text_color' => 'white'])->assertOk();
+        $this->saveTheme(['theme' => 'custom', 'primary' => '#112233', 'accent' => '#445566', 'layout' => 'stub'])->assertOk()
             ->assertJsonPath('data.class_designs.VIP.theme', 'red-black')
             ->assertJsonPath('data.class_designs.VIP.glass_opacity', 60)
             ->assertJsonPath('data.has_background', true)
@@ -752,7 +763,7 @@ class TicketThemePickerTest extends TestCase
         $this->assertSame('red-black', TicketThemes::forEvent($this->event->fresh(), 'VIP')['key']);
         $this->assertSame('custom', TicketThemes::forEvent($this->event->fresh(), 'General')['key']);
         // Back to a built-in theme: the custom colours go, everything else stays.
-        $this->as($this->host)->putJson($url, ['theme' => 'white-red'])->assertOk();
+        $this->saveTheme(['theme' => 'white-red'])->assertOk();
         $stored = $this->event->fresh()->ticket_theme_colors;
         $this->assertArrayNotHasKey('primary', $stored);
         $this->assertSame(['VIP'], array_keys($stored['by_class']));
@@ -764,13 +775,13 @@ class TicketThemePickerTest extends TestCase
     {
         $admin = $this->user(Role::SUPER_ADMIN);
         $url = "/api/organizer/events/{$this->event->id}/ticket-theme";
-        $this->as($this->host)->putJson($url, ['theme' => 'custom', 'primary' => '#102030', 'accent' => '#405060', 'layout' => 'stub', 'class' => 'VIP', 'glass_opacity' => 70, 'page_size' => 'A3'])->assertOk();
+        $this->saveTheme(['theme' => 'custom', 'primary' => '#102030', 'accent' => '#405060', 'layout' => 'stub', 'class' => 'VIP', 'glass_opacity' => 70, 'page_size' => 'A3'])->assertOk();
         $this->as($admin)->post("/api/admin/events/{$this->event->id}/ticket-theme/background", ['background' => $this->png(200, 200), 'class' => 'VIP'], ['Accept' => 'application/json'])->assertCreated();
         $own = TicketThemes::classBackgroundPath($this->event->fresh()->ticket_theme_colors, 'VIP');
         $this->assertNotNull($own);
 
         // A later save for VIP sends only a new theme and one option. The rest of the entry is still there.
-        $this->as($this->host)->putJson($url, ['theme' => 'red-black', 'class' => 'vip', 'background_fit' => 'contain'])->assertOk()
+        $this->saveTheme(['theme' => 'red-black', 'class' => 'vip', 'background_fit' => 'contain'])->assertOk()
             ->assertJsonPath('data.class_designs.VIP.theme', 'red-black')
             ->assertJsonPath('data.class_designs.VIP.glass_opacity', 70)
             ->assertJsonPath('data.class_designs.VIP.page_size', 'A3')
@@ -838,17 +849,17 @@ class TicketThemePickerTest extends TestCase
             'total_quantity' => 20, 'max_per_order' => 2, 'status' => 'on_sale',
         ]);
         $url = "/api/organizer/events/{$this->event->id}/ticket-theme";
-        // The picker offers the event's own ticket type names next to the seeded ones.
+        // Brief E §8: the picker offers this event's own ticket type names only (no built-in list, no other event's).
         $this->as($this->host)->getJson($url)->assertOk()
-            ->assertJsonPath('data.classes', ['General', 'VIP', 'VVIP', 'Premium', 'Early Bird', 'Student Pass']);
+            ->assertJsonPath('data.classes', ['General', 'Student Pass']);
 
-        $this->as($this->host)->putJson($url, ['theme' => 'maroon-gold', 'class' => '  student   pass ', 'page_size' => 'Legal'])->assertOk()
+        $this->saveTheme(['theme' => 'maroon-gold', 'class' => '  student   pass ', 'page_size' => 'Legal'])->assertOk()
             ->assertJsonPath('data.class_designs.student pass.theme', 'maroon-gold')
-            ->assertJsonPath('data.classes.5', 'Student Pass');
+            ->assertJsonPath('data.classes.1', 'Student Pass');
         // A name nobody has as a ticket type can be saved too, and then shows up in the list.
-        $this->as($this->host)->putJson($url, ['theme' => 'white-red', 'class' => 'Backstage'])->assertOk()
+        $this->saveTheme(['theme' => 'white-red', 'class' => 'Backstage'])->assertOk()
             ->assertJsonPath('data.class_designs.Backstage.theme', 'white-red')
-            ->assertJsonPath('data.classes.6', 'Backstage');
+            ->assertJsonPath('data.classes.2', 'Backstage');
         $this->assertNull($this->event->fresh()->ticket_theme, 'the event theme itself was not touched');
 
         // Render: the holder of a Student Pass ticket gets the saved design; General keeps the default.
@@ -881,9 +892,9 @@ class TicketThemePickerTest extends TestCase
         }
         $this->event->forceFill(['ticket_theme_colors' => ['by_class' => $byClass]])->save();
         $url = "/api/organizer/events/{$this->event->id}/ticket-theme";
-        $this->as($this->host)->putJson($url, ['theme' => 'red-black', 'class' => 'One More'])->assertUnprocessable()->assertJsonValidationErrors('class');
+        $this->saveTheme(['theme' => 'red-black', 'class' => 'One More'])->assertUnprocessable()->assertJsonValidationErrors('class');
         // Changing an existing one is still allowed.
-        $this->as($this->host)->putJson($url, ['theme' => 'red-black', 'class' => 'tier 7'])->assertOk()->assertJsonPath('data.class_designs.Tier 7.theme', 'red-black');
+        $this->saveTheme(['theme' => 'red-black', 'class' => 'tier 7'])->assertOk()->assertJsonPath('data.class_designs.Tier 7.theme', 'red-black');
         $this->assertCount(TicketThemes::CLASS_DESIGNS_MAX, $this->event->fresh()->ticket_theme_colors['by_class']);
     }
 
@@ -891,7 +902,7 @@ class TicketThemePickerTest extends TestCase
     public function test_body_text_colour_and_header_text_colour_have_their_own_names(): void
     {
         // Light page (purple-full) under a solid black header image: body text black, header text white.
-        $this->as($this->host)->putJson("/api/organizer/events/{$this->event->id}/ticket-theme", ['theme' => 'purple-full'])->assertOk();
+        $this->saveTheme(['theme' => 'purple-full'])->assertOk();
         $this->as($this->host)->post("/api/organizer/events/{$this->event->id}/ticket-theme/banner", ['banner' => $this->png(100, 100, 0, 0, 0)], ['Accept' => 'application/json'])->assertCreated();
         foreach ([$this->as($this->host)->getJson("/api/organizer/events/{$this->event->id}/ticket-theme"), $this->adminShow($this->user(Role::SUPER_ADMIN))] as $res) {
             $res->assertOk()

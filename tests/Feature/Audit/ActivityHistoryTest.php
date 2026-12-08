@@ -63,8 +63,9 @@ class ActivityHistoryTest extends TestCase
         $this->orderB = Order::find($ticketB->order_id)->public_code;
         $this->as($this->hostB)->postJson("/api/organizer/events/{$this->eventB->id}/orders/{$this->orderB}/refund", ['reason' => 'B refund'])->assertOk();
 
-        // A user-resource row about host A (login): never shown to organizers.
-        $this->postJson('/api/auth/login', ['email' => $this->hostA->email, 'password' => 'password'])->assertOk();
+        // A user-resource row about host A (a FAILED login — a failed access attempt, still recorded):
+        // never shown to organizers. (Follow-up item 2: successful logins are no longer recorded at all.)
+        $this->postJson('/api/auth/login', ['email' => $this->hostA->email, 'password' => 'wrong-password'])->assertUnauthorized();
         $this->app['auth']->forgetGuards();
     }
 

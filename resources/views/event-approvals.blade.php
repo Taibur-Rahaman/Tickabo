@@ -12,10 +12,11 @@
     <link rel="stylesheet" href="/history-assets/history.css">
     <link rel="stylesheet" href="/approval-assets/event-approvals.css">
     <script src="/approval-assets/event-approvals.js" defer></script>
+    @include('partials.theme')
 </head>
 <body>
 <header class="bar">
-    <div class="brand">Tickabo · Event approvals</div>
+    @include('partials.brand', ['page' => 'Event approvals'])
     <div id="who" class="muted small"></div>
     <button id="logoutBtn" class="btn" type="button" hidden>Sign out</button>
 </header>
@@ -38,7 +39,7 @@
         <form id="filters" class="filters" autocomplete="off">
             <label>Status
                 <select id="fStatus">
-                    <option value="">Everything</option>
+                    <option value="">All</option>
                     <option value="pending" selected>Pending</option>
                     <option value="approved">Approved</option>
                     <option value="rejected">Rejected</option>

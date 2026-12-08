@@ -1,0 +1,22 @@
+/* Tickabo brand mark (Brief E §2): the home page logo — ticket icon in the main colour, name, tagline — used in
+ * the header of every page (resources/views/partials/brand.blade.php). Colours from /theme.css. */
+.tk-brand { display: inline-flex; align-items: center; gap: 9px; color: var(--tk-primary, #101828) !important; text-decoration: none; }
+.tk-brand__mark {
+    width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; flex: none;
+    background: var(--tk-accent, #6941C6); color: var(--tk-on-accent, #FFFFFF);
+}
+.tk-brand__mark::before {
+    content: ""; width: 19px; height: 19px; background: currentColor;
+    -webkit-mask: url(/css/ticket-mark.svg) center / contain no-repeat; mask: url(/css/ticket-mark.svg) center / contain no-repeat;
+}
+.tk-brand__text b { display: block; font-size: 20px; font-weight: 800; letter-spacing: -.02em; line-height: 1.1; }
+.tk-brand__text small {
+    display: block; font-size: 9.5px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase;
+    color: #667085; line-height: 1; margin-top: 2px;
+}
+.tk-brand__page {
+    padding: 4px 10px; border-radius: 999px; font-size: 13px; font-weight: 600;
+    background: var(--tk-accent-soft, #F4F3FF); color: var(--tk-accent, #6941C6);
+}
+.tk-header-login { white-space: nowrap; }
+.tk-scanner-head { display: flex; align-items: center; gap: 10px; padding: 12px 16px; background: var(--tk-surface, #FFFFFF); border-bottom: 1px solid #E4E7EC; }

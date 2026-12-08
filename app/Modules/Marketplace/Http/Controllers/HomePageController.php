@@ -84,9 +84,10 @@ final class HomePageController
     /**
      * OD-046 production path.
      *
-     * The unfiltered list drives the calendar and, when the admin has picked no featured events, the slider.
-     * The filtered list (?q=, ?city=, ?category=) drives the event grid. Both are the one PublicEventListing
-     * query; prices and availability are read fresh per card (OD-028), and so is each event's artwork.
+     * The unfiltered list drives the calendar and the event grid. The slider shows ONLY the admin's
+     * featured picks; with none picked it is empty (Brief E follow-up item 9: no auto-fill).
+     * Both are the one PublicEventListing query; prices and availability are read fresh per card
+     * (OD-028), and so is each event's artwork.
      */
     private static function production(Request $request): array
     {
@@ -104,16 +105,16 @@ final class HomePageController
             $gridHasMore = $filtered['meta']['last_page'] > 1;
         }
 
-        $slider = self::slider($page['tickets']);
-        $featured = $slider[0] ?? null;
+        $slider = self::slider();
 
-        // Page images: the first featured event's own upload, else the site's image for that slot
-        // (an admin's upload at /admin/homepage, else the built-in picture).
+        // Page images, one owner each (Brief E follow-up item 9 — NO cascade): every site slot reads
+        // only the admin's upload for that slot (else the built-in picture). A featured event's
+        // artwork never overrides a site slot: the hero picture is the site's `header` slot, the
+        // subscribe box is the site's `promo` slot, the footer strip is the site's `footer` slot.
+        // An event's own banner shows only on that event's own card / featured slide.
         $siteArtwork = [];
-        $artwork = [];
         foreach (ArtworkStore::SLOTS as $slot) {
             $siteArtwork[$slot] = HomepageContent::siteArtworkUrl($slot);
-            $artwork[$slot] = ($featured['artwork'][$slot] ?? null) ?: $siteArtwork[$slot];
         }
 
         $category = $filters['category'] ?? null;
@@ -137,10 +138,9 @@ final class HomePageController
             'active_category' => $category,
             'filtered' => $filters !== [],
             'any_events' => $page['tickets_total'] > 0,
-            'artwork' => $artwork,
             'site_artwork' => $siteArtwork,
             'hero_background' => HomepageContent::siteArtworkUrl('hero_background'),
-            'featured_event' => $featured,
+            'featured_event' => $slider[0] ?? null,
             'categories' => Event::CATEGORIES,
             'quick_categories' => array_values(array_intersect((array) config('homepage.quick_categories', []), Event::CATEGORIES)),
             'cities' => array_keys((array) config('homepage.cities', [])),
@@ -151,23 +151,20 @@ final class HomePageController
     }
 
     /**
-     * The featured slider. The admin's picks, in the admin's order, as long as each is still published and
-     * upcoming (read fresh); with no usable pick, the next upcoming events, soonest first.
+     * The featured slider: the admin's picks, in the admin's order, as long as each is still published and
+     * upcoming (read fresh). With no usable pick the slider is EMPTY — it never auto-fills with the next
+     * upcoming events (Brief E follow-up item 9: the Featured section shows nothing until the admin picks).
      *
-     * @param  list<array<string, mixed>>  $upcoming  the page's presented tickets, soonest first
      * @return list<array<string, mixed>>
      */
-    private static function slider(array $upcoming): array
+    private static function slider(): array
     {
         $codes = array_slice(HomepageContent::featuredCodes(), 0, max(1, (int) config('homepage.featured.max', 8)));
-        if ($codes !== []) {
-            $picked = HomePage::cards(HomeEventCards::fromListing(array_map(fn (string $c) => ['public_code' => $c], $codes)));
-            if ($picked !== []) {
-                return $picked;
-            }
+        if ($codes === []) {
+            return [];
         }
 
-        return array_slice($upcoming, 0, max(0, (int) config('homepage.featured.fallback', 3)));
+        return HomePage::cards(HomeEventCards::fromListing(array_map(fn (string $c) => ['public_code' => $c], $codes)));
     }
 
     /**

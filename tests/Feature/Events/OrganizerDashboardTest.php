@@ -322,10 +322,11 @@ class OrganizerDashboardTest extends TestCase
     {
         $html = $this->as($this->hostA)->get($this->eventPage($this->eventA))->assertOk()->getContent();
         $x = $this->xpath($html);
-        $sections = ['types' => 'Ticket types', 'gates' => 'Gates', 'codes' => 'Gate Codes', 'staff' => 'Staff',
-            'orders' => 'Orders & tickets', 'scans' => 'Scans', 'theme' => 'Ticket theme', 'gateways' => 'Payment gateways'];
+        // Brief E §10–§11: plain names; the main steps in the tab row, the extras under Advanced settings.
+        $sections = ['types' => 'Tickets', 'gates' => 'Gates', 'codes' => 'Gate codes', 'staff' => 'Staff',
+            'orders' => 'Orders', 'scans' => 'Scans', 'theme' => 'Ticket design', 'gateways' => 'Payment', 'artwork' => 'Pictures'];
         foreach ($sections as $key => $label) {
-            $tab = $x->query('//nav[@id="tabs"]//button[@data-tab="'.$key.'"]');
+            $tab = $x->query('//section[@id="view-event"]//button[@data-tab="'.$key.'"]');
             $this->assertSame(1, $tab->length, "tab {$key}");
             $this->assertSame($label, trim($tab->item(0)->textContent));
             $this->assertSame(1, $x->query('//*[@id="panel-'.$key.'"]')->length, "panel {$key}");
@@ -394,8 +395,10 @@ class OrganizerDashboardTest extends TestCase
 
         $list = $this->as($this->hostA)->getJson($base)->assertOk()->json('data');
         $this->assertSame([$issued['id']], array_column($list, 'id'));
-        $this->assertArrayNotHasKey('code', $list[0], 'the plain code is never listed again');
-        $this->assertStringNotContainsString(str_replace('-', '', $issued['code']), json_encode($list));
+        // Brief E §7: the active code is always visible to its organizer (copy button in the panel).
+        $this->assertSame($issued['code'], $list[0]['code'], 'the code is listed again, for the organizer');
+        $this->assertArrayNotHasKey('code_hash', $list[0]);
+        $this->assertArrayNotHasKey('code_encrypted', $list[0]);
 
         $this->as($this->hostA)->postJson("{$base}/{$issued['id']}/revoke", [])->assertStatus(422);
         $this->as($this->hostA)->postJson("{$base}/{$issued['id']}/revoke", ['reason' => 'Shift over'])->assertOk()->assertJsonPath('data.status', 'revoked');
@@ -495,11 +498,15 @@ class OrganizerDashboardTest extends TestCase
         $this->assertArrayHasKey('max_kb', $catalogue['custom']['banner']);
 
         $this->as($this->hostA)->getJson($base)->assertOk()->assertJsonPath('data.explicit', false);
-        $this->as($this->hostA)->putJson($base, ['theme' => 'purple-stub'])->assertOk()->assertJsonPath('data.theme.key', 'purple-stub')->assertJsonPath('data.explicit', true);
+        // DECISION-5 (Brief E fix): theme saves go through the admin endpoint — the organizer
+        // PUT refuses everyone without the `events.theme` grant. Same ThemeSave path, same body.
+        $admin = $this->user(Role::SUPER_ADMIN);
+        $adminBase = "/api/admin/events/{$this->eventA->id}/ticket-theme";
+        $this->as($admin)->putJson($adminBase, ['theme' => 'purple-stub'])->assertOk()->assertJsonPath('data.theme.key', 'purple-stub')->assertJsonPath('data.explicit', true);
         $this->assertSame('purple-stub', $this->eventA->fresh()->ticket_theme);
 
         // Custom colours exactly as <input type="color"> gives them (lowercase hex).
-        $this->as($this->hostA)->putJson($base, ['theme' => 'custom', 'primary' => '#0a0a0a', 'accent' => '#ff5500', 'layout' => 'stub'])
+        $this->as($admin)->putJson($adminBase, ['theme' => 'custom', 'primary' => '#0a0a0a', 'accent' => '#ff5500', 'layout' => 'stub'])
             ->assertOk()->assertJsonPath('data.theme.key', 'custom')->assertJsonPath('data.theme.primary', '#0A0A0A')->assertJsonPath('data.theme.has_banner', false);
 
         // The preview the page puts in its sandboxed iframe.

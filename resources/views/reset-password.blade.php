@@ -10,9 +10,10 @@
     <meta name="tickabo-api" content="{{ $apiBase }}">
     <link rel="stylesheet" href="/reset-password-assets/reset-password.css">
     <script src="/reset-password-assets/reset-password.js" defer></script>
+    @include('partials.theme')
 </head>
 <body>
-<header class="bar"><div class="brand">Tickabo</div></header>
+<header class="bar">@include('partials.brand', ['page' => ''])</header>
 <main>
     @if ($hasLink)
     <section id="view-form">

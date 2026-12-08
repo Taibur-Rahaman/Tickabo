@@ -4,7 +4,7 @@
  * Background #F8FAFC, Surface #FFFFFF, Border #E4E7EC, Muted #667085; semantic success/error/warning untinted.
  * No external fonts or images (CSP img-src 'self'); icons are inline SVG in the markup. */
 :root {
-    --primary: #101828; --accent: #6941C6; --accent-soft: #F4F3FF; --bg: #F8FAFC; --surface: #FFFFFF;
+    --primary: var(--tk-primary, #101828); --accent: var(--tk-accent, #6941C6); --accent-soft: var(--tk-accent-soft, #F4F3FF); --bg: var(--tk-bg, #F8FAFC); --surface: var(--tk-surface, #FFFFFF);
     --line: #E4E7EC; --muted: #667085; --good: #067647; --bad: #B42318; --warn: #B54708;
     --good-soft: #ECFDF3; --bad-soft: #FEF3F2; --warn-soft: #FFFAEB;
     --radius: 10px; --radius-sm: 6px; --side: 288px;

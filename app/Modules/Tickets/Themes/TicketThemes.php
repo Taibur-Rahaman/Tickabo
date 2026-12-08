@@ -319,13 +319,13 @@ final class TicketThemes
     }
 
     /**
-     * The category names a picker offers for one event: the seeded classes, then the event's own
-     * names ($extra — its ticket type names), then any name that already has something saved.
+     * The category names a picker offers for one event: the seeded classes (unless $seeded is false), then the
+     * event's own names ($extra — its ticket type names), then any name that already has something saved.
      *
      * @param  iterable<string>  $extra
      * @return list<string>
      */
-    public static function classNames(?array $stored, iterable $extra = []): array
+    public static function classNames(?array $stored, iterable $extra = [], bool $seeded = true): array
     {
         $out = [];
         $seen = [];
@@ -336,8 +336,10 @@ final class TicketThemes
                 $out[] = $clean;
             }
         };
-        foreach (self::CLASSES as $class) {
-            $add($class);
+        if ($seeded) {
+            foreach (self::CLASSES as $class) {
+                $add($class);
+            }
         }
         foreach ($extra as $name) {
             $add($name);

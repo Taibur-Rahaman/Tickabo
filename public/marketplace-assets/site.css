@@ -39,20 +39,20 @@
     --c-sold: #B42335;
     --c-sold-bg: #FCECEE;
 
-    --bg: var(--c-white);
-    --surface: var(--c-white);
+    --bg: var(--tk-bg, #F8FAFC);
+    --surface: var(--tk-surface, #FFFFFF);
     --text: var(--c-text);
-    --text-strong: var(--c-black);
+    --text-strong: var(--tk-primary, #101828);
     --text-muted: var(--c-muted);
     --line: var(--c-hair);
     --line-hover: var(--c-hair-strong);
     --wash: var(--c-wash);
-    --cta: var(--c-black);
-    --on-cta: var(--c-white);
-    --focus: var(--c-black);
+    --cta: var(--tk-accent, #6941C6);
+    --on-cta: var(--tk-on-accent, #FFFFFF);
+    --focus: var(--tk-accent, #6941C6);
 
     --f-text: "Hind Siliguri", system-ui, sans-serif;
-    --f-display: "Big Shoulders", "Hind Siliguri", system-ui, sans-serif;
+    --f-display: "Hind Siliguri", system-ui, sans-serif; /* Brief E §2: the home page heading font */
 
     --t-xs: .8125rem;
     --t-sm: .9375rem;
@@ -100,7 +100,7 @@ a { color: inherit; }
     border: 1px solid transparent; font: 600 var(--t-sm)/1 var(--f-text); text-decoration: none; cursor: pointer; white-space: nowrap;
     transition: background-color var(--hover-duration) var(--hover-ease), border-color var(--hover-duration) var(--hover-ease); }
 .btn--black, .btn--buy { background: var(--cta); color: var(--on-cta); }
-.btn--black:hover, .btn--buy:hover { background: #262626; }
+.btn--black:hover, .btn--buy:hover { background: var(--tk-accent-dark, #53389E); }
 .btn--black:disabled { background: var(--c-hair); color: var(--text-muted); cursor: not-allowed; }
 .btn--buy[aria-disabled="true"] { background: var(--wash); color: var(--text-muted); cursor: not-allowed; }
 .btn--line { background: var(--surface); color: var(--text); border-color: var(--line); }
@@ -131,6 +131,7 @@ a { color: inherit; }
 .nav-search kbd { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); padding: 0 6px; border: 1px solid var(--line); border-radius: 6px;
     font: 600 .75rem/1.5 var(--f-text); color: var(--text-muted); background: var(--wash); }
 .nav-in > .btn { margin-left: auto; }
+.nav-in > .btn + .tk-header-login { margin-left: 0; }
 .nav-search + .btn { margin-left: 0; }
 
 /* ---- Hero ---- */
@@ -217,8 +218,8 @@ a { color: inherit; }
 .find input { width: 100%; min-height: 48px; padding: 0 14px; border: 1px solid var(--rule); border-radius: var(--r-btn);
     font: 400 var(--t-md) var(--f-text); color: var(--text); background: var(--surface); }
 .find input:hover { border-color: var(--text-muted); }
-.btn--ink { background: var(--text); color: var(--surface); }
-.btn--ink:hover { background: #000; }
+.btn--ink { background: var(--cta); color: var(--on-cta); } /* Brief E §2: the brand colour, as on the home page */
+.btn--ink:hover { background: var(--tk-accent-dark, #53389E); }
 .find-reset { display: inline-flex; align-items: center; min-height: 48px; font-size: var(--t-sm); font-weight: 600; color: var(--text); }
 .pager { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); margin-top: var(--s-6);
     padding-top: var(--s-5); border-top: 1px solid var(--rule); font-size: var(--t-sm); color: var(--text-muted); }

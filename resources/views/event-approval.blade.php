@@ -13,10 +13,11 @@
     <link rel="stylesheet" href="/history-assets/history.css">
     <link rel="stylesheet" href="/approval-assets/event-approvals.css">
     <script src="/approval-assets/event-approval.js" defer></script>
+    @include('partials.theme')
 </head>
 <body>
 <header class="bar">
-    <div class="brand">Tickabo · Event approval</div>
+    @include('partials.brand', ['page' => 'Event approval'])
     <div id="who" class="muted small"></div>
     <button id="logoutBtn" class="btn" type="button" hidden>Sign out</button>
 </header>

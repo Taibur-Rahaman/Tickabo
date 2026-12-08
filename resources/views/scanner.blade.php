@@ -17,6 +17,8 @@
     <link rel="stylesheet" href="/scanner-assets/app.css?v={{ $version }}">
     <script src="/scanner-assets/core.js?v={{ $version }}" defer></script>
     <script src="/scanner-assets/app.js?v={{ $version }}" defer></script>
+    {{-- Brief E §2–§3: the site colours and the same logo as every other page. --}}
+    @include('partials.theme', ['ui' => false])
 </head>
 <body>
 {{-- OD-047: one-second opening card. The letters come in one by one, then STAFF. CSS alone removes it after a
@@ -41,6 +43,7 @@
      GET /scanner/app, served only to a valid bearer token; the app fetches it after sign-in and
      injects it into #appRoot below (cached in IndexedDB for offline opens). --}}
 <main id="loginShell">
+    <header class="tk-scanner-head">@include('partials.brand', ['page' => 'Gate scanner', 'asLink' => false])</header>
     <div class="status" aria-live="polite">
         <span id="shellLight" class="light big" aria-hidden="true"></span>
         <div class="status-text">

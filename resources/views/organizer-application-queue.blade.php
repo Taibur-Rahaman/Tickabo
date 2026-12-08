@@ -12,10 +12,11 @@
     <link rel="stylesheet" href="/history-assets/history.css">
     <link rel="stylesheet" href="/applicant-assets/organizer-application-queue.css">
     <script src="/applicant-assets/organizer-application-queue.js" defer></script>
+    @include('partials.theme')
 </head>
 <body>
 <header class="bar">
-    <div class="brand">Tickabo · Organizer applications</div>
+    @include('partials.brand', ['page' => 'Organizer applications'])
     <div id="who" class="muted small"></div>
     <button id="logoutBtn" class="btn" type="button" hidden>Sign out</button>
 </header>
@@ -39,7 +40,7 @@
             <label>Status
                 <select id="fStatus">
                     <option value="pending" selected>Pending</option>
-                    <option value="">Everything</option>
+                    <option value="">All</option>
                     <option value="approved">Approved</option>
                     <option value="rejected">Rejected</option>
                 </select>

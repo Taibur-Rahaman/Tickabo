@@ -31,6 +31,8 @@ class TicketThemeTest extends TestCase
 
     private User $host;
 
+    private User $admin;
+
     private Event $event;
 
     private Ticket $ticket;
@@ -44,6 +46,7 @@ class TicketThemeTest extends TestCase
         $org = $this->organizer('Dhaka Live');
         [$this->event, $gate, $type] = $this->publishedEvent($org);
         $this->host = $this->user(Role::ORGANIZER, $org->id);
+        $this->admin = $this->user(Role::SUPER_ADMIN);
         [$this->ticket] = $this->paidTicket($type);
         $this->holder = User::findOrFail($this->ticket->holder_user_id);
     }
@@ -55,9 +58,11 @@ class TicketThemeTest extends TestCase
         return $this->actingAs($u, 'sanctum');
     }
 
+    // DECISION-5 (Brief E fix): theme saves go through the admin endpoint — the organizer
+    // PUT refuses everyone without the `events.theme` grant. Same ThemeSave path, same body.
     private function setTheme(array $body)
     {
-        return $this->as($this->host)->putJson("/api/organizer/events/{$this->event->id}/ticket-theme", $body);
+        return $this->as($this->admin)->putJson("/api/admin/events/{$this->event->id}/ticket-theme", $body);
     }
 
     private function viewHtml(?Ticket $t = null): string
@@ -319,17 +324,25 @@ class TicketThemeTest extends TestCase
         $this->assertStringContainsString('data-theme="white-red"', $this->viewHtml($this->ticket->fresh()));
     }
 
-    public function test_only_the_events_own_organizer_can_set_a_theme(): void
+    public function test_only_an_admin_with_the_theme_grant_can_set_a_theme(): void
     {
         $url = "/api/organizer/events/{$this->event->id}/ticket-theme";
-        // Existing convention for event edits (OrganizerEventAccess, Task 3): 403 + audit, for customers and other organizers.
+        // DECISION-5 (Brief E fix): theme create/change is moderator/admin/super-admin only.
+        // The event's OWN organizer is refused too — the UI hides the save, and this gate
+        // stops a direct API call from bypassing it.
+        $this->as($this->host)->putJson($url, ['theme' => 'purple-stub'])->assertForbidden();
+        $this->assertNull($this->event->fresh()->ticket_theme, 'the refused save did not land');
+        $this->assertDatabaseHas('audit_logs', ['action' => 'ticket_theme', 'result' => 'denied', 'actor_user_id' => $this->host->id]);
+        // Customers and other organizers are refused as before (organizer-scope check first).
         $this->as($this->holder)->putJson($url, ['theme' => 'purple-stub'])->assertForbidden();
         $other = $this->user(Role::ORGANIZER, $this->organizer('Rival')->id);
         $this->as($other)->putJson($url, ['theme' => 'purple-stub'])->assertForbidden();
         $this->as($other)->post($url.'/banner', ['banner' => $this->png(200, 200)], ['Accept' => 'application/json'])->assertForbidden();
         $this->as($other)->get($url.'/preview')->assertForbidden();
-        $this->assertNull($this->event->fresh()->ticket_theme);
         $this->assertDatabaseHas('audit_logs', ['action' => 'organizer.access_denied', 'actor_user_id' => $other->id]);
+        // And the admin side still saves the same body.
+        $this->as($this->admin)->putJson("/api/admin/events/{$this->event->id}/ticket-theme", ['theme' => 'purple-stub'])->assertOk();
+        $this->assertSame('purple-stub', $this->event->fresh()->ticket_theme);
 
         // Holders only see their own ticket.
         $this->as($this->user(Role::CUSTOMER))->get("/api/tickets/{$this->ticket->public_code}/view")->assertNotFound();
