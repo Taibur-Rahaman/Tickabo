@@ -10,7 +10,10 @@
          a request carrying the customer's bearer token gets the three read-only views below, and session.js mounts
          them into the shell. Ticket codes and states only — never a QR credential.
          DECISION-9 recorded defaults (blanket approval 2026-12-06, not an owner answer, correctable later): no edit
-         form (name, phone and password are not editable here) and no guest-order claim entry point or hint. --}}
+         form (name, phone and password are not editable here) and no guest-order claim entry point.
+         MISMATCH-013 fix (PM decision 2026-12-08, owner order "finish all, PM decides"): the profile now
+         HINTS that verifying the email unlocks guest orders bought with it — a hint, not an entry point;
+         the claim itself still happens automatically on verification (OD-038). --}}
     <meta name="tickabo-api" content="{{ $apiBase }}">
     @include('panel.session')
     <link rel="stylesheet" href="/account-assets/account-ticket.css">
@@ -83,6 +86,11 @@
                         <div><dt>Phone</dt><dd>@if($profile['phone'] !== null){{ $profile['phone'] }} <span class="muted small">(from your latest checkout)</span>@else<span class="muted">None yet. A phone number is asked for at checkout.</span>@endif</dd></div>
                         <div><dt>Member since</dt><dd>{{ $profile['member_since'] ?? '—' }}</dd></div>
                     </dl>
+                    {{-- MISMATCH-013: tell an unverified buyer that verification unlocks the guest orders
+                         bought with this email address (OD-038 claims them automatically on verification). --}}
+                    @if(!$profile['verified'])
+                        <p class="muted small" data-guest-orders-hint>Verify your email to see orders you bought as a guest with this email address.</p>
+                    @endif
                     <div class="stats">
                         <div class="stat"><b data-stat="orders">{{ $profile['orders_count'] }}</b><span>{{ $profile['orders_count'] === 1 ? 'Order' : 'Orders' }}</span></div>
                         <div class="stat"><b data-stat="tickets">{{ $profile['tickets_count'] }}</b><span>{{ $profile['tickets_count'] === 1 ? 'Ticket' : 'Tickets' }}</span></div>

@@ -6,6 +6,7 @@ use App\Modules\Audit\Models\AuditLog;
 use App\Modules\Identity\Models\User;
 use App\Modules\Inventory\Models\TicketType;
 use App\Modules\Orders\Models\Order;
+use App\Modules\Orders\Services\OrderContact;
 use App\Modules\Tickets\Models\Ticket;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -96,6 +97,10 @@ class GuestOrderClaimTest extends TestCase
         $this->assertNull($claimed->buyer_name);
         $this->assertNull($claimed->buyer_email);
         $this->assertNull($claimed->buyer_phone);
+        // MISMATCH-013 (PM decision 2026-12-08): the guest phone is preserved on the claimed order —
+        // moved to contact_phone (OD-043), so the ticket and the profile still show it.
+        $this->assertSame('01712345678', $claimed->contact_phone);
+        $this->assertSame('01712345678', OrderContact::of($claimed)->phone);
         $this->assertSame($user->id, Ticket::query()->where('order_id', $order->id)->value('holder_user_id'));
         $this->assertNotNull($user->fresh()->email_verified_at);
         // The claimed order now shows in the account; the other guest's order stays a guest order.
@@ -105,6 +110,9 @@ class GuestOrderClaimTest extends TestCase
             ->assertJsonFragment(['order_code' => $order->public_code]);
         $this->assertNull($other->fresh()->user_id);
         $this->assertSame('other@example.test', $other->fresh()->buyer_email);
+        // The unclaimed guest order is untouched: its phone stays in buyer_phone, contact_phone stays empty.
+        $this->assertSame('01712345678', $other->fresh()->buyer_phone);
+        $this->assertNull($other->fresh()->contact_phone);
         // One audit row per claimed order, order code only — never the email address.
         $log = AuditLog::query()->where('action', 'order.guest_claimed')->firstOrFail();
         $this->assertSame('success', $log->result);
