@@ -19,7 +19,9 @@ use Tests\TestCase;
  *
  * DECISION-9 is NOT an owner answer here. The build follows the recorded defaults under the blanket "all" approval
  * of 2026-12-06 — (b) no profile editing in v1, (c) no guest-order claim entry point — which the owner may correct
- * later. The tests pin those defaults, so changing them is a visible, deliberate change.
+ * later. The tests pin those defaults, so changing them is a visible, deliberate change. MISMATCH-013 fix
+ * (PM decision 2026-12-08): (c) now also carries a hint that verification unlocks guest orders — a hint
+ * only, not an entry point — and the claim preserves the guest phone in contact_phone.
  */
 class CustomerProfilePageTest extends TestCase
 {
@@ -103,7 +105,7 @@ class CustomerProfilePageTest extends TestCase
         $this->assertStringNotContainsString('class="count"', $html, 'no upcoming-ticket count when there is none');
     }
 
-    public function test_decision_9_recorded_defaults_read_only_profile_and_no_claim_entry_point(): void
+    public function test_decision_9_recorded_defaults_read_only_profile_no_claim_entry_point_but_a_guest_orders_hint(): void
     {
         [, , $type] = $this->publishedEvent($this->organizer('Dhaka Live'));
         $customer = $this->user(Role::CUSTOMER);
@@ -117,8 +119,12 @@ class CustomerProfilePageTest extends TestCase
             $this->assertStringNotContainsString($control, $signedIn, "no {$control} in the profile");
         }
         $this->assertDoesNotMatchRegularExpression('/password|\bedit\b|\bchange\b/i', $signedIn);
-        // (c) default: no claim hint or entry point (and no "verify to unlock" prompt, which is how a claim starts).
-        $this->assertDoesNotMatchRegularExpression('/claim|guest|verification-notification|resend/i', $signedIn);
+        // (c) default: no claim entry point (and no "verify to unlock" prompt that starts a claim).
+        // MISMATCH-013 fix (PM decision 2026-12-08): the profile DOES hint that verification unlocks
+        // guest orders bought with this email — a hint only, the claim still happens on verification.
+        $this->assertDoesNotMatchRegularExpression('/claim|verification-notification|resend/i', $signedIn);
+        $this->assertStringContainsString('data-guest-orders-hint', $signedIn);
+        $this->assertStringContainsString('Verify your email to see orders you bought as a guest with this email address.', $signedIn);
         $js = (string) file_get_contents(public_path('account-assets/account.js'));
         foreach (['password/change', 'verification-notification', 'claim'] as $api) {
             $this->assertStringNotContainsString($api, $js);
@@ -243,11 +249,14 @@ class CustomerProfilePageTest extends TestCase
         $user = User::query()->where('email', 'rahim@example.test')->firstOrFail();
         $this->assertNull($user->email_verified_at);
 
-        // Same email, not verified: no trace of the guest order — not listed, not counted, not hinted.
+        // Same email, not verified: no trace of the guest order itself — not listed, not counted.
+        // MISMATCH-013: the profile DOES hint that verification unlocks guest orders bought with this email.
         $before = $this->account($user);
         foreach ([$code, $ticket->public_code, 'Guest Night'] as $needle) {
             $this->assertStringNotContainsString($needle, $before);
         }
+        $this->assertStringContainsString('data-guest-orders-hint', $before);
+        $this->assertStringContainsString('Verify your email to see orders you bought as a guest with this email address.', $before);
         $this->assertStringContainsString('<b data-stat="orders">0</b>', $before);
         $this->assertStringContainsString('<b data-stat="tickets">0</b>', $before);
         $this->assertStringContainsString('data-email-verified="no"', $before);
@@ -265,9 +274,10 @@ class CustomerProfilePageTest extends TestCase
         $this->assertStringContainsString('<p class="order-event">Guest Night</p>', $this->card($this->tab($after, 'orders'), $code));
         $this->assertStringContainsString($code, $this->card($this->tab($after, 'tickets'), $ticket->public_code));
         $this->assertStringContainsString('<b data-stat="orders">1</b>', $after);
-        // MISMATCH-013, surfaced not fixed (PR #39 untouched under the defaults): the claim clears the guest phone, so
-        // the profile says honestly that no phone is on file.
-        $this->assertStringContainsString('None yet. A phone number is asked for at checkout.', $this->tab($after, 'profile'));
+        // MISMATCH-013, fixed (PM decision 2026-12-08): the claim preserves the guest phone in
+        // contact_phone, so the profile shows it instead of saying no phone is on file.
+        $this->assertStringContainsString('01712345678', $this->tab($after, 'profile'));
+        $this->assertStringNotContainsString('None yet. A phone number is asked for at checkout.', $this->tab($after, 'profile'));
     }
 
     public function test_another_customers_orders_and_tickets_never_appear_and_a_visitor_sees_no_profile_markup(): void
