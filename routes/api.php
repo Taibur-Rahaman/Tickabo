@@ -112,19 +112,27 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('organizer-applications/mine', [OrganizerApplicationController::class, 'mine'])->name('organizer-applications.mine');
 
     // Admin (Super Admin, or Admin with an explicit permission grant; Organizer may register own-organizer devices only)
+    // Brief E §5: the admin API takes an admin-portal sign-in only (EnsurePortal); the device list and device
+    // requests are the one exception, because an organizer registers its own devices through them (OD-013).
     Route::prefix('admin')->middleware('throttle:admin')->group(function () {
+        Route::get('devices', [DeviceAdminController::class, 'index'])->middleware('portal:admin,organizer')->name('admin.devices.index');
+        Route::post('devices', [DeviceAdminController::class, 'store'])->middleware('portal:admin,organizer')->name('admin.devices.store');
+    });
+    Route::prefix('admin')->middleware(['throttle:admin', 'portal:admin'])->group(function () {
         // Phase 4 slice 1: dashboard KPI counts (real counts only, per-grant; see AdminStatsController).
         Route::get('stats', [AdminStatsController::class, 'show'])->name('admin.stats.show');
         // Phase 4 wholesale admin panel (Brief B §3A): platform-wide read lists on the shared SalesReadModel
         // (the organizer dashboard reads the same model). Read-only; each needs its own platform-wide grant.
         Route::get('orders', [AdminSalesController::class, 'orders'])->name('admin.orders.index');
+        // Brief E follow-up items 3-4: event view + organizer view analytics, same page.
+        Route::get('analytics', [AdminSalesController::class, 'analytics'])->name('admin.analytics.index');
         Route::get('events', [AdminSalesController::class, 'events'])->name('admin.events.index');
         Route::get('organizers', [AdminSalesController::class, 'organizers'])->name('admin.organizers.index');
         Route::get('scans', [AdminSalesController::class, 'scans'])->name('admin.scans.index');
         Route::get('users', [UserAdminController::class, 'index'])->name('admin.users.index');
+        // Brief E follow-up item 7: open a new organizer account (name, email, password).
+        Route::post('organizers', [UserAdminController::class, 'createOrganizer'])->name('admin.organizers.store');
         Route::post('users/{user}/roles', [UserAdminController::class, 'changeRole'])->name('admin.users.roles');
-        Route::get('devices', [DeviceAdminController::class, 'index'])->name('admin.devices.index');
-        Route::post('devices', [DeviceAdminController::class, 'store'])->name('admin.devices.store');
         Route::patch('devices/{device}', [DeviceAdminController::class, 'update'])->name('admin.devices.update');
         Route::post('devices/{device}/approve', [DeviceAdminController::class, 'approve'])->name('admin.devices.approve');
         Route::post('devices/{device}/revoke', [DeviceAdminController::class, 'revoke'])->name('admin.devices.revoke');
@@ -196,6 +204,10 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::get('events/{event}/artwork', [\App\Modules\Marketplace\Http\Controllers\EventArtworkController::class, 'adminShow'])->name('admin.events.artwork.show');
         Route::post('events/{event}/artwork/{slot}', [\App\Modules\Marketplace\Http\Controllers\EventArtworkController::class, 'adminUpload'])->where('slot', '[a-z_]{1,30}')->name('admin.events.artwork.store');
         Route::delete('events/{event}/artwork/{slot}', [\App\Modules\Marketplace\Http\Controllers\EventArtworkController::class, 'adminRemove'])->where('slot', '[a-z_]{1,30}')->name('admin.events.artwork.destroy');
+        // Brief E §3: the site colours (every page follows them). Super Admin, or Admin with homepage.manage.
+        Route::get('brand-theme', [\App\Modules\Marketplace\Http\Controllers\BrandThemeController::class, 'show'])->name('admin.brand-theme.show');
+        Route::put('brand-theme', [\App\Modules\Marketplace\Http\Controllers\BrandThemeController::class, 'update'])->name('admin.brand-theme.update');
+        Route::delete('brand-theme', [\App\Modules\Marketplace\Http\Controllers\BrandThemeController::class, 'reset'])->name('admin.brand-theme.reset');
         // Phase 3.1 (OD-037): the event-opening fee setting. Super Admin only (403 + audit otherwise).
         Route::get('platform-settings', [PlatformSettingAdminController::class, 'index'])->name('admin.platform-settings.index');
         Route::put('platform-settings', [PlatformSettingAdminController::class, 'update'])->name('admin.platform-settings.update');
@@ -225,7 +237,8 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('payments/return/{code}', PaymentReturnController::class)->name('payments.return');
 
     // Organizer (scoped to own organizer)
-    Route::prefix('organizer')->group(function () {
+    // Brief E §5: the organizer API takes an organizer-portal sign-in only (EnsurePortal).
+    Route::prefix('organizer')->middleware('portal:organizer')->group(function () {
         Route::get('events', [OrganizerEventController::class, 'index'])->name('organizer.events.index');
         // Phase 4 first slice: KPI cards on the organizer dashboard home (real counts only).
         Route::get('stats', [OrganizerStatsController::class, 'show'])->name('organizer.stats.show');
@@ -239,7 +252,9 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
 
         // Task 3: lifecycle, ticket types, gates, inventory (own organizer only; 403 + audit otherwise)
         Route::patch('events/{event}', [EventLifecycleController::class, 'update'])->name('organizer.events.update');
-        // Task 15 (OD-031): ticket themes. Presentation only.
+        // Task 15 (OD-031): ticket themes. Presentation only. DECISION-5 (Brief E fix): the
+        // organizer PUT below only READS for organizers — update() refuses anyone without the
+        // `events.theme` grant (403); theme changes go through the admin endpoint.
         Route::get('ticket-themes', [\App\Modules\Tickets\Http\Controllers\TicketThemeController::class, 'catalogue'])->name('organizer.ticket-themes.index');
         Route::get('events/{event}/ticket-theme', [\App\Modules\Tickets\Http\Controllers\TicketThemeController::class, 'show'])->name('organizer.ticket-theme.show');
         Route::put('events/{event}/ticket-theme', [\App\Modules\Tickets\Http\Controllers\TicketThemeController::class, 'update'])->name('organizer.ticket-theme.update');

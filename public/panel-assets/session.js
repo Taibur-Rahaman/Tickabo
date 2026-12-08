@@ -22,12 +22,14 @@
  */
 (function () {
     'use strict';
+    const safe = (p, fallback) => p.catch(() => fallback);
     const DB_NAME = 'tickabo-session';
     const STORE = 'kv';
     const CHANNEL = 'tickabo-session';
     const meta = (n, doc) => ((doc || document).querySelector('meta[name="' + n + '"]') || {}).content || '';
 
     let current = null;          // the token this page uses (memory copy of the stored one)
+    let currentPortal = null;    // Brief E §5: which portal that token is for
     let mounted = false;
     const onMount = [];
     let channel = null;
@@ -73,25 +75,47 @@
         return key;
     }
 
-    async function store(token, expiresAt) {
+    // Brief E §5: one stored sign-in PER PORTAL (admin, organizer, customer, scanner), so an account that holds
+    // several roles signs in to each portal separately and an admin sign-in never opens the organizer panel.
+    // A page names its portal(s) in <meta name="tickabo-portal" content="admin"> (a shared page lists several,
+    // first match wins); a page without one is a customer page.
+    const PORTALS = ['admin', 'organizer', 'customer', 'scanner'];
+    function pagePortals() {
+        const list = meta('tickabo-portal').split(/\s+/).filter((p) => PORTALS.indexOf(p) !== -1);
+        return list.length ? list : ['customer'];
+    }
+    const keyFor = (portal) => 'token:' + portal;
+
+    async function store(token, expiresAt, portal) {
         const iv = crypto.getRandomValues(new Uint8Array(12));
         const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await cryptoKey(), new TextEncoder().encode(token));
-        await kvSet('token', { iv, ct, exp: expiresAt || null });
+        await kvSet(keyFor(portal), { iv, ct, exp: expiresAt || null });
     }
 
-    async function stored() {
-        const box = await kvGet('token');
+    async function storedFor(portal) {
+        const box = await kvGet(keyFor(portal));
         if (!box) return null;
-        if (box.exp && !(Date.parse(box.exp) > Date.now())) { await kvDel('token'); return null; }
+        if (box.exp && !(Date.parse(box.exp) > Date.now())) { await kvDel(keyFor(portal)); return null; }
         try {
             return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: box.iv }, await cryptoKey(), box.ct));
         } catch (e) {
-            await kvDel('token');
+            await kvDel(keyFor(portal));
             return null;
         }
     }
 
-    const safe = (p, fallback) => p.catch(() => fallback);
+    /** The first stored sign-in among this page's portals: { token, portal } or null. */
+    async function stored() {
+        // The single pre-portal sign-in (before Brief E) was not tied to a portal: it is dropped, not reused.
+        await safe(kvDel('token'), null);
+        const list = pagePortals();
+        for (let i = 0; i < list.length; i++) {
+            const t = await safe(storedFor(list[i]), null);
+            if (t) return { token: t, portal: list[i] };
+        }
+        return null;
+    }
+
 
     // ------------------------------------------------------------------ other tabs
     function tell(what) {
@@ -101,11 +125,13 @@
         if (window.BroadcastChannel) {
             channel = new BroadcastChannel(CHANNEL);
             channel.onmessage = async (m) => {
-                if (m.data === 'signed-out') {
-                    if (current) location.reload();
-                } else if (m.data === 'signed-in') {
-                    const t = await safe(stored(), null);
-                    if (t && t !== current) location.reload();
+                const d = m.data || {};
+                if (pagePortals().indexOf(d.portal) === -1) return; // another portal's sign-in: not ours
+                if (d.what === 'signed-out') {
+                    if (current && currentPortal === d.portal) location.reload();
+                } else if (d.what === 'signed-in') {
+                    const s = await safe(stored(), null);
+                    if (s && s.token !== current) location.reload();
                 }
             };
         }
@@ -165,6 +191,9 @@
         /** The token this page is using, or null. */
         token() { return current; },
 
+        /** Brief E §5: the portal a sign-in on this page is for (sent as `portal` to POST /api/auth/login). */
+        portal() { return pagePortals()[0]; },
+
         isMounted() { return mounted; },
 
         /**
@@ -175,9 +204,11 @@
          * { token, status: 403|404|0 } — signed in, but this page refused this account (or the network is down).
          */
         async resume() {
-            const token = await safe(stored(), null);
-            if (!token) return { token: null };
+            const s = await safe(stored(), null);
+            if (!s) return { token: null };
+            const token = s.token;
             current = token;
+            currentPortal = s.portal;
             // A stored sign-in exists: keep the sign-in form out of sight while it is checked (no flash on reload).
             // The page shows the form again itself if the check fails.
             const form = document.getElementById('view-login');
@@ -194,13 +225,16 @@
         async adopt(data) {
             const token = data && data.token;
             if (!token) return { token: null, status: 401 };
-            const previous = current || await safe(stored(), null);
+            // The login answer says which portal the token is for; the page's own portal otherwise.
+            const portal = PORTALS.indexOf(data.portal) !== -1 ? data.portal : pagePortals()[0];
+            const previous = (currentPortal === portal ? current : null) || await safe(storedFor(portal), null);
             current = token;
-            await safe(store(token, data.expires_at), null);
-            // The browser holds one sign-in. A different account signing in replaces it, and the replaced
-            // token is revoked so it does not stay valid on the server until it expires.
+            currentPortal = portal;
+            await safe(store(token, data.expires_at, portal), null);
+            // The browser holds one sign-in per portal. A new sign-in to the same portal replaces it, and the
+            // replaced token is revoked so it does not stay valid on the server until it expires.
             if (previous && previous !== token) await revoke(previous);
-            tell('signed-in');
+            tell({ what: 'signed-in', portal: portal });
             const r = await mount(token);
             if (r.status === 401) { await this.expired(token); return { token: null, status: 401 }; }
             return Object.assign({ token }, r);
@@ -208,12 +242,12 @@
 
         /** Sign-out: revoke on the server, forget here, and sign out the other tabs too. */
         async signOut() {
-            const token = current || await safe(stored(), null);
+            const s = current ? { token: current, portal: currentPortal } : await safe(stored(), null);
             current = null;
-            if (token) await revoke(token);
-            await safe(kvDel('token'), null);
+            currentPortal = null;
+            if (s && s.token) await revoke(s.token);
+            if (s && s.portal) { await safe(kvDel(keyFor(s.portal)), null); tell({ what: 'signed-out', portal: s.portal }); }
             unmount();
-            tell('signed-out');
         },
 
         /**
@@ -222,9 +256,11 @@
          */
         async expired(token) {
             const t = token || current;
-            if (t && current === t) current = null;
+            const portal = currentPortal;
+            if (t && current === t) { current = null; currentPortal = null; }
             const now = await safe(stored(), null);
-            if (now && now === t) { await safe(kvDel('token'), null); tell('signed-out'); }
+            if (now && now.token === t) { await safe(kvDel(keyFor(now.portal)), null); tell({ what: 'signed-out', portal: now.portal }); }
+            else if (portal && !now) { /* nothing stored: nothing to forget */ }
             unmount();
         },
 
@@ -241,7 +277,7 @@
         /** The message for a mount/sign-in that did not open the panel. */
         refusal(status) {
             if (status === 401) return 'Your sign-in expired. Please sign in again.';
-            if (status === 403) return 'This account cannot open this page. Sign in with an account that can.';
+            if (status === 403) return 'This sign-in cannot open this page. Sign in on the right side of the login page.';
             if (status === 404) return 'This page was not found for this account.';
             if (status === 0 || status === undefined) return 'No connection. Check the network and try again.';
             return 'Something went wrong (' + status + ').';

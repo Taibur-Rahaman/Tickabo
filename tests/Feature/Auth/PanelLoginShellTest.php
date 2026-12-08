@@ -102,10 +102,21 @@ class PanelLoginShellTest extends TestCase
         ];
     }
 
-    private function signIn(User $user): array
+    /** Brief E §5: the portal a page belongs to. */
+    private function portalFor(string $url): string
+    {
+        return match (true) {
+            str_starts_with($url, '/admin'), $url === '/payout-requests', $url === '/refund-requests' => 'admin',
+            str_starts_with($url, '/organizer/'), $url === '/organizer' => 'organizer',
+            default => 'customer',
+        };
+    }
+
+    /** Brief E §5: every browser sign-in names its portal; admin pages take an admin sign-in, organizer pages an organizer one. */
+    private function signIn(User $user, string $portal = 'customer'): array
     {
         $this->app['auth']->forgetGuards();
-        $res = $this->postJson('/api/auth/login', ['email' => $user->email, 'password' => 'password'])->assertOk();
+        $res = $this->postJson('/api/auth/login', ['email' => $user->email, 'password' => 'password', 'portal' => $portal])->assertOk();
 
         return [$res->json('token'), $res->json('expires_at'), $res];
     }
@@ -188,7 +199,8 @@ class PanelLoginShellTest extends TestCase
         $tokens = []; // one sign-in per account (the login limiter is real here too)
         foreach ($this->panels() as $name => [$url, $user]) {
             [, $marker] = self::PANEL_ROUTES[$name];
-            $token = $tokens[$user->id] ??= $this->signIn($user)[0];
+            $portal = $this->portalFor($url);
+            $token = $tokens[$user->id.$portal] ??= $this->signIn($user, $portal)[0];
             $res = $this->mount($url, $token)->assertOk();
             $html = $res->getContent();
             $this->assertStringContainsString('<meta name="tickabo-session" content="signed-in">', $html, $url);
@@ -206,10 +218,10 @@ class PanelLoginShellTest extends TestCase
         $url = '/refund-requests';
         $this->assertStringContainsString('content="shell"', $this->mount($url, 'not-a-real-token')->getContent());
         $this->assertStringContainsString('content="shell"', $this->mount($url, '1|'.str_repeat('a', 40))->getContent());
-        [$expired] = $this->signIn($this->super);
+        [$expired] = $this->signIn($this->super, 'admin');
         DB::table('personal_access_tokens')->update(['expires_at' => now()->subMinute()]);
         $this->assertStringContainsString('content="shell"', $this->mount($url, $expired)->getContent(), 'expired token');
-        [$suspended] = $this->signIn($this->owner);
+        [$suspended] = $this->signIn($this->owner, 'organizer');
         $this->owner->forceFill(['status' => User::STATUS_SUSPENDED])->save();
         $this->assertStringContainsString('content="shell"', $this->mount('/organizer/history', $suspended)->getContent(), 'suspended account');
     }
@@ -220,7 +232,7 @@ class PanelLoginShellTest extends TestCase
         [$customerToken] = $this->signIn($this->customer);
         $this->mount('/organizer', $customerToken)->assertForbidden();
         $other = $this->user(Role::ORGANIZER, $this->organizer('Other Org')->id);
-        [$otherToken] = $this->signIn($other);
+        [$otherToken] = $this->signIn($other, 'organizer');
         $this->mount('/organizer/events/'.$this->event->public_code, $otherToken)->assertForbidden();
         // The dashboard mounts from /organizer (tickabo-mount), so an event refusal cannot block the panel itself.
         $this->assertStringContainsString('<meta name="tickabo-mount" content="'.url('/organizer').'">', $this->get('/organizer/events/'.$this->event->public_code)->getContent());
@@ -247,7 +259,7 @@ class PanelLoginShellTest extends TestCase
             $logged[] = $e->message.' '.json_encode($e->context);
         });
 
-        [$token, $expiresAt, $login] = $this->signIn($this->owner);
+        [$token, $expiresAt, $login] = $this->signIn($this->owner, 'organizer');
         $this->assertNotEmpty($expiresAt, 'the expiry the browser keeps beside the token');
         $this->assertStringContainsString('no-store', (string) $login->headers->get('Cache-Control'), 'the handoff body is never cached');
         $this->assertEmpty($login->headers->getCookies(), 'the handoff sets no cookie');
@@ -293,7 +305,7 @@ class PanelLoginShellTest extends TestCase
 
     public function test_ac4_sign_out_revokes_the_token_and_the_shell_returns(): void
     {
-        [$token] = $this->signIn($this->super);
+        [$token] = $this->signIn($this->super, 'admin');
         $this->assertStringContainsString('content="signed-in"', $this->mount('/admin', $token)->getContent());
 
         $this->app['auth']->forgetGuards();
@@ -330,13 +342,15 @@ class PanelLoginShellTest extends TestCase
         // One account that may open admin, organizer, theme and customer pages.
         $both = $this->owner;
         UserRoleAssignment::create(['user_id' => $both->id, 'role_id' => Role::idFor(Role::SUPER_ADMIN), 'scope_type' => null, 'scope_id' => null]);
-        [$token, $expiresAt] = $this->signIn($both);
+        // Brief E §5: one ADMIN sign-in: it opens every admin page; organizer pages need their own sign-in.
+        [$token, $expiresAt] = $this->signIn($both, 'admin');
 
-        $paths = ['/admin', '/organizer/history', "/organizer/events/{$this->event->id}/theme", '/account', '/refund-requests'];
+        $paths = ['/admin', '/admin/payment-gateways', '/payout-requests', '/refund-requests'];
         $pages = [];
         foreach ([...$paths, '/organizer'] as $path) {
             $shell = $this->get($path)->assertOk()->getContent();
-            $signed = $this->mount($path, $token)->assertOk()->getContent();
+            // The organizer portal refuses an admin-portal token outright (403); session.js never sends it there.
+            $signed = $path === '/organizer' ? $this->mount($path, $token)->assertForbidden()->getContent() : $this->mount($path, $token)->assertOk()->getContent();
             $pages[] = ['path' => $path, 'shell' => $shell, 'signed' => $signed];
         }
 
@@ -344,9 +358,10 @@ class PanelLoginShellTest extends TestCase
         $p->setInput(json_encode([
             'script' => public_path('panel-assets/session.js'),
             'api' => rtrim(url('/api'), '/'),
-            'login' => ['token' => $token, 'expires_at' => $expiresAt],
+            'login' => ['token' => $token, 'expires_at' => $expiresAt, 'portal' => 'admin'],
             'pages' => $pages,
-            'forbidden' => '/organizer',
+            'tokenKey' => 'token:admin',
+            'otherPortal' => '/organizer',
         ]));
         $p->mustRun();
         $out = json_decode($p->getOutput(), true);
@@ -373,16 +388,15 @@ class PanelLoginShellTest extends TestCase
         $this->assertTrue($reload['loginHidden'], 'no second sign-in form');
 
         $navigated = collect($steps['navigate'])->keyBy('path');
-        foreach (['/organizer/history' => 'view-history', "/organizer/events/{$this->event->id}/theme" => 'view-picker', '/account' => 'view-account', '/refund-requests' => 'view-queue'] as $path => $part) {
+        foreach (['/admin/payment-gateways' => 'view-list', '/payout-requests' => 'view-queue', '/refund-requests' => 'view-queue'] as $path => $part) {
             $this->assertSame(200, $navigated[$path]['status'], "{$path}: no re-sign-in");
             $this->assertTrue($navigated[$path]['sameToken'], $path);
             $this->assertContains($part, $navigated[$path]['filled'], "{$path}: panel mounted");
         }
 
-        $forbidden = $steps['forbidden'][0];
-        $this->assertSame(403, $forbidden['status']);
-        $this->assertTrue($forbidden['kept'], 'a page that refuses this account does not sign it out of the others');
-        $this->assertTrue($forbidden['empty']);
+        // The organizer portal does not use the admin sign-in: its own login shell, no request, admin sign-in kept.
+        $other = $steps['other-portal'][0];
+        $this->assertSame([null, 0, true, true], [$other['token'], $other['calls'], $other['kept'], $other['loginShown']]);
 
         $out1 = $steps['sign-out'][0];
         $this->assertTrue($out1['revoked'], 'POST /api/auth/logout with the token');

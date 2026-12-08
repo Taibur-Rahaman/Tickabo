@@ -1,7 +1,7 @@
 /* Tickabo organizer dashboard (Phase 4 wholesale panel, Brief B §3B; first built in Phase 3.3). Vanilla JS, no build step.
  *
  * Phase 4: the new console from the approved organizer sample — sidebar pages (#hash on /organizer), top bar, KPI
- * cards, 30-day sales + ticket categories, events, recent orders, gate scan activity, the 7-step Create Event wizard,
+ * cards, 30-day sales + ticket categories, events, recent orders, gate scan activity, the 5-step Create Event wizard,
  * an Artwork & media tab, and a Staff Connection Requests inbox that answers requests (same records as the admin
  * console). Every number is a live read from /api/organizer/*; nothing is sample data.
  *
@@ -25,8 +25,10 @@
     const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     const TABS = ['types', 'gates', 'codes', 'staff', 'orders', 'scans', 'artwork', 'theme', 'gateways'];
     const PAGES = ['dashboard', 'analytics', 'events', 'create', 'types', 'studio', 'seating', 'orders', 'attendees', 'checkin', 'coupons', 'promotions', 'revenue', 'team', 'settings'];
-    // The 7-step Create Event wizard: steps 1-2 are the create form; the rest are event-page tabs.
-    const WIZARD = ['gates', 'artwork', 'types', 'theme', 'gateways', 'publish'];
+    // The 5-step Create Event wizard: steps 1-4 are the create form; step 5 is Review & publish on the event page.
+    // Brief E §10: the Create Event steps after step 1 (basic info), in this order. Pictures, ticket design and staff
+    // are not steps: they sit under Advanced settings on the event page.
+    const WIZARD = ['types', 'gates', 'gateways', 'publish'];
 
     const S = {
         token: null, me: null, organizer: false, events: [],
@@ -301,10 +303,10 @@
         $('loginPassword').value = '';
         await busy($('loginForm'), async () => {
             S.token = null;
-            const r = await api('/auth/login', { method: 'POST', body: { email, password, token_name: 'organizer-dashboard' } });
+            const r = await api('/auth/login', { method: 'POST', body: { email, password, portal: (window.TickaboSession && TickaboSession.portal ? TickaboSession.portal() : 'customer'), token_name: 'organizer-dashboard' } });
             if (r.status === 0) { banner('No connection. Check the network and try again.', 'warn'); return; }
             if (r.status !== 200 || !r.data.token) {
-                banner(r.status === 429 ? 'Too many attempts. Wait a minute and try again.' : 'Sign-in failed. Check the email and password.', 'bad');
+                banner(r.status === 429 ? 'Too many attempts. Wait a minute and try again.' : (r.status === 403 && r.data && r.data.message ? r.data.message : 'Sign-in failed. Check the email and password.'), 'bad');
                 return;
             }
             const s = await TickaboSession.adopt(r.data);
@@ -456,11 +458,11 @@
             // so the banner says so (the create response carries the filed request).
             const filed = r.data.data.approval_request && r.data.data.approval_request.status === 'pending';
             const code = r.data.data.public_code;
-            // Phase 4 wizard: steps 1-2 are done; step 2 continues with the gates on the new event's page.
-            await go(PANEL + '/events/' + code + '?wizard=gates');
-            banner('Draft created: ' + code + '. '
-                + (filed ? 'An approval request was filed automatically. ' : '')
-                + 'Now add the gates, then follow the steps.', 'ok');
+            // Brief E §10: step 1 is done; step 2 (tickets) continues on the new event's page.
+            await go(PANEL + '/events/' + code + '?wizard=types');
+            banner('Saved as a draft: ' + code + '. '
+                + (filed ? 'We sent it for approval. ' : '')
+                + 'Step 2: add your tickets.', 'ok');
         });
     }
 
@@ -650,6 +652,8 @@
         $('evMeta').textContent = range(e.starts_at, e.ends_at) + (e.venue ? ', ' + e.venue : '');
         $('evCategory').value = e.category || '';
         renderPublishCard();
+        // Step 5 of the wizard: keep the checklist in step with the event (e.g. after publishing).
+        if (S.wizard === 'publish') await renderPublishChecklist();
         return true;
     }
 
@@ -671,6 +675,64 @@
         publishButtons(e, refreshEvent).forEach((b) => actions.appendChild(b));
     }
 
+    /**
+     * Brief E follow-up item 8: step 5 (Review & publish) as a checklist a beginner can read — tickets,
+     * gates, payment, approval. Each row shows what is ready, or exactly what is still missing and which
+     * step fixes it. Reads the same sources the wizard steps write: ticket types (step 2), gates +
+     * ticket-to-gate bindings (step 3), chosen payment gateways (step 4), and the approval request.
+     */
+    async function renderPublishChecklist() {
+        const list = $('publishChecklist');
+        const e = S.ev && S.ev.data;
+        if (!list || !e) return;
+        await loadTypes();
+        await loadGatesTab();
+        const gw = await api(eventApi('/payment-gateways'));
+        const selected = !fail(gw) ? (((gw.data || {}).data || {}).selected || []) : [];
+        const types = S.types || [];
+        const onSale = types.filter((t) => t.status === 'on_sale');
+        const paid = types.some((t) => !t.is_complimentary && (t.price_minor || 0) > 0);
+        const openGates = (S.gates || []).filter((g) => g.status === 'active');
+        const bindings = S.bindings || [];
+        const uncovered = bindings.filter((b) => !(b.gates || []).some((g) => openGates.some((o) => o.id === g.id)));
+        const approval = approvalStatus(e);
+        const items = [
+            { key: 'tickets', done: onSale.length > 0,
+              ok: onSale.length + ' ticket type' + (onSale.length === 1 ? '' : 's') + ' on sale.',
+              missing: types.length
+                  ? 'No ticket type is on sale yet — put one on sale in step 2.'
+                  : 'No ticket types yet — add one in step 2.' },
+            { key: 'gates', done: types.length > 0 && openGates.length > 0 && uncovered.length === 0,
+              ok: 'Every ticket category has an open gate.',
+              missing: !types.length
+                  ? 'Add a ticket type first (step 2).'
+                  : (!openGates.length
+                      ? 'No gate yet — add one in step 3.'
+                      : uncovered.length + ' ticket categor' + (uncovered.length === 1 ? 'y' : 'ies') + ' still need' + (uncovered.length === 1 ? 's' : '') + ' a gate — tick one in step 3.') },
+            { key: 'payment', done: !paid || selected.length > 0,
+              ok: paid
+                  ? 'Buyers can pay with: ' + selected.map((g) => g.name || g.key).join(', ') + '.'
+                  : 'Free event — no payment method needed.',
+              missing: 'Paid tickets need at least one payment method — choose one in step 4.' },
+            { key: 'approval', done: approval === 'approved' || !!e.admin_created,
+              ok: e.admin_created ? 'Admin-created — no approval needed.' : 'Approved by the Tickabo team.',
+              missing: approval === 'pending'
+                  ? 'Waiting for the Tickabo team to approve this event.'
+                  : (approval === 'rejected'
+                      ? 'Approval was rejected — check the approval page, then submit it again.'
+                      : 'No approval request yet — submit one so the Tickabo team can review it.') },
+        ];
+        list.hidden = false;
+        items.forEach((item) => {
+            const li = list.querySelector('[data-check="' + item.key + '"]');
+            if (!li) return;
+            li.classList.toggle('done', item.done);
+            li.classList.toggle('missing', !item.done);
+            li.querySelector('.mark').textContent = item.done ? '✓' : '✗';
+            li.querySelector('.check-state').textContent = item.done ? item.ok : item.missing;
+        });
+    }
+
     /** OD-046: the event's home page category, through the existing event update endpoint. */
     async function saveCategory(ev) {
         ev.preventDefault();
@@ -690,9 +752,11 @@
 
     async function selectTab(name) {
         S.tab = TABS.indexOf(name) >= 0 ? name : 'types';
-        document.querySelectorAll('#tabs .tab').forEach((t) => {
+        document.querySelectorAll('#view-event .tab[data-tab]').forEach((t) => {
             if (t.dataset.tab === S.tab) t.setAttribute('aria-current', 'true'); else t.removeAttribute('aria-current');
         });
+        // A tab under Advanced settings opens that fold, so the picked section is never hidden inside it.
+        if (['staff', 'artwork', 'theme'].indexOf(S.tab) >= 0) $('advancedSettings').open = true;
         TABS.forEach((t) => { $('panel-' + t).hidden = t !== S.tab; });
         await loaders[S.tab]();
         // Admin–organizer sync (Phase 4, p4-4; MISMATCH-030): the staff tab re-fetches on open, and
@@ -822,6 +886,11 @@
         if ($('typeMax').value) body.max_per_order = parseInt($('typeMax').value, 10);
         if ($('typeStarts').value) body.sale_starts_at = toIso($('typeStarts').value);
         if ($('typeEnds').value) body.sale_ends_at = toIso($('typeEnds').value);
+        // Brief E §10: a beginner leaves the sale dates (Advanced settings) empty — sell from now until the event
+        // starts, so the event can be published without a second trip to this form.
+        const evStart = S.ev && S.ev.data && S.ev.data.starts_at;
+        if (!body.sale_starts_at && evStart && new Date(evStart) > new Date()) body.sale_starts_at = new Date().toISOString();
+        if (!body.sale_ends_at && evStart && new Date(evStart) > new Date()) body.sale_ends_at = new Date(evStart).toISOString();
         await busy($('typeForm'), async () => {
             const r = await api(eventApi('/ticket-types'), { method: 'POST', body });
             if (fail(r)) return;
@@ -832,17 +901,72 @@
 
     // ---- gates
 
-    /** OD-049 (Phase 3A lane): which gates admit which ticket category — read-only here. */
+    // ---- Brief E §6 / OD-049: which gate lets in which ticket category (GET/PUT …/ticket-type-gates)
+
     async function loadBindings() {
         const r = await api(eventApi('/ticket-type-gates'));
-        if (!r.ok) { $('bindingsInfo').textContent = ''; rows('bindingsBody', [], 'Gate assignment is not available.', () => {}); return; }
-        const list = r.data.data || [];
-        rows('bindingsBody', list, 'No ticket categories yet.', (tr, b) => {
-            cell(tr, b.ticket_type.name);
-            cell(tr, b.gates.length ? b.gates.map((g) => g.name).join(', ') : pill('No gate yet', 'warn'));
+        const grid = $('assignGrid');
+        grid.textContent = '';
+        $('assignAllBtn').hidden = true;
+        if (!r.ok) { $('bindingsInfo').textContent = 'Gate assignment could not be loaded.'; return; }
+        S.bindings = r.data.data || [];
+        const open = S.gates.filter((g) => g.status === 'active');
+        if (!S.bindings.length) { grid.appendChild(el('p', { class: 'muted small', text: 'No ticket categories yet. Add them on the Tickets tab first.' })); }
+        else if (!open.length) { grid.appendChild(el('p', { class: 'muted small', text: 'Add a gate above first, then tick which tickets use it.' })); }
+        else {
+            S.bindings.forEach((b) => {
+                const chosen = b.gates.map((g) => g.id);
+                const row = el('div', { class: 'assign-row' + (chosen.length ? '' : ' is-missing'), 'data-type': b.ticket_type.id }, [el('b', { text: b.ticket_type.name })]);
+                open.forEach((g) => {
+                    const box = el('input', { type: 'checkbox', value: g.id, 'aria-label': b.ticket_type.name + ' uses ' + g.name });
+                    box.checked = chosen.indexOf(g.id) >= 0;
+                    row.appendChild(el('label', {}, [box, g.name]));
+                });
+                grid.appendChild(row);
+            });
+            // A quick way for the usual case: one gate for every ticket category.
+            if (open.length === 1) {
+                $('assignAllBtn').textContent = 'Use ' + open[0].name + ' for all tickets';
+                $('assignAllBtn').dataset.gate = open[0].id;
+                $('assignAllBtn').hidden = false;
+            }
+        }
+        const missing = S.bindings.filter((b) => !b.gates.length).map((b) => b.ticket_type.name);
+        $('bindingsInfo').textContent = missing.length
+            ? 'Still needs a gate: ' + missing.join(', ') + '. The event cannot be published until every ticket category has a gate.'
+            : (S.bindings.length ? 'Every ticket category has a gate.' : '');
+    }
+
+    function bindingsFromGrid() {
+        return Array.from(document.querySelectorAll('#assignGrid .assign-row')).map((row) => ({
+            ticket_type_id: row.dataset.type,
+            gate_ids: Array.from(row.querySelectorAll('input[type="checkbox"]:checked')).map((i) => i.value),
+        }));
+    }
+
+    async function saveBindings(ev) {
+        if (ev) ev.preventDefault();
+        const bindings = bindingsFromGrid();
+        if (!bindings.length) { banner('Add a ticket category and a gate first.', 'warn'); return; }
+        // OD-049: one gate for several categories is allowed — ticking it is the organizer's permission for that
+        // gate's staff to scan all of them. Say so before saving, in plain words.
+        const perGate = {};
+        bindings.forEach((b) => b.gate_ids.forEach((g) => { perGate[g] = (perGate[g] || 0) + 1; }));
+        const shared = Object.keys(perGate).filter((g) => perGate[g] > 1).map(gateName);
+        await busy($('assignForm'), async () => {
+            const r = await api(eventApi('/ticket-type-gates'), { method: 'PUT', body: { bindings } });
+            if (fail(r)) return;
+            await loadBindings();
+            const missing = (S.bindings || []).filter((b) => !b.gates.length).length;
+            banner('Gates saved.' + (shared.length ? ' Staff at ' + shared.join(', ') + ' can scan all the ticket categories ticked for it.' : '')
+                + (missing ? '' : ' Every ticket category has a gate now.'), missing ? 'warn' : 'ok');
         });
-        const missing = list.filter((b) => !b.gates.length).length;
-        $('bindingsInfo').textContent = missing ? missing + (missing === 1 ? ' category has' : ' categories have') + ' no gate yet — the event cannot be published until every category has one.' : '';
+    }
+
+    async function assignAllToOneGate() {
+        const gateId = $('assignAllBtn').dataset.gate;
+        document.querySelectorAll('#assignGrid .assign-row input[type="checkbox"]').forEach((i) => { i.checked = i.value === gateId; });
+        await saveBindings();
     }
 
     async function loadGatesTab() {
@@ -907,8 +1031,17 @@
         options('codeGate', activeGateOptions(), S.gates.length ? 'Choose a gate' : 'Add a gate first');
         const r = await api(eventApi('/gate-codes'));
         if (fail(r)) return false;
-        rows('codesBody', r.data.data || [], 'No Gate Codes yet.', (tr, c) => {
+        rows('codesBody', r.data.data || [], 'No gate codes yet.', (tr, c) => {
             cell(tr, gateName(c.gate_id));
+            // Brief E §7: an active code is always shown, with a copy button.
+            if (c.code) {
+                cell(tr, el('span', { class: 'code-cell' }, [
+                    el('span', { class: 'mono', text: c.code }),
+                    el('button', { class: 'btn small', type: 'button', text: 'Copy', 'aria-label': 'Copy the code for ' + gateName(c.gate_id), on: { click: () => copyText(c.code, 'Code copied.') } }),
+                ]));
+            } else {
+                cell(tr, c.status === 'active' ? 'Issue a new code to see it here' : '—', 'muted small');
+            }
             cell(tr, pill(label(c.status), codeKinds[c.status] || 'quiet'));
             cell(tr, when(c.expires_at));
             cell(tr, c.join_count, 'num');
@@ -919,6 +1052,11 @@
             }
         });
         return true;
+    }
+
+    async function copyText(text, done) {
+        try { await navigator.clipboard.writeText(text); banner(done, 'ok'); }
+        catch (e) { banner('Could not copy. Select the code and copy it by hand.', 'warn'); }
     }
 
     async function issueCode(ev) {
@@ -1371,11 +1509,14 @@
         options('themeLayout', ((S.catalogue.custom || {}).layouts || []).map((l) => ({ value: l, label: label(l) })));
         renderThemeClasses();
         syncThemeForClass();
+        // Brief E §8: this event's own ticket categories only (the server lists no other event's).
+        const names = (S.themeData.classes && S.themeData.classes.length) ? S.themeData.classes : ['General'];
+        options('themePreviewClass', names.map((n) => ({ value: n, label: n })));
         const rules = (S.catalogue.custom || {}).banner || {};
         $('bannerInfo').textContent = (current.has_banner ? 'This event has a banner. Uploading a new one replaces it. ' : 'No banner yet. ')
             + 'PNG, JPEG or WebP' + (rules.max_kb ? ', up to ' + rules.max_kb + ' KB' : '') + '.';
         $('bannerRemove').hidden = !current.has_banner;
-        await loadPreview(themeClass());
+        await loadPreview($('themePreviewClass').value || themeClass());
         return true;
     }
 
@@ -1548,7 +1689,7 @@
             cell(tr, statusTags(e)[0]);
             const a = cell(tr, '', 'actions-cell');
             a.appendChild(el('a', { class: 'btn small primary', href: PANEL + '/events/' + e.id + '/theme', text: 'Open the Studio', 'aria-label': 'Open the Studio for ' + e.title }));
-            a.appendChild(eventLink(e, 'theme', 'Quick theme', ''));
+            a.appendChild(eventLink(e, 'theme', 'See ticket design', ''));
         });
         rows('attendeesBody', live, 'No events yet.', (tr, e) => {
             cell(tr, el('span', {}, [e.title, el('span', { class: 'sub mono', text: e.public_code })]));
@@ -1562,7 +1703,7 @@
             cell(tr, range(e.starts_at, e.ends_at), 'small');
             const a = cell(tr, '', 'actions-cell');
             a.appendChild(eventLink(e, 'scans', 'Scans', ''));
-            a.appendChild(eventLink(e, 'codes', 'Gate Codes', ''));
+            a.appendChild(eventLink(e, 'codes', 'Gate codes', ''));
         });
     }
 
@@ -1597,25 +1738,48 @@
         return true;
     }
 
+    // Brief E §8: ticket categories are listed for ONE event at a time — the event picked in the list above them —
+    // never mixed across events.
+    function categoryEvents(cats) {
+        const seen = {};
+        const list = [];
+        cats.forEach((c) => { if (c.event && !seen[c.event.id]) { seen[c.event.id] = true; list.push(c.event); } });
+        return list;
+    }
+
+    function fillEventPicker(id, events, keep) {
+        const sel = $(id);
+        const prev = keep || sel.value;
+        options(id, events.map((e) => ({ value: e.id, label: e.title + ' (' + e.code + ')' })), events.length ? undefined : 'No events yet');
+        if (prev && events.some((e) => e.id === prev)) sel.value = prev;
+        return sel.value;
+    }
+
     function renderCategories(cats) {
+        S.categories = cats;
+        const events = categoryEvents(cats);
+        const pick = fillEventPicker('catEvent', events, S.catEvent);
+        S.catEvent = pick;
+        const mine = cats.filter((c) => c.event && c.event.id === pick);
         const box = $('categoryList');
         box.textContent = '';
-        if (!cats.length) { box.appendChild(el('p', { class: 'muted small', text: 'No ticket categories are set up yet. Add them on an event\'s Ticket types tab.' })); }
-        cats.slice(0, 8).forEach((c) => {
+        if (!mine.length) { box.appendChild(el('p', { class: 'muted small', text: 'No ticket categories yet. Add them on the event\'s Tickets tab.' })); }
+        mine.slice(0, 8).forEach((c) => {
             const meter = el('div', { class: 'meter' }, [el('span')]);
             meter.firstChild.style.width = c.total ? Math.min(100, Math.round(c.sold / c.total * 100)) + '%' : '0';
             box.appendChild(el('div', { class: 'cat-row' }, [
                 el('span', { class: 'cat-swatch', 'aria-hidden': 'true' }),
-                el('div', {}, [el('b', { text: c.name }), el('span', { class: 'sub muted small', text: money(c.price_minor) + ' · ' + c.event.title }), meter]),
+                el('div', {}, [el('b', { text: c.name }), el('span', { class: 'sub muted small', text: money(c.price_minor) }), meter]),
                 el('div', { class: 'num' }, [el('b', { text: String(c.total) }), el('span', { class: 'sub muted small', text: c.sold + ' sold' })]),
             ]));
         });
-        rows('typesOverviewBody', cats, 'No ticket categories yet. Open an event and add its ticket types.', (tr, c) => {
-            cell(tr, el('span', {}, [c.event.title, el('span', { class: 'sub mono', text: c.event.code })]));
+        const typesPick = fillEventPicker('typesEvent', events, S.typesEvent);
+        S.typesEvent = typesPick;
+        const ev = S.events.find((e) => e.id === typesPick);
+        rows('typesOverviewBody', cats.filter((c) => c.event && c.event.id === typesPick), 'No ticket categories for this event yet. Open the event and add them on its Tickets tab.', (tr, c) => {
             cell(tr, c.name + (c.status === 'inactive' ? ' (inactive)' : ''));
             cell(tr, money(c.price_minor), 'num');
             cell(tr, c.sold + ' / ' + c.total, 'num');
-            const ev = S.events.find((e) => e.id === c.event.id);
             cell(tr, '', 'actions-cell').appendChild(ev ? eventLink(ev, 'types', 'Edit', '') : document.createTextNode(''));
         });
     }
@@ -1707,13 +1871,12 @@
         const r = await api(eventApi('/artwork'));
         if (fail(r)) return false;
         const d = r.data.data || {};
-        $('artworkFor').textContent = 'Every Upload button below saves to ' + (d.title || '') + ' (' + (d.public_code || '') + ') only — it does not change any other event’s page or ticket.';
+        $('artworkFor').textContent = 'Pictures for ' + (d.title || '') + ' (' + (d.public_code || '') + ') only. Other events are not changed.';
         const ids = { header: 'artHeader', footer: 'artFooter', promo: 'artPromo' };
         document.querySelectorAll('#panel-artwork form.slot').forEach((form) => {
             const slot = form.dataset.slot;
             const info = (d.slots || {})[slot] || {};
-            const rec = info.recommended;
-            $(ids[slot] + 'Size').textContent = rec ? (typeof rec === 'string' ? rec : (rec.width + ' × ' + rec.height + ' px')) : '';
+            // Brief E §10: no picture-size choices or size labels are shown.
             const art = $(ids[slot]);
             const old = art.querySelector('img');
             if (old) old.remove();
@@ -1745,15 +1908,13 @@
         if (await loadArtwork()) banner('Picture removed.', 'ok');
     }
 
-    // ---- the 7-step Create Event wizard (steps 2-7 on the event page; ?wizard=<step>)
+    // ---- the 5-step Create Event wizard (steps 2-5 on the event page; ?wizard=<step>)
 
     const WIZARD_HINT = {
-        gates: 'Step 2 · Date & venue: add the gates (entrances) where tickets are scanned. Which category enters at which gate is shown under the gate list.',
-        artwork: 'Step 3 · Artwork & media: header 1400×560, footer strip 1400×100, promo poster 1600×1000. Each upload is for this event only.',
-        types: 'Step 4 · Ticket types: General, VIP, VVIP, Premium, Early Bird — price, quantity and sale window for each.',
-        theme: 'Step 5 · Ticket design: pick the event’s one theme; each category keeps its own gradient. The full Studio is linked from Ticket Design Studio.',
-        gateways: 'Step 6 · Settings: the payment methods buyers can use and the home page category above. Coupons are Coming Soon; refund and check-in rules follow the platform’s.',
-        publish: 'Step 7 · Preview & publish: the event is reviewed first. Once approved, publish it from the Publishing card — it then appears on the public site exactly as buyers see it.',
+        types: 'Step 2 · Tickets: add each ticket category (for example General and VIP) with its price and how many you sell.',
+        gates: 'Step 3 · Gates: add a gate (for example Main Gate), then tick which tickets use it. Every ticket category needs a gate.',
+        gateways: 'Step 4 · Payment: choose how buyers pay. Paid tickets need at least one payment method.',
+        publish: 'Step 5 · Review & publish: check the list below — tickets, gates, payment and approval — then press Publish once everything is ready.',
     };
 
     async function wizardStep(step) {
@@ -1866,7 +2027,12 @@
         $('payoutForm').addEventListener('submit', requestPayout);
         $('inboxFind').addEventListener('submit', findInbox);
         $('inboxRefresh').addEventListener('click', () => { banner(''); loadInbox(); });
-        document.querySelectorAll('#tabs .tab').forEach((t) => t.addEventListener('click', () => { banner(''); selectTab(t.dataset.tab); }));
+        document.querySelectorAll('#view-event .tab[data-tab]').forEach((t) => t.addEventListener('click', () => { banner(''); selectTab(t.dataset.tab); }));
+        $('assignForm').addEventListener('submit', saveBindings);
+        $('catEvent').addEventListener('change', () => { S.catEvent = $('catEvent').value; renderCategories(S.categories || []); });
+        $('typesEvent').addEventListener('change', () => { S.typesEvent = $('typesEvent').value; renderCategories(S.categories || []); });
+        $('assignAllBtn').addEventListener('click', assignAllToOneGate);
+        $('themePreviewClass').addEventListener('change', () => loadPreview($('themePreviewClass').value));
 
         $('typeForm').addEventListener('submit', addType);
         $('typeEditForm').addEventListener('submit', saveType);

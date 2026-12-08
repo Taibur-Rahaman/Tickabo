@@ -14,10 +14,11 @@
     <link rel="stylesheet" href="/panel-assets/nav.css">
     <script src="/panel-assets/nav.js" defer></script>
     <script src="/refund-assets/refund-queue.js" defer></script>
+    @include('partials.theme')
 </head>
 <body>
 <header class="bar">
-    <div class="brand">Tickabo · Refund requests</div>
+    @include('partials.brand', ['page' => 'Refund requests'])
     <div id="who" class="muted small"></div>
     <button id="logoutBtn" class="btn" type="button" hidden>Sign out</button>
 </header>
@@ -49,7 +50,7 @@
         <form id="filters" class="filters" autocomplete="off">
             <label>Status
                 <select id="fStatus">
-                    <option value="">Everything</option>
+                    <option value="">All</option>
                     <option value="pending" selected>Pending</option>
                     <option value="approved">Approved</option>
                     <option value="rejected">Rejected</option>

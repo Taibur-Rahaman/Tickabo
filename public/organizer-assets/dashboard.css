@@ -95,3 +95,11 @@
     .event .btn { width: 100%; }
 }
 #panel-artwork .slot .size { justify-self: start; }
+
+/* step 5 checklist (Brief E follow-up item 8): tickets, gates, payment, approval */
+.checklist { list-style: none; margin: 12px 0; padding: 0; display: grid; gap: 8px; }
+.checklist li { display: flex; gap: 8px; align-items: baseline; border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 10px 12px; background: var(--surface); }
+.checklist li .mark { font-weight: 700; width: 1.2em; text-align: center; flex: none; }
+.checklist li.done .mark { color: var(--good); }
+.checklist li.missing { border-color: #FEDF89; background: var(--warn-soft); }
+.checklist li.missing .mark { color: var(--warn); }

@@ -14,10 +14,11 @@
     <meta name="tickabo-next" content="{{ $next }}">
     <link rel="stylesheet" href="/history-assets/history.css">
     <script src="/admin-assets/admin-login.js" defer></script>
+    @include('partials.theme')
 </head>
 <body>
 <header class="bar">
-    <div class="brand">Tickabo · Admin</div>
+    @include('partials.brand', ['page' => 'Admin'])
     <div id="who" class="muted small"></div>
     <button id="logoutBtn" class="btn" type="button" hidden>Sign out</button>
 </header>

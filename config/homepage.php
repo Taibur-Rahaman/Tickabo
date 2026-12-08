@@ -85,7 +85,8 @@ return [
 
     'featured' => [
         'max' => 8,       // most events an admin may pick for the slider
-        'fallback' => 3,  // nothing picked (or nothing picked is still upcoming): the next N upcoming events
+        // No fallback: with nothing picked (or nothing picked still upcoming) the Featured
+        // section shows nothing (Brief E follow-up item 9) — it never auto-fills.
     ],
 
     /*
@@ -115,7 +116,6 @@ return [
         'card' => 'Event cards',
         'promo' => 'Promo card',
         'calendar' => 'Calendar',
-        'upload' => 'Artwork upload section',
         'faq' => 'FAQ',
         'organizer' => 'Organizer panel',
         'footer' => 'Footer and newsletter',
@@ -145,6 +145,7 @@ return [
         'nav.faq' => $t('Menu: FAQ', 'প্রশ্ন (FAQ)', ['max' => 40]),
         'nav.login' => $t('Button: log in', 'লগইন', ['max' => 40]),
         'nav.signup' => $t('Button: create account', 'অ্যাকাউন্ট তৈরি', ['max' => 40]),
+        'nav.portal_login' => $t('Button: admin / organizer login (header)', 'অ্যাডমিন / অর্গানাইজার লগইন', ['max' => 40]),
         'nav.search_label' => $t('Search icon, read aloud', 'খুঁজুন', ['max' => 60]),
         'nav.menu_label' => $t('Menu button, read aloud', 'মেনু', ['max' => 60]),
         'nav.main_label' => $t('Main menu, read aloud', 'প্রধান মেনু', ['max' => 60]),
@@ -249,63 +250,6 @@ return [
         'calendar.google' => $t('Link: Google Calendar', 'Google Calendar', ['max' => 60]),
 
         // ---- Artwork upload section
-        'upload.title' => $t('Section title', 'ইভেন্টের ছবি ও আর্টওয়ার্ক আপলোড', ['max' => 100]),
-        'upload.who_title' => $t('Role question', 'কে আপলোড করছেন?', ['max' => 80]),
-        'upload.who_text' => $t('Text under the role question', 'ইভেন্টের ছবি আয়োজক নিজে এবং অ্যাডমিন — দুজনেই আপলোড করতে পারবেন।', ['max' => 240]),
-        'upload.role_label' => $t('Role switch, read aloud', 'ভূমিকা বেছে নিন', ['max' => 60]),
-        'upload.role_organizer' => $t('Role: organizer', 'আয়োজক', ['max' => 40]),
-        'upload.role_admin' => $t('Role: admin', 'অ্যাডমিন', ['max' => 40]),
-        'upload.note_organizer' => $t('Note for an organizer', 'আয়োজক হিসেবে: আপনি আপনার নিজের ইভেন্টের হেডার আর্টওয়ার্ক, ফুটার স্ট্রিপ ও প্রোমো পোস্টার আপলোড করতে পারবেন।', $long),
-        'upload.note_admin' => $t('Note for an admin', 'অ্যাডমিন হিসেবে: আপনি যেকোনো ইভেন্টের হেডার আর্টওয়ার্ক, ফুটার স্ট্রিপ ও প্রোমো পোস্টার আপলোড বা বদলাতে পারবেন।', $long),
-        'upload.signin_text' => $t('Signed-out prompt', 'আর্টওয়ার্ক আপলোড করতে আয়োজক বা অ্যাডমিন অ্যাকাউন্টে সাইন ইন করুন।', ['max' => 240]),
-        'upload.signin_link' => $t('Signed-out prompt: link to the account page', 'অ্যাকাউন্ট পাতায় যান →', ['max' => 60]),
-        'upload.noscript' => $t('Shown when JavaScript is off', 'আপলোড করতে ব্রাউজারে JavaScript চালু করুন।', ['max' => 160]),
-        'upload.email' => $t('Sign-in: email label', 'ইমেইল', ['max' => 40]),
-        'upload.password' => $t('Sign-in: password label', 'পাসওয়ার্ড', ['max' => 40]),
-        'upload.signin_button' => $t('Sign-in button', 'সাইন ইন', ['max' => 40]),
-        'upload.signout' => $t('Sign-out link', 'সাইন আউট', ['max' => 40]),
-        'upload.pick_event' => $t('Organizer: event list label', 'আপনার ইভেন্ট বেছে নিন', ['max' => 80]),
-        'upload.pick_placeholder' => $t('Organizer: event list, nothing chosen', '— ইভেন্ট বেছে নিন —', ['max' => 80]),
-        'upload.code_label' => $t('Admin: event code label', 'ইভেন্ট কোড (EV-XXXXXX)', ['max' => 80]),
-        'upload.code_button' => $t('Admin: find button', 'খুঁজুন', ['max' => 40]),
-        'upload.slot_header' => $t('Slot name: header artwork', 'হেডার আর্টওয়ার্ক', ['max' => 60]),
-        'upload.slot_footer' => $t('Slot name: footer strip', 'ফুটার স্ট্রিপ', ['max' => 60]),
-        'upload.slot_promo' => $t('Slot name: promo poster', 'প্রোমো পোস্টার', ['max' => 60]),
-        'upload.recommended' => $t('Words before the recommended size', 'সুপারিশকৃত সাইজ:', ['max' => 60]),
-        'upload.formats' => $t('Accepted formats and size limit', 'JPG / PNG / WebP · সর্বোচ্চ ২ MB', ['max' => 80]),
-        'upload.preview_alt' => $t('Preview image, read aloud (after the slot name)', 'প্রিভিউ', ['max' => 40]),
-        'upload.choose' => $t('Button: choose a picture', 'ছবি বেছে নিন', ['max' => 40]),
-        'upload.remove' => $t('Button: remove the picture', 'সরিয়ে দিন', ['max' => 40]),
-        'upload.foot' => $t('Note at the bottom of the section', 'প্রতিটা স্লটে সুপারিশকৃত সাইজ লেখা আছে — হেডার আর্টওয়ার্ক 1400×560, ফুটার স্ট্রিপ 1400×100, প্রোমো পোস্টার 1600×1000। অন্য সাইজের ছবি দিলেও চলবে, তবে ঠিক সাইজের ছবিতে ডিজাইন সবচেয়ে সুন্দর দেখায়। হোমপেজের ছবিগুলো আসে প্রথম ফিচার্ড ইভেন্টের আর্টওয়ার্ক থেকে; ইভেন্ট প্রকাশিত না হলে ছবি হোমপেজে দেখা যায় না।', ['max' => 900, 'multiline' => true] + $optional),
-        'upload.msg_signing_in' => $t('Message: signing in', 'সাইন ইন হচ্ছে…', ['max' => 120]),
-        'upload.msg_too_many' => $t('Message: too many attempts', 'অনেকবার চেষ্টা হয়েছে। একটু পরে আবার চেষ্টা করুন।', ['max' => 160]),
-        'upload.msg_bad_login' => $t('Message: wrong email or password', 'ইমেইল বা পাসওয়ার্ড ঠিক নেই।', ['max' => 160]),
-        'upload.msg_offline' => $t('Message: no connection', 'ইন্টারনেট সংযোগ পাওয়া যায়নি।', ['max' => 160]),
-        'upload.msg_signed_in' => $t('Message: signed in as (a name follows)', 'সাইন ইন:', ['max' => 60]),
-        'upload.msg_loading_events' => $t('Message: loading the organizer\'s events', 'আপনার ইভেন্টগুলো আনা হচ্ছে…', ['max' => 120]),
-        'upload.msg_no_events' => $t('Message: the account has no events', 'এই অ্যাকাউন্টে কোনো আয়োজকের ইভেন্ট নেই।', ['max' => 160]),
-        'upload.msg_draft' => $t('Event list: draft marker', '(খসড়া)', ['max' => 40]),
-        'upload.msg_cancelled' => $t('Event list: cancelled marker', '(বাতিল)', ['max' => 40]),
-        'upload.msg_loading' => $t('Message: loading', 'লোড হচ্ছে…', ['max' => 80]),
-        'upload.msg_forbidden' => $t('Message: not allowed for this event', 'এই ইভেন্টে আপনার অনুমতি নেই।', ['max' => 160]),
-        'upload.msg_not_found' => $t('Message: event not found', 'ইভেন্টটি পাওয়া যায়নি।', ['max' => 160]),
-        'upload.msg_searching' => $t('Message: searching', 'খোঁজা হচ্ছে…', ['max' => 80]),
-        'upload.msg_admin_forbidden' => $t('Message: the account is not an admin', 'এই অ্যাকাউন্টে অ্যাডমিন অনুমতি নেই।', ['max' => 160]),
-        'upload.msg_code_not_found' => $t('Message: no event with that code', 'এই কোডে কোনো ইভেন্ট পাওয়া যায়নি।', ['max' => 160]),
-        'upload.msg_search_failed' => $t('Message: search failed', 'এখন খোঁজা গেল না।', ['max' => 160]),
-        'upload.msg_unpublished' => $t('Message: the event is not published yet', 'ইভেন্টটি এখনো প্রকাশিত হয়নি; প্রকাশের পর ছবি হোমপেজে দেখা যাবে।', ['max' => 240]),
-        'upload.msg_current_upload' => $t('Slot status: an uploaded picture', 'বর্তমান: আপলোড করা ছবি', ['max' => 120]),
-        'upload.msg_current_hidden' => $t('Slot status: uploaded, event not published', 'আপলোড করা আছে — ইভেন্ট প্রকাশিত হলে দেখা যাবে', ['max' => 160]),
-        'upload.msg_current_default' => $t('Slot status: the default picture', 'বর্তমান: ডিফল্ট ছবি', ['max' => 120]),
-        'upload.msg_size_ok' => $t('Size check: exact size (green)', '✓ সাইজ একদম ঠিক আছে', ['max' => 120]),
-        'upload.msg_size_is' => $t('Size check: words before the picture\'s size (amber)', 'ছবির সাইজ', ['max' => 60]),
-        'upload.msg_size_recommended' => $t('Size check: words before the recommended size', 'সুপারিশকৃত সাইজ', ['max' => 60]),
-        'upload.msg_size_any' => $t('Size check: other sizes work too', 'অন্য সাইজও চলবে।', ['max' => 120]),
-        'upload.msg_uploading' => $t('Message: uploading', 'আপলোড হচ্ছে…', ['max' => 80]),
-        'upload.msg_uploaded' => $t('Message: uploaded', 'আপলোড হয়েছে।', ['max' => 80]),
-        'upload.msg_upload_failed' => $t('Message: upload failed', 'আপলোড করা গেল না।', ['max' => 160]),
-        'upload.msg_not_image' => $t('Message: the file is not a picture', 'এই ফাইলটি ছবি হিসেবে পড়া গেল না। PNG, JPEG বা WebP দিন।', ['max' => 200]),
-        'upload.msg_remove_failed' => $t('Message: remove failed', 'সরানো গেল না।', ['max' => 160]),
 
         // ---- FAQ (eight slots; a slot shows when it has both a question and an answer)
         'faq.title' => $t('Section title', 'সাধারণ প্রশ্ন (FAQ)', ['max' => 80]),
@@ -338,7 +282,6 @@ return [
         'organizer.card_title' => $t('Card title', 'আয়োজক হিসেবে যোগ দিন', ['max' => 80]),
         'organizer.card_text' => $t('Card text (above the size chips)', 'ইভেন্টের ছবির জন্য এই সাইজগুলো ব্যবহার করুন — প্রতিটা আপলোডের জায়গায় সাইজ লেখা থাকে:', ['max' => 300] + $optional),
         'organizer.cta' => $t('Button: join as an organizer', 'আয়োজক হিসেবে যোগ দিন →', ['max' => 60]),
-        'organizer.cta_upload' => $t('Button: go to the upload section', 'আর্টওয়ার্ক আপলোড করুন →', ['max' => 60] + $optional),
 
         // ---- Footer and newsletter
         'footer.tagline' => $t('Line under the logo', 'বাংলাদেশের সব সেরা ইভেন্টের টিকিট, এক ঠিকানায়।', ['max' => 200] + $optional),

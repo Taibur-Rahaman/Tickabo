@@ -77,8 +77,8 @@
         $('loginPassword').value = '';
         try {
             S.token = null;
-            const r = await api('/auth/login', { method: 'POST', body: { email, password, token_name: 'admin-login' } });
-            if (r.status !== 200) return banner(r.status === 429 ? 'Too many attempts. Wait a minute.' : 'Sign-in failed.', 'bad');
+            const r = await api('/auth/login', { method: 'POST', body: { email, password, portal: 'admin', token_name: 'admin-login' } });
+            if (r.status !== 200) return banner(r.status === 429 ? 'Too many attempts. Wait a minute.' : (r.status === 403 && r.data && r.data.message ? r.data.message : 'Sign-in failed.'), 'bad');
             S.token = r.data.token;
             const who = await role();
             if (who.kind !== 'admin') return await forbidden(true);

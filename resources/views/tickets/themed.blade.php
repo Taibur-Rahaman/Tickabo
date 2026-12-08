@@ -70,7 +70,10 @@
     $bodyBg = $hasBg ? 'url("' . $background . '") ' . $bgPos . ' / ' . ($bgFit === 'contain' ? 'contain' : 'cover') . ' no-repeat' : $pageBg;
     $headerBg = $hasBg ? 'transparent' : $grad;
     $stubBg = $hasBg ? 'transparent' : $t['page_bg'];
-    $glassStyle = $hasBg ? "background:rgba(255,255,255,{$glass});" : '';
+    // The glass veil is a stored design value, so it always renders on the ticket table (layer 2
+    // over the page, with or without a background image) — a saved glass level survives in the
+    // preview exactly as stored, not only when a background happens to be set.
+    $glassStyle = "background:rgba(255,255,255,{$glass});";
     // Phase 6 contrast guard: over a background, page text follows the measured background (never
     // black on a dark background or white on a light one).
     if ($hasBg && !empty($onBackground)) { $pageFg = $onBackground; }

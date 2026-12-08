@@ -17,10 +17,16 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Validation\Rule;
 
 /**
- * OD-031 (Task 15): the organizer chooses how its event's tickets look. Same access rule as editing the
- * event (events.update; 403 + audit for anyone else). Presentation only: tickets, QR credentials,
+ * OD-031 (Task 15): the organizer views how its event's tickets look. Same access rule as editing the
+ * event (events.update; 403 + audit for anyone else) for the read side. Presentation only: tickets, QR credentials,
  * validation, snapshots and orders are never touched by the change itself — and already-issued tickets
  * keep the theme snapshotted at sale (portal QA #6), so a change alters only tickets sold after it.
+ *
+ * DECISION-5 (Brief E fix): theme create/change is moderator/admin/super-admin ONLY (the
+ * `events.theme` grant, same gate as the admin side). Organizers only LOOK at the designs —
+ * update() refuses them server-side (403 + audit), so hiding the save button in the UI is not
+ * the only gate; a direct API call cannot bypass it either. Theme changes go through the
+ * admin endpoint (AdminTicketThemeController::update).
  */
 final class TicketThemeController
 {
@@ -72,9 +78,20 @@ final class TicketThemeController
         return response()->json(['data' => $this->present($model)]);
     }
 
-    public function update(Request $request, string $event): JsonResponse
+    public function update(Request $request, string $event, AccessControl $access): JsonResponse
     {
         $model = $this->events->event($request->user(), $event, 'events.update', 'ticket_theme.update');
+        // DECISION-5 (Brief E fix): theme create/change is moderator/admin/super-admin only —
+        // the `events.theme` grant (Super Admin, or an Admin with the grant). The organizer
+        // scope check above still runs first, so another organizer/customer keeps the old
+        // `organizer.access_denied` outcome; the event's OWN organizer is refused here.
+        if (! $access->can($request->user(), 'events.theme', null)) {
+            $this->audit->record('ticket_theme', 'denied', $request->user()->id, 'event', $model->id, [
+                'reason' => 'admin_grant_required', 'action' => 'ticket_theme.update', 'grant' => 'events.theme',
+            ]);
+
+            return response()->json(['message' => 'Forbidden.'], 403);
+        }
         $saved = ThemeSave::apply($model, $request->validate(ThemeSave::rules()));
         $this->audit->record('event.ticket_theme_updated', 'success', $request->user()->id, 'event', $model->id,
             ['theme' => $saved['theme']] + ($saved['class'] !== null ? ['class' => $saved['class']] : [])

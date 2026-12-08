@@ -12,10 +12,11 @@
     <link rel="stylesheet" href="/history-assets/history.css">
     <link rel="stylesheet" href="/payout-assets/payout-requests.css">
     <script src="/payout-assets/payout-requests.js" defer></script>
+    @include('partials.theme')
 </head>
 <body>
 <header class="bar">
-    <div class="brand">Tickabo · Payout requests</div>
+    @include('partials.brand', ['page' => 'Payout requests'])
     <div id="who" class="muted small"></div>
     <button id="logoutBtn" class="btn" type="button" hidden>Sign out</button>
 </header>
@@ -44,7 +45,7 @@
         <form id="filters" class="filters" autocomplete="off">
             <label>Status
                 <select id="fStatus">
-                    <option value="">Everything</option>
+                    <option value="">All</option>
                     <option value="pending" selected>Pending</option>
                     <option value="processing">Processing</option>
                     <option value="sent">Sent</option>

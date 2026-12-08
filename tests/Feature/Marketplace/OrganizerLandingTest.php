@@ -361,7 +361,8 @@ class OrganizerLandingTest extends TestCase
 
         $this->assertSame([Role::CUSTOMER], $this->roleKeys($user));
         $this->assertSame(0, UserRoleAssignment::query()->where('role_id', $organizerRoleId)->count(), 'nobody holds the organizer role');
-        $this->assertDatabaseHas('audit_logs', ['action' => 'admin.role_change', 'result' => 'denied', 'actor_user_id' => $user->id]);
+        // Brief E §5: the sign-up token is a customer-portal token, so the admin API refuses it before the role check.
+        $this->assertDatabaseHas('audit_logs', ['action' => 'portal.denied', 'result' => 'denied', 'actor_user_id' => $user->id]);
     }
 
     public function test_organizer_working_options_are_not_reachable_before_admin_approval(): void
@@ -384,7 +385,7 @@ class OrganizerLandingTest extends TestCase
         }
         $this->assertNotEmpty($targets);
         foreach ($targets as $target) {
-            $this->assertMatchesRegularExpression('@^(/|/account|#main|#why|#facilities|#signup|/marketplace-assets/[A-Za-z0-9./-]+(\?v=\d+)?)$@', $target, "unexpected link target {$target}");
+            $this->assertMatchesRegularExpression('@^(/|/account|/login|#main|#why|#facilities|#signup|/marketplace-assets/[A-Za-z0-9./-]+(\?v=\d+)?|/theme\.css\?v=[0-9a-f]+|/css/tickabo-brand\.css\?v=\d+)$@', $target, "unexpected link target {$target}");
         }
         $js = (string) file_get_contents(public_path('marketplace-assets/organizers.js'));
         foreach (['/organizer/', 'api/organizer', '/scanner', 'gate-code', 'ticket-type', 'payout', '/admin'] as $surface) {
@@ -422,7 +423,8 @@ class OrganizerLandingTest extends TestCase
             $this->assertContains($status, $statuses, "{$method} {$uri} answered {$status} for a just-registered customer");
         }
         $this->app->forgetScopedInstances();
-        $this->getJson('/api/organizer/events', $headers)->assertOk()->assertExactJson(['data' => []]);
+        // Brief E §5: the sign-up token is a customer-portal token; the organizer API refuses it outright.
+        $this->getJson('/api/organizer/events', $headers)->assertForbidden();
         $this->assertSame(1, Event::query()->count());
         $this->assertSame(0, GateCode::query()->count());
         // Payout (Task 13): the endpoints exist now, and the unapproved customer is refused by them like the rest above.

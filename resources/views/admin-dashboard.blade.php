@@ -20,12 +20,13 @@
     <link rel="stylesheet" href="/panel-assets/nav.css">
     <script src="/panel-assets/nav.js" defer></script>
     <script src="/admin-assets/admin-dashboard.js?v={{ $assetVersion }}" defer></script>
+    @include('partials.theme')
 </head>
 <body>
 <header class="bar">
     {{-- Owner rule (2026-11-30): Home takes the user back to the main website (ticket
          buying). The brand is the Home link, and the header carries an explicit Home link too. --}}
-    <a class="brand" href="/">Tickabo · Admin dashboard</a>
+    @include('partials.brand', ['page' => 'Admin'])
     <div>
         <a href="/">Home</a>
         <span id="who" class="muted small"></span>
@@ -65,7 +66,7 @@
             <nav class="side-nav" aria-label="{{ __('panel.admin_console') }}">
                 <div class="side-group">{{ __('panel.g_overview') }}</div>
                 <a class="side-link" href="#dashboard" data-page="dashboard">@include('panel.icon', ['name' => 'grid']){{ __('panel.dashboard') }}</a>
-                <a class="side-link" href="#analytics" data-page="analytics">@include('panel.icon', ['name' => 'chart']){{ __('panel.analytics') }}<span class="soon">{{ __('panel.coming_soon') }}</span></a>
+                <a class="side-link" href="#analytics" data-page="analytics">@include('panel.icon', ['name' => 'chart']){{ __('panel.analytics') }}</a>
 
                 <div class="side-group">{{ __('panel.g_organizers') }}</div>
                 <a class="side-link" href="/admin/organizer-applications">@include('panel.icon', ['name' => 'user-plus']){{ __('panel.organizer_applications') }}<span id="navApplicants" class="count" hidden></span></a>
@@ -88,6 +89,8 @@
                 <a class="side-link" href="/admin/homepage">@include('panel.icon', ['name' => 'layout']){{ __('panel.homepage_layout') }}</a>
                 <a class="side-link" href="#service-charge" data-page="service-charge">@include('panel.icon', ['name' => 'bag']){{ __('panel.service_charge') }}</a>
                 <a class="side-link" href="#settings" data-page="settings">@include('panel.icon', ['name' => 'gear']){{ __('panel.settings') }}</a>
+                {{-- Brief E §3: the site colours (every page follows them). --}}
+                <a class="side-link" href="#colors" data-page="colors">@include('panel.icon', ['name' => 'palette'])Theme colours</a>
 
                 {{-- Keep-list (Brief B §3A): working admin tools the sample's sidebar has no slot for. They stay,
                      grouped here, so nothing the old panel did silently disappears. --}}
@@ -209,7 +212,7 @@
                     <div class="grid2">
                         <div class="card"><h3>Roles in the system</h3><p class="muted small">The five roles that exist in code. A role is granted from Users &amp; roles.</p>
                             <table class="table"><tbody>
-                                <tr><td><b>Super Admin</b></td><td class="muted">Everything, including payment gateways and the fee</td></tr>
+                                <tr><td><b>Super Admin</b></td><td class="muted">All pages, including payment gateways and the fee</td></tr>
                                 <tr><td><b>Admin</b></td><td class="muted">Only the sections their grants allow</td></tr>
                                 <tr><td><b>Organizer</b></td><td class="muted">Their own events, orders, staff and payouts</td></tr>
                                 <tr><td><b>Gate Staff</b></td><td class="muted">The scanner only — never a panel</td></tr>
@@ -228,10 +231,26 @@
                 </section>
             </div>
 
-            {{-- ============================================================ Analytics (Coming Soon in the sample too) --}}
+            {{-- ============================================================ Analytics (Brief E follow-up items 3-4) --}}
             <div class="page" data-page="analytics" hidden>
-                <div class="page-head"><h1>{{ __('panel.analytics') }}</h1></div>
-                <div class="soon-card"><div class="q-head"><b>{{ __('panel.analytics') }}</b><span class="badge soon">{{ __('panel.coming_soon') }}</span></div><p class="muted">{{ __('panel.soon_analytics') }}</p><p class="muted small">Missing: an aggregates endpoint. The live counts are on the <a href="#dashboard" data-goto="dashboard">dashboard</a>.</p></div>
+                <div class="page-head"><div><h1>{{ __('panel.analytics') }}</h1><p id="analyticsInfo" class="muted"></p></div></div>
+                <div class="filters" role="group" aria-label="Analytics view">
+                    <div class="actions">
+                        <button id="analyticsEventBtn" class="btn primary" type="button">By event</button>
+                        <button id="analyticsOrganizerBtn" class="btn" type="button">By organizer</button>
+                    </div>
+                </div>
+                <div class="card table-card scroll" id="section-analytics-event">
+                    <table class="table"><thead><tr><th>Event</th><th>Organizer</th><th class="num">Tickets sold</th><th class="num">Revenue</th><th class="num">Check-ins</th><th>Gate usage</th></tr></thead>
+                        <tbody id="analyticsEventBody"></tbody></table>
+                    <p class="table-note">Source: GET /api/admin/analytics?view=event — revenue is paid orders only; check-ins count distinct tickets with a valid scan.</p>
+                </div>
+                <div class="card table-card scroll" id="section-analytics-organizer" hidden>
+                    <table class="table"><thead><tr><th>Organizer</th><th class="num">Events</th><th class="num">Tickets sold</th><th class="num">Revenue</th><th class="num">Check-ins</th></tr></thead>
+                        <tbody id="analyticsOrganizerBody"></tbody></table>
+                    <p class="table-note">Source: GET /api/admin/analytics?view=organizer — revenue is paid orders only; check-ins count distinct tickets with a valid scan.</p>
+                </div>
+                <div class="pager"><button id="analyticsPrevBtn" class="btn" type="button">Previous</button><button id="analyticsNextBtn" class="btn" type="button">Next</button></div>
             </div>
 
             {{-- ============================================================ All organizers --}}
@@ -299,11 +318,13 @@
                 <div class="page-head"><div><h1>{{ __('panel.orders') }}</h1><p id="ordersInfo" class="muted"></p></div></div>
                 <form id="ordersFilter" class="filters" autocomplete="off">
                     <label>Status <select id="fOrderStatus"><option value="">All</option><option value="paid">Paid</option><option value="pending_payment">Awaiting payment</option><option value="payment_review">In review</option><option value="payment_failed">Payment failed</option><option value="expired">Expired</option><option value="cancelled">Cancelled</option><option value="refunded">Refunded</option></select></label>
+                    <label>Organizer <select id="fOrderOrganizer"><option value="">All</option></select></label>
                     <label>Order or ticket code <input id="fOrderQ" class="input mono" type="text" maxlength="20" placeholder="OR-… or TK-…"></label>
                     <div class="actions"><button class="btn primary" type="submit">Show</button></div>
                 </form>
+                <p id="ordersOrganizerTotals" class="muted small"></p>
                 <div class="card table-card scroll" id="section-orders">
-                    <table class="table"><thead><tr><th>Order</th><th>Date &amp; time</th><th>Event</th><th>Customer</th><th class="num">Tickets</th><th class="num">Amount</th><th>Status</th></tr></thead>
+                    <table class="table"><thead><tr><th>Order</th><th>Date &amp; time</th><th>Event</th><th>Organizer</th><th>Customer</th><th class="num">Tickets</th><th class="num">Amount</th><th>Status</th></tr></thead>
                         <tbody id="ordersBody"></tbody></table>
                 </div>
                 <div class="pager"><button id="ordersPrevBtn" class="btn" type="button">Newer</button><button id="ordersNextBtn" class="btn" type="button">Older</button></div>
@@ -348,6 +369,28 @@
             </div>
 
             {{-- ============================================================ Settings --}}
+            {{-- ============ Theme colours (Brief E §3): the colours of the WHOLE site — home page, admin, organizer,
+                 customer and scanner pages and every sign-in page. Stored on the server; Reset goes back to the
+                 default colours. Ticket designs are not changed (they have their own designs in the Studio). --}}
+            <div class="page" data-page="colors" hidden>
+                <div class="page-head"><div><h1>Theme colours</h1><p class="muted">Change the colours of the whole site. All pages and all sign-in pages follow them. Tickets keep their own designs.</p></div></div>
+                <form id="colorsForm" class="card" autocomplete="off">
+                    <div class="color-row">
+                        <label>Main colour <span class="muted small">Buttons, links, highlights</span><span class="color-pick"><input id="colorAccent" type="color" value="#6941C6" data-color="accent"><input id="colorAccentHex" class="hex-input input" type="text" value="#6941C6" maxlength="7" spellcheck="false" autocomplete="off" data-hex-for="accent" aria-label="Main colour hex code"></span></label>
+                        <label>Text colour <span class="muted small">Headings and dark text</span><span class="color-pick"><input id="colorPrimary" type="color" value="#101828" data-color="primary"><input id="colorPrimaryHex" class="hex-input input" type="text" value="#101828" maxlength="7" spellcheck="false" autocomplete="off" data-hex-for="primary" aria-label="Text colour hex code"></span></label>
+                        <label>Soft colour <span class="muted small">Light highlights</span><span class="color-pick"><input id="colorSoft" type="color" value="#F4F3FF" data-color="accent_soft"><input id="colorSoftHex" class="hex-input input" type="text" value="#F4F3FF" maxlength="7" spellcheck="false" autocomplete="off" data-hex-for="accent_soft" aria-label="Soft colour hex code"></span></label>
+                        <label>Page background<span class="color-pick"><input id="colorBg" type="color" value="#F8FAFC" data-color="background"><input id="colorBgHex" class="hex-input input" type="text" value="#F8FAFC" maxlength="7" spellcheck="false" autocomplete="off" data-hex-for="background" aria-label="Page background hex code"></span></label>
+                        <label>Card background<span class="color-pick"><input id="colorSurface" type="color" value="#FFFFFF" data-color="surface"><input id="colorSurfaceHex" class="hex-input input" type="text" value="#FFFFFF" maxlength="7" spellcheck="false" autocomplete="off" data-hex-for="surface" aria-label="Card background hex code"></span></label>
+                    </div>
+                    <div class="color-swatches" aria-hidden="true"><span class="tk-sw-accent"></span><span class="tk-sw-primary"></span><span class="tk-sw-soft"></span><span class="tk-sw-bg"></span><span class="tk-sw-surface"></span></div>
+                    <p id="colorsInfo" class="muted small" role="status"></p>
+                    <div class="actions">
+                        <button class="btn primary" type="submit">Save colours</button>
+                        <button id="colorsReset" class="btn" type="button">Reset to default</button>
+                    </div>
+                </form>
+            </div>
+
             <div class="page" data-page="settings" hidden>
                 <div class="page-head"><h1>{{ __('panel.settings') }}</h1></div>
                 <form id="languageForm" class="card" autocomplete="off">
@@ -371,6 +414,17 @@
                 <div class="page-head"><h1>{{ __('panel.users_devices') }}</h1></div>
                 <section id="section-users" class="panel" hidden>
                     <h3>Users &amp; roles</h3>
+                    {{-- Brief E follow-up item 7: open a new organizer account. A separate account with the
+                         organizer role only — it signs in on the Organizer side, never the Admin side, and
+                         this admin account does not become an organizer. --}}
+                    <form id="orgCreateForm" class="card grid" autocomplete="off">
+                        <h3 class="span">Open a new organizer account</h3>
+                        <p class="muted small span">Creates a separate account with the organizer role only. The new account signs in on the Organizer side — it is not an admin login, and your admin account does not become an organizer.</p>
+                        <label>Name <input id="orgName" class="input" type="text" maxlength="255" required></label>
+                        <label>Email <input id="orgEmail" class="input" type="email" maxlength="255" required></label>
+                        <label>Password <input id="orgPassword" class="input" type="password" minlength="8" autocomplete="new-password" required></label>
+                        <div class="actions span"><button class="btn primary" type="submit">Create organizer account</button><span id="orgCreateMsg" class="muted small" role="status"></span></div>
+                    </form>
                     <form id="userSearch" class="filters" autocomplete="off">
                         <label>Search
                             <input id="qUser" class="input" type="text" placeholder="Name or email" aria-label="Search users">
@@ -398,7 +452,7 @@
                     <form id="deviceFilters" class="filters" autocomplete="off">
                         <label>Status
                             <select id="fDeviceStatus">
-                                <option value="">Everything</option>
+                                <option value="">All</option>
                                 <option value="pending" selected>Pending</option>
                                 <option value="approved">Approved</option>
                                 <option value="revoked">Revoked</option>

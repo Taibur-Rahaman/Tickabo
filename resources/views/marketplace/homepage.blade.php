@@ -28,8 +28,6 @@
         default => [$x('card.status_no_tickets'), 'soon'],
     };
     $cta = fn (array $c): string => ! $c['buyable'] ? $x('card.details') : ($c['is_free'] ? $x('card.register') : $x('card.buy'));
-    $sizeText = fn (string $slot): string => ($artwork_sizes[$slot]['width'] ?? '').' × '.($artwork_sizes[$slot]['height'] ?? '').' px';
-    $slotNames = ['header' => $x('upload.slot_header'), 'footer' => $x('upload.slot_footer'), 'promo' => $x('upload.slot_promo')];
     $faq = [];
     foreach (range(1, 8) as $n) {
         if ($has('faq.q'.$n) && $has('faq.a'.$n)) {
@@ -79,6 +77,8 @@
     {{-- Design Track Phase 1, Step 1: platform design tokens (:root variables only — no visual change yet). --}}
     <link rel="stylesheet" href="/css/design-tokens.css?v={{ $assetVersion }}">
     <link rel="stylesheet" href="/marketplace-assets/home.css?v={{ $assetVersion }}">
+    {{-- Brief E §3: the site colours an admin set (CSS variables only). --}}
+    <link rel="stylesheet" href="/theme.css?v={{ \App\Modules\Marketplace\Services\BrandTheme::version() }}">
     {{-- Phase 5 / Brief C (owner correction 2026-11-29): a signed-in customer still sees this page, with a profile menu
          in the header. The page stays one public, cookie-free page for everyone: session.js (PATCH-13) reads this
          browser's own stored sign-in and mounts the menu from GET /account/menu, which answers it only to a valid
@@ -119,6 +119,8 @@
                 <a class="btn btn-ghost hide-sm" href="/account">{{ $x('nav.login') }}</a>
                 <a class="btn btn-purple" href="/organizers">{{ $x('nav.signup') }}</a>
             </span>
+            {{-- Brief E §4: ONE combined entry for admins and organizers; its page has an Admin side and an Organizer side. --}}
+            <a class="btn btn-ghost hide-sm portal-login" href="/login">{{ $x('nav.portal_login') }}</a>
             <div id="accountMenu" data-panel-part class="account-slot" hidden></div>
             {{-- A real menu: a native disclosure, so it opens with or without JavaScript. --}}
             <details class="menu" data-menu>
@@ -140,6 +142,7 @@
                             <a class="btn btn-ghost" href="/account">{{ $x('nav.login') }}</a>
                             <a class="btn btn-purple" href="/organizers">{{ $x('nav.signup') }}</a>
                         </span>
+                        <a class="btn btn-ghost" href="/login">{{ $x('nav.portal_login') }}</a>
                     </div>
                 </nav>
             </details>
@@ -148,14 +151,16 @@
 </header>
 
 {{-- ---------- Hero + search. Layers, back to front: lavender band, the admin's background image (if any),
-     the hero picture (the first featured event's 1400x560 artwork, or the site's), then the text. ---------- --}}
+     the hero picture (the site's own image, Brief E §9), then the text. ---------- --}}
 <div @class(['hero', 'hero--bg' => $hero_background, 'hero--plain' => ! $sections['hero_art']]) id="top">
     @if ($hero_background)
         <img class="hero-bg" src="{{ $hero_background }}" alt="" data-art-slot="hero_background">
     @endif
     @if ($sections['hero_art'])
         <div class="hero-photo" aria-hidden="true">
-            <img class="main" src="{{ $artwork['header'] }}" alt="" width="1400" height="560" data-art-slot="header">
+            {{-- Brief E §9: the hero picture is the site's own (an admin's upload at the home page editor, else the
+                 built-in picture), never a published event's banner. --}}
+            <img class="main" src="{{ $site_artwork['header'] }}" alt="" width="1400" height="560" data-art-slot="header">
         </div>
     @endif
     <div class="wrap hero-in">
@@ -216,7 +221,7 @@
     <p class="swipe-hint" aria-hidden="true">{{ $x('category.swipe_hint') }}</p>
 </div>
 
-{{-- ---------- Featured slider: the admin's picks in the admin's order; with none, the next upcoming events ---------- --}}
+{{-- ---------- Featured slider: the admin's picks in the admin's order; with none picked, the section shows nothing ---------- --}}
 @if (count($slider) > 0)
 <section class="block wrap" id="featured" aria-labelledby="featTitle">
     <div class="sec-head">
@@ -399,77 +404,9 @@
     </div>
 </section>
 
-{{-- ---------- Artwork upload: one event at a time, organizer (own events) or admin (any event).
-     Signed out, this shows a sign-in prompt and nothing else: there is no fake upload. ---------- --}}
-<section class="block wrap" id="upload" aria-labelledby="upTitle">
-    <div class="sec-head">
-        <h2 class="sec-title" id="upTitle">{{ $x('upload.title') }}</h2>
-    </div>
-    <div class="upload-panel" data-upload @if ($featured_event) data-featured-code="{{ $featured_event['code'] }}" @endif>
-        <div class="role-row">
-            <div>
-                <h3>{{ $x('upload.who_title') }}</h3>
-                <p class="role-intro">{{ $x('upload.who_text') }}</p>
-            </div>
-            <div class="role-toggle" role="group" aria-label="{{ $x('upload.role_label') }}">
-                <button type="button" class="on" data-role="organizer" aria-pressed="true">{{ $x('upload.role_organizer') }}</button>
-                <button type="button" data-role="admin" aria-pressed="false">{{ $x('upload.role_admin') }}</button>
-            </div>
-        </div>
-        <p class="role-note" data-role-note="organizer">{{ $lines('upload.note_organizer') }}</p>
-        <p class="role-note" data-role-note="admin" hidden>{{ $lines('upload.note_admin') }}</p>
-
-        <div class="up-signin" data-up-signin>
-            <p>{{ $x('upload.signin_text') }} <a href="/account">{{ $x('upload.signin_link') }}</a></p>
-            <noscript><p class="up-msg">{{ $x('upload.noscript') }}</p></noscript>
-            <form class="up-login" data-up-login hidden>
-                <label>{{ $x('upload.email') }}<input type="email" name="email" autocomplete="username" required></label>
-                <label>{{ $x('upload.password') }}<input type="password" name="password" autocomplete="current-password" required></label>
-                <button class="btn btn-purple" type="submit">{{ $x('upload.signin_button') }}</button>
-                <p class="up-msg" data-up-login-msg role="status"></p>
-            </form>
-        </div>
-
-        <div class="up-work" data-up-work hidden>
-            <p class="up-who"><span data-up-who></span> · <button type="button" class="linkish" data-up-signout>{{ $x('upload.signout') }}</button></p>
-            <div class="up-pick" data-pick="organizer">
-                <label>{{ $x('upload.pick_event') }}
-                    <select data-up-events><option value="">{{ $x('upload.pick_placeholder') }}</option></select>
-                </label>
-            </div>
-            <form class="up-pick" data-pick="admin" data-up-admin hidden>
-                <label>{{ $x('upload.code_label') }}
-                    <input type="text" name="code" maxlength="9" pattern="[Ee][Vv]-[A-Za-z0-9]{6}" placeholder="EV-XXXXXX" autocomplete="off" spellcheck="false" required>
-                </label>
-                <button class="btn btn-ghost" type="submit">{{ $x('upload.code_button') }}</button>
-            </form>
-            <p class="up-msg" data-up-status role="status"></p>
-
-            <div class="slots" data-up-slots hidden>
-                @foreach ($slotNames as $slot => $label)
-                    <div class="slot" data-slot="{{ $slot }}" data-w="{{ $artwork_sizes[$slot]['width'] }}" data-h="{{ $artwork_sizes[$slot]['height'] }}" data-default="{{ $site_artwork[$slot] }}">
-                        <h3>{{ $label }}</h3>
-                        <span class="size-chip">{{ $sizeText($slot) }}</span>
-                        <div class="dz">
-                            <img class="dz-preview" src="{{ $site_artwork[$slot] }}" alt="{{ $label }} {{ $x('upload.preview_alt') }}">
-                            <div class="dz-hint">{{ $x('upload.recommended') }} <b>{{ $sizeText($slot) }}</b> · {{ $x('upload.formats') }}</div>
-                        </div>
-                        <p class="meta" data-meta></p>
-                        <label class="btn btn-purple">{{ $x('upload.choose') }}<input type="file" accept="image/png,image/jpeg,image/webp" data-upload-input></label>
-                        <button type="button" class="btn btn-ghost" data-remove hidden>{{ $x('upload.remove') }}</button>
-                    </div>
-                @endforeach
-            </div>
-        </div>
-
-        @if ($has('upload.foot'))
-            <div class="upload-foot">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
-                <span>{{ $lines('upload.foot') }}</span>
-            </div>
-        @endif
-    </div>
-</section>
+{{-- Brief E §4: the organizer/admin sign-in and artwork-upload block that sat here is gone. Admins and organizers
+     sign in from the header ("Admin / Organizer Login"); an event's pictures are uploaded in the organizer's event
+     page (Advanced settings), the site's pictures in the admin home page editor. --}}
 
 {{-- ---------- FAQ (answers are visible without JavaScript; the script turns them into an accordion) ---------- --}}
 @if (count($faq) > 0)
@@ -505,20 +442,16 @@
         <div class="org-card">
             <h3>{{ $x('organizer.card_title') }}</h3>
             @if ($has('organizer.card_text'))<p>{{ $x('organizer.card_text') }}</p>@endif
-            <div class="sizes">
-                @foreach ($slotNames as $slot => $label)
-                    <div><b>{{ $label }}</b><span>{{ $sizeText($slot) }}</span></div>
-                @endforeach
-            </div>
+            {{-- Brief E §10: no picture-size list here (owner: image-size options removed). --}}
             <a class="btn btn-purple" href="/organizers">{{ $x('organizer.cta') }}</a>
-            @if ($has('organizer.cta_upload'))<a class="btn btn-ghost" href="/#upload">{{ $x('organizer.cta_upload') }}</a>@endif
+            <a class="btn btn-ghost" href="/login?side=organizer">{{ $x('nav.portal_login') }}</a>
         </div>
     </div>
 </section>
 
-{{-- ---------- Footer strip (the first featured event's 1400x100 artwork, or the site's) ---------- --}}
+{{-- ---------- Footer strip (the admin's footer image from the admin home page editor — never an event's artwork) ---------- --}}
 <div class="footer-strip" aria-hidden="true">
-    <img src="{{ $artwork['footer'] }}" alt="" loading="lazy" data-art-slot="footer">
+    <img src="{{ $site_artwork['footer'] }}" alt="" loading="lazy" data-art-slot="footer">
 </div>
 
 <footer class="site">

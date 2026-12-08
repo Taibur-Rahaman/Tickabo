@@ -140,8 +140,8 @@
         $('loginPassword').value = '';
         try {
             S.token = null;
-            const r = await api('/auth/login', { method: 'POST', body: { email, password, token_name: 'organizer-application' } });
-            if (r.status !== 200) return banner(r.status === 429 ? 'Too many attempts. Wait a minute.' : 'Sign-in failed.', 'bad');
+            const r = await api('/auth/login', { method: 'POST', body: { email, password, portal: (window.TickaboSession && TickaboSession.portal ? TickaboSession.portal() : 'customer'), token_name: 'organizer-application' } });
+            if (r.status !== 200) return banner(r.status === 429 ? 'Too many attempts. Wait a minute.' : (r.status === 403 && r.data && r.data.message ? r.data.message : 'Sign-in failed.'), 'bad');
             const s = await TickaboSession.adopt(r.data);
             if (s.status !== 200) return signedOut(TickaboSession.refusal(s.status));
             await enter(s.token);

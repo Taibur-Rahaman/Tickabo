@@ -283,7 +283,7 @@ class PanelNavigationTest extends TestCase
         // PATCH-13: the page a visitor's browser loads is the login shell only: no nav, not even a hidden one.
         $anonymous = $this->page($this->ticketPath())->assertOk()->getContent();
         $this->assertNoNav($anonymous, 'anonymous on the account ticket page');
-        $this->assertSame(['/reset-password'], $this->anchors($anonymous), 'the shell links only to the reset page');
+        $this->assertSame(['/', '/reset-password'], $this->anchors($anonymous), 'the shell links only to the home page (logo) and the reset page');
         // The holder's signed-in page (what session.js mounts) carries the customer nav, hidden until shown.
         $html = $this->page($this->ticketPath(), $this->holder, null, true)->assertOk()->getContent();
         $this->assertSame('customer', $this->navArea($html));
@@ -295,7 +295,8 @@ class PanelNavigationTest extends TestCase
         $this->assertNoLinksInto(['/admin', '/organizer', '/refund-requests', '/scanner'], $html, 'account ticket page');
         // Rebase note: PR #31 (forgot-password) added a 'Forgot your password?' link to every sign-in shell,
         // so the account page now also carries /reset-password. It is shell content, not panel navigation.
-        $this->assertSame(['/account', '/', '/reset-password'], $this->anchors($html), 'the account + home + reset links are the links on the page');
+        // Brief E §2: the logo (home) in the header and in the sidebar, then the nav links, then the reset link.
+        $this->assertSame(['/', '/', '/account', '/', '/reset-password'], $this->anchors($html), 'the logo + account + home + reset links are the links on the page');
 
         // Unchanged from Task 24: with the holder's token this URL is the ticket itself. No panel links in it.
         $ticket = $this->page($this->ticketPath(), $this->holder)->assertOk()->getContent();
@@ -440,7 +441,7 @@ class PanelNavigationTest extends TestCase
 
     public function test_sign_out_revokes_the_token_and_returns_to_the_panel_sign_in(): void
     {
-        $token = $this->postJson('/api/auth/login', ['email' => $this->organizer->email, 'password' => 'password', 'token_name' => 'history'])
+        $token = $this->postJson('/api/auth/login', ['email' => $this->organizer->email, 'password' => 'password', 'token_name' => 'history', 'portal' => 'organizer'])
             ->assertOk()->json('token');
 
         $this->assertSame('organizer', $this->navArea($this->page(self::HISTORY, null, $token)->assertOk()->getContent()));
@@ -483,7 +484,7 @@ class PanelNavigationTest extends TestCase
         }
 
         $session = file_get_contents(public_path('panel-assets/session.js'));
-        $this->assertMatchesRegularExpression('/async signOut\(\) \{.*?revoke\(token\)/s', $session, 'signOut() revokes the token');
+        $this->assertMatchesRegularExpression('/async signOut\(\) \{.*?revoke\(s\.token\)/s', $session, 'signOut() revokes the token');
         $this->assertMatchesRegularExpression("/async function revoke\(token\) \{.*?'\/auth\/logout'.*?method: 'POST'.*?Authorization: 'Bearer ' \+ token/s", $session, 'the revoke is POST /auth/logout with the token in the header');
         $this->assertDoesNotMatchRegularExpression('/localStorage|sessionStorage|document\.cookie/', preg_replace('#/\*.*?\*/#s', '', $session), 'session.js never uses Web Storage or cookies');
 

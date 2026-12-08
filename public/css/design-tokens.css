@@ -10,11 +10,11 @@
  */
 :root {
   /* Brand (tokens.md §1) */
-  --color-primary: #101828;
-  --color-accent: #6941C6;
-  --color-accent-soft: #F4F3FF;
-  --color-background: #F8FAFC;
-  --color-surface: #FFFFFF;
+  --color-primary: var(--tk-primary, #101828);
+  --color-accent: var(--tk-accent, #6941C6);
+  --color-accent-soft: var(--tk-accent-soft, #F4F3FF);
+  --color-background: var(--tk-bg, #F8FAFC);
+  --color-surface: var(--tk-surface, #FFFFFF);
   --color-border: #E4E7EC;
   --color-text-muted: #667085;
 
@@ -81,7 +81,7 @@
   --radius-sm: 6px; --radius-md: 10px; --radius-lg: 16px;
   --shadow-card: 0 1px 3px rgba(16, 24, 40, .08);
   --shadow-elevated: 0 8px 24px rgba(16, 24, 40, .12);
-  --focus-ring: 0 0 0 3px #F4F3FF;
+  --focus-ring: 0 0 0 3px var(--tk-accent-soft, #F4F3FF);
 
   /* A4 ticket geometry (tokens.md §6, FINAL A4 SPEC) */
   --a4-width-mm: 210;

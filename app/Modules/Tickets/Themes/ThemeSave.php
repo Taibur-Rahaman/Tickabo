@@ -190,16 +190,19 @@ final class ThemeSave
     }
 
     /**
-     * The category names the picker offers for this event: the seeded classes, the event's own
-     * ticket type names, and any name that already has a saved design or background.
+     * Brief E §8: the category names the picker offers for this event are THIS event's own: its ticket type names,
+     * then any name that already has a saved design or background on this event. No other event's categories and no
+     * built-in list (General, VIP, VVIP, …) that the event does not have. An event with no ticket types yet offers
+     * General only, so the Studio can still show a preview.
      *
      * @return list<string>
      */
     public static function classNames(Event $event): array
     {
         $types = TicketType::query()->where('event_id', $event->id)->orderBy('created_at')->orderBy('id')->pluck('name');
+        $names = TicketThemes::classNames(is_array($event->ticket_theme_colors) ? $event->ticket_theme_colors : null, $types, seeded: false);
 
-        return TicketThemes::classNames(is_array($event->ticket_theme_colors) ? $event->ticket_theme_colors : null, $types);
+        return $names !== [] ? $names : ['General'];
     }
 
     /** The category a preview is rendered for: a name this event knows, else General. */

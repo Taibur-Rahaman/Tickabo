@@ -218,7 +218,8 @@ class AdminDashboardTest extends TestCase
         // website (ticket buying). The brand is the Home link and the header carries an explicit
         // Home link too; neither points into the panel.
         $html = $this->get('/admin')->assertOk()->getContent();
-        $this->assertStringContainsString('<a class="brand" href="/">Tickabo · Admin dashboard</a>', $html);
+        // Brief E §2: the shared brand (logo = Home link) in the header.
+        $this->assertMatchesRegularExpression('#<a class="tk-brand brand" href="/"[^>]*>#', $html);
         $this->assertStringContainsString('<a href="/">Home</a>', $html);
         $this->assertStringNotContainsString('href="/organizer', $html, 'no link into the organizer panel');
     }

@@ -62,19 +62,22 @@ final class AccountController
         // guest order happens only when the buyer verifies, never at registration.
         $this->sendVerificationEmailAfterResponse($user);
         $minutes = config('sanctum.expiration');
-        $token = $user->createToken('api', ['*'], $minutes ? now()->addMinutes((int) $minutes) : null);
+        // Brief E §5: a new account is a customer; its first token is a customer-portal token.
+        $token = $user->createToken('api', [\App\Modules\Identity\Support\Portal::ability(\App\Modules\Identity\Support\Portal::CUSTOMER)], $minutes ? now()->addMinutes((int) $minutes) : null);
 
         return response()->json([
             'data' => $this->profiles->present($user),
             'token' => $token->plainTextToken,
             'expires_at' => $token->accessToken->expires_at?->toIso8601String(),
+            'portal' => \App\Modules\Identity\Support\Portal::CUSTOMER,
         ], 201)->header('Cache-Control', 'no-store, private'); // PATCH-13: carries a token: never cached
     }
 
     /** The caller's own profile. Takes no user id: there is nothing to tamper with. */
     public function me(Request $request): JsonResponse
     {
-        return response()->json(['data' => $this->profiles->present($request->user())]);
+        // Brief E §5: which portal this sign-in is for (null for a token not tied to one).
+        return response()->json(['data' => $this->profiles->present($request->user()) + ['portal' => \App\Modules\Identity\Support\Portal::of($request)]]);
     }
 
     /**

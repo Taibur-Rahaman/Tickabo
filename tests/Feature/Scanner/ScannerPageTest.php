@@ -378,7 +378,8 @@ class ScannerPageTest extends TestCase
         }
 
         $css = file_get_contents(public_path('scanner-assets/app.css'));
-        foreach (['--primary: #101828', '--accent: #6941C6', '--accent-soft: #F4F3FF', '--bg: #F8FAFC', '--surface: #FFFFFF', 'backdrop-filter: saturate(180%) blur(20px)', 'Inter, "Tickabo Bangla", "Hind Siliguri"'] as $token) {
+        // Brief E §3: the brand colours come from the admin's /theme.css, with these defaults as the fallback.
+        foreach (['--primary: var(--tk-primary, #101828)', '--accent: var(--tk-accent, #6941C6)', '--accent-soft: var(--tk-accent-soft, #F4F3FF)', '--bg: var(--tk-bg, #F8FAFC)', '--surface: #FFFFFF', 'backdrop-filter: saturate(180%) blur(20px)', 'Inter, "Tickabo Bangla", "Hind Siliguri"'] as $token) {
             $this->assertStringContainsString($token, $css);
         }
         $this->assertDoesNotMatchRegularExpression('#https?://|@import#', $css, 'no font or style from another host');

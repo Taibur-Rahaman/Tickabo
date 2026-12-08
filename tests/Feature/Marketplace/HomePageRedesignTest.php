@@ -174,7 +174,9 @@ class HomePageRedesignTest extends TestCase
 
     // ---- Featured slider ----
 
-    public function test_slider_falls_back_to_the_next_three_upcoming_published_events_soonest_first(): void
+    // Brief E follow-up item 9: with no featured event picked, the Featured section shows nothing —
+    // it NEVER auto-fills with the next upcoming events, however many there are.
+    public function test_slider_shows_nothing_when_the_admin_picked_no_featured_event(): void
     {
         $this->event('Fourth', '+8 days');
         $this->event('Second', '+3 days');
@@ -182,15 +184,13 @@ class HomePageRedesignTest extends TestCase
         $this->event('Third', '+5 days');
         $this->event('Draft Soon', '+2 hours', ['status' => Event::STATUS_DRAFT]);
 
-        $slider = $this->slider($this->get('/?category=run')); // the slider ignores grid filters
-
-        $this->assertSame(3, substr_count($slider, 'data-slide '));
-        $this->assertMatchesRegularExpression('/First.*Second.*Third/s', $slider);
-        $this->assertStringNotContainsString('Fourth', $slider);
-        $this->assertStringNotContainsString('Draft Soon', $slider);
-        $this->assertStringContainsString('data-slide-prev', $slider);
-        $this->assertStringContainsString('data-slide-next', $slider);
-        $this->assertSame(3, substr_count($this->get('/')->getContent(), 'data-slide-dot='));
+        $html = $this->get('/?category=run')->assertOk()->getContent(); // the slider ignores grid filters
+        $this->assertStringNotContainsString('id="featured"', $html);
+        $this->assertStringNotContainsString('data-slider', $html);
+        // The events themselves are still listed in the grid — only the Featured section is empty.
+        foreach (['First', 'Second', 'Third', 'Fourth'] as $title) {
+            $this->assertStringContainsString($title, $html);
+        }
         // No auto-advance: the script has no timer for the slider.
         $this->assertStringNotContainsString('setInterval', (string) file_get_contents(public_path('marketplace-assets/home.js')));
     }
@@ -200,7 +200,14 @@ class HomePageRedesignTest extends TestCase
         $this->assertSame('', $this->slider($this->get('/')->assertOk()));
         $this->get('/')->assertDontSee('id="featured"', false);
 
+        // One upcoming event, but the admin picked nothing: still no Featured section.
         $one = $this->event('Only One', '+2 days');
+        $this->assertSame('', $this->slider($this->get('/')));
+        $this->get('/')->assertDontSee('id="featured"', false);
+        $this->assertStringContainsString('Only One', $this->grid($this->get('/')));
+
+        // Pick it, and the single slide appears.
+        HomepageContent::saveFeatured([$one->public_code], null);
         $slider = $this->slider($this->get('/'));
         $this->assertSame(1, substr_count($slider, 'data-slide '));
         $this->assertStringNotContainsString('data-slide-next', $slider); // nothing to step to
@@ -223,22 +230,26 @@ class HomePageRedesignTest extends TestCase
         foreach (['Middle', 'Picked Draft', 'Picked Past'] as $absent) {
             $this->assertStringNotContainsString($absent, $slider);
         }
-        // The page's pictures follow the FIRST featured event.
-        $this->get('/')->assertSee('data-featured-code="'.$late->public_code.'"', false);
+        // Brief E §4: the upload panel (which carried data-featured-code) is gone from the page.
+        $this->get('/')->assertDontSee('data-featured-code=', false);
 
         // A pick that becomes showable appears without anyone touching the list.
         $draft->forceFill(['status' => Event::STATUS_PUBLISHED])->save();
         $this->assertMatchesRegularExpression('/Latest.*Picked Draft.*Soonest/s', $this->slider($this->get('/')));
 
-        // When no pick can be shown any more, the slider is automatic again.
+        // When no pick can be shown any more, the Featured section shows nothing — never the next upcoming events.
         HomepageContent::saveFeatured([$past->public_code], null);
-        $this->assertMatchesRegularExpression('/Soonest.*Picked Draft.*Middle/s', $this->slider($this->get('/')));
+        $this->assertSame('', $this->slider($this->get('/')));
+        $this->get('/')->assertDontSee('id="featured"', false);
+        // The events are still in the grid.
         $this->assertStringContainsString($mid->public_code, $this->get('/')->getContent());
     }
 
     public function test_featured_and_upcoming_sections_can_be_switched_off(): void
     {
-        $this->event('Visible Event', '+2 days', ['category' => 'concert']);
+        $visible = $this->event('Visible Event', '+2 days', ['category' => 'concert']);
+        // Item 9: the slider only shows an admin pick, so pick this event for the section-on checks below.
+        HomepageContent::saveFeatured([$visible->public_code], null);
 
         HomepageContent::saveSections(['featured' => false], null);
         $html = $this->get('/')->assertOk()->getContent();
@@ -398,7 +409,11 @@ class HomePageRedesignTest extends TestCase
 
     // ---- Artwork on the home page ----
 
-    public function test_homepage_artwork_comes_from_the_first_featured_event_or_the_site_images(): void
+    // Brief E follow-up item 9: every home page image has ONE owner. The hero picture, the footer
+    // strip and the subscribe box are the site's own images (an admin's upload, else the built-in
+    // picture); a featured event's artwork never overrides them. The featured slide shows the picked
+    // event's own banner, and each event card shows that event's own banner.
+    public function test_homepage_images_belong_to_their_own_owner_and_never_cascade(): void
     {
         $this->get('/')->assertOk()
             ->assertSee('src="'.ArtworkStore::builtInUrl('header').'" alt="" width="1400" height="560" data-art-slot="header"', false)
@@ -409,20 +424,48 @@ class HomePageRedesignTest extends TestCase
         $second = $this->event('Later', '+4 days');
         $first->forceFill([
             'artwork_header_path' => 'event-artwork/'.$first->id.'/header/'.str_repeat('a', 32).'.jpg',
+            'artwork_footer_path' => 'event-artwork/'.$first->id.'/footer/'.str_repeat('a', 32).'.jpg',
             'artwork_promo_path' => 'event-artwork/'.$first->id.'/promo/'.str_repeat('b', 32).'.png',
         ])->save();
-        $second->forceFill(['artwork_footer_path' => 'event-artwork/'.$second->id.'/footer/'.str_repeat('c', 32).'.jpg'])->save();
+        $second->forceFill([
+            'artwork_header_path' => 'event-artwork/'.$second->id.'/header/'.str_repeat('c', 32).'.jpg',
+            'artwork_footer_path' => 'event-artwork/'.$second->id.'/footer/'.str_repeat('c', 32).'.jpg',
+            'artwork_promo_path' => 'event-artwork/'.$second->id.'/promo/'.str_repeat('d', 32).'.png',
+        ])->save();
 
+        // The admin picks the soonest event as featured — the only way it reaches the slider.
+        HomepageContent::saveFeatured([$first->public_code], null);
         $html = $this->get('/')->assertOk()->getContent();
 
-        $this->assertStringContainsString('<img class="main" src="'.url('/artwork/'.$first->public_code.'/header').'?v=', $html);
-        $this->assertStringContainsString('<div class="p-img"><img src="'.url('/artwork/'.$first->public_code.'/promo').'?v=', $html);
-        // No footer upload on the first featured event: the site image, not another event's footer.
+        // The featured slide shows the picked event's own banner (the organizer's upload).
+        $slider = $this->slider($this->get('/'));
+        $this->assertStringContainsString('<img src="'.url('/artwork/'.$first->public_code.'/header').'?v=', $slider);
+        $this->assertStringNotContainsString(url('/artwork/'.$second->public_code.'/header'), $slider);
+
+        // Brief E §9: the hero is the site's picture, never a published event's banner.
+        $this->assertStringNotContainsString('<img class="main" src="'.url('/artwork/'.$first->public_code.'/header'), $html);
+        $this->assertStringContainsString('<img class="main" src="'.ArtworkStore::builtInUrl('header').'"', $html);
+        // The footer strip is the site's image, not the featured event's footer artwork…
         $this->assertStringContainsString('src="'.ArtworkStore::builtInUrl('footer').'" alt="" loading="lazy" data-art-slot="footer"', $html);
-        $this->assertStringContainsString('data-featured-code="'.$first->public_code.'"', $html);
-        // The event's own card uses its own promo picture.
-        $this->assertSame(1, preg_match('#<article class="card[^>]*>(?:(?!</article>).)*?Soonest.*?</article>#s', $html, $card));
-        $this->assertStringContainsString('<img src="'.url('/artwork/'.$first->public_code.'/promo').'?v=', $card[0]);
+        $this->assertStringNotContainsString('src="'.url('/artwork/'.$first->public_code.'/footer'), $html);
+        $this->assertStringNotContainsString('src="'.url('/artwork/'.$second->public_code.'/footer'), $html);
+        // …and the subscribe box ("New events, Don't miss out!") is the site's own promo image,
+        // never the featured event's banner.
+        $this->assertStringContainsString('<div class="p-img"><img src="'.ArtworkStore::builtInUrl('promo').'" alt="" loading="lazy" data-art-slot="promo">', $html);
+        $this->assertStringNotContainsString('<div class="p-img"><img src="'.url('/artwork/'.$first->public_code.'/promo'), $html);
+
+        // Each event's own card uses its own promo picture — never the site's, never another event's.
+        foreach ([$first, $second] as $event) {
+            $this->assertSame(1, preg_match('#<article class="card[^>]*>(?:(?!</article>).)*?'.$event->title.'.*?</article>#s', $html, $card));
+            $this->assertStringContainsString('<img src="'.url('/artwork/'.$event->public_code.'/promo').'?v=', $card[0]);
+        }
+
+        // With the pick cleared, the Featured section shows nothing — the events stay in the grid.
+        HomepageContent::saveFeatured([], null);
+        $html = $this->get('/')->assertOk()->getContent();
+        $this->assertStringNotContainsString('id="featured"', $html);
+        $this->assertStringContainsString('Soonest', $html);
+        $this->assertStringContainsString('Later', $html);
     }
 
     // ---- Header, menu, mobile ----
@@ -493,29 +536,32 @@ class HomePageRedesignTest extends TestCase
         $html = $this->get('/')->assertOk()->getContent();
         $this->assertSame(1, preg_match('#<section class="block wrap" id="organizer".*?</section>#s', $html, $m));
         $this->assertStringContainsString('<a class="btn btn-purple" href="/organizers">আয়োজক হিসেবে যোগ দিন →</a>', $m[0]);
-        foreach (['সহজ ইভেন্ট তৈরি ও ব্যবস্থাপনা', 'নিজস্ব টিকিট ডিজাইন ও QR চেক-ইন', 'রিয়েল-টাইম বিক্রির রিপোর্ট', '1400 × 560 px', '1400 × 100 px', '1600 × 1000 px'] as $text) {
+        foreach (['সহজ ইভেন্ট তৈরি ও ব্যবস্থাপনা', 'নিজস্ব টিকিট ডিজাইন ও QR চেক-ইন', 'রিয়েল-টাইম বিক্রির রিপোর্ট'] as $text) {
             $this->assertStringContainsString($text, $m[0]);
+        }
+        // Brief E §10: no picture-size list on the page.
+        foreach (['1400 × 560 px', '1400 × 100 px', '1600 × 1000 px'] as $size) {
+            $this->assertStringNotContainsString($size, $m[0]);
         }
         $this->assertDoesNotMatchRegularExpression('/[৳%]|\d+\s?(?:taka|tk|bdt)/iu', strip_tags($m[0]), 'no amount in the organizer panel');
         $this->assertStringNotContainsString('<form', $m[0], 'no sample form: the live flow is /organizers');
     }
 
-    public function test_upload_section_shows_a_sign_in_prompt_not_upload_controls_to_visitors(): void
+    /** Brief E §4: the middle admin/organizer sign-in + upload block is gone; ONE combined login sits in the header. */
+    public function test_the_middle_login_block_is_gone_and_the_header_has_the_combined_login(): void
     {
         $html = $this->get('/')->assertOk()->getContent();
 
-        $this->assertStringContainsString('<div class="up-signin" data-up-signin>', $html);
-        $this->assertStringContainsString('<a href="/account">অ্যাকাউন্ট পাতায় যান →</a>', $html);
-        $this->assertStringContainsString('<div class="up-work" data-up-work hidden>', $html);
-        $this->assertStringContainsString('<form class="up-login" data-up-login hidden>', $html);
-        foreach (['1400 × 560 px', '1400 × 100 px', '1600 × 1000 px'] as $size) {
-            $this->assertStringContainsString($size, $html);
+        foreach (['id="upload"', 'data-up-signin', 'data-up-login', 'data-up-work', 'data-role="admin"', '1400 × 560 px'] as $gone) {
+            $this->assertStringNotContainsString($gone, $html);
         }
-        $this->assertStringNotContainsString('ticket-theme/banner', $html);
-        // The script talks to the real artwork endpoints and shows the size note from the picture's real size.
+        $this->assertSame(1, preg_match('#<header class="site">.*?</header>#s', $html, $header));
+        $this->assertStringContainsString('href="/login"', $header[0], 'the one Admin / Organizer Login entry is in the header');
+        $this->assertStringContainsString('অ্যাডমিন / অর্গানাইজার লগইন', $header[0]);
+        $this->assertStringNotContainsString('/admin', $html, 'no admin address anywhere on the page');
         $js = (string) file_get_contents(public_path('marketplace-assets/home.js'));
-        foreach (["'/organizer/events'", "'/admin/events/'", "'/artwork/'", 'naturalWidth', 'URL.createObjectURL', "T('upload.msg_size_ok')"] as $needle) {
-            $this->assertStringContainsString($needle, $js);
+        foreach (["'/organizer/events'", "'/admin/events/'", "token_name: 'homepage-artwork'"] as $needle) {
+            $this->assertStringNotContainsString($needle, $js);
         }
         $this->assertStringNotContainsString('localStorage', $js);
         $this->assertStringNotContainsString('sessionStorage', $js);

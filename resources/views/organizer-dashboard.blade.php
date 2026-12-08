@@ -7,7 +7,7 @@
     <title>Tickabo · Organizer</title>
     {{-- Phase 4 wholesale organizer dashboard (Brief B §3B): the new dashboard from the approved
          tickabo-organizer-dashboard-sample (v5) — sidebar, top bar, KPI cards, 30-day sales,
-         ticket categories, events, recent orders, gate scan activity, the 7-step Create Event
+         ticket categories, events, recent orders, gate scan activity, the 5-step Create Event
          wizard — replacing the Phase 3.3 shell. Non-secret runtime config only. Everything
          shown after sign-in comes from the authenticated /api/organizer/* endpoints, which read
          the same records (and the same SalesReadModel) as the admin console. No sample data.
@@ -33,6 +33,7 @@
     <link rel="stylesheet" href="/panel-assets/nav.css">
     <script src="/panel-assets/nav.js" defer></script>
     <script src="/organizer-assets/dashboard.js?v={{ $assetVersion }}" defer></script>
+    @include('partials.theme')
 </head>
 <body>
 {{-- The bar is the sign-in shell's header; once signed in the console's sidebar and top bar take over (console.css). --}}
@@ -41,7 +42,7 @@
         {{-- Owner rule (2026-11-30): Home takes the user back to the main website (ticket
              buying). The brand is the Home link, and the header carries an explicit Home link
              too; dashboard.js must not hijack either back into the panel. --}}
-        <a class="brand" id="homeLink" href="/">Tickabo <span class="pill">Organizer</span></a>
+        @include('partials.brand', ['page' => 'Organizer', 'brandId' => 'homeLink'])
         <div class="bar-right">
             <a id="homeNavLink" href="/">Home</a>
             <span id="who" class="muted small"></span>
@@ -156,7 +157,8 @@
                 </div>
                 <div class="card" id="categoriesCard">
                     <h2>{{ __('panel.ticket_categories') }}</h2>
-                    <p class="muted small">What is actually set up on your events. Category designs live in the Ticket Design Studio.</p>
+                    {{-- Brief E §8: the picked event's own categories only. --}}
+                    <label class="small">Event <select id="catEvent" class="input" aria-label="Event for ticket categories"></select></label>
                     <div id="categoryList"><div class="skel skel-line"></div></div>
                 </div>
             </div>
@@ -209,38 +211,46 @@
             </div>
         </div>
 
-        {{-- ============ Create Event: the 7-step wizard. Steps 1–2 here create the draft; steps 2 (gates) to 7 continue on the event's page. --}}
+        {{-- ============ Create Event (Brief E §10): five steps in order — 1 Basic info (here), then on the event's page
+             2 Tickets, 3 Gates (add a gate, pick which tickets use it), 4 Payment, 5 Review & publish. Extra options
+             stay folded under "Advanced settings". --}}
         <div class="page" data-page="create" hidden>
             <div class="page-head"><h1>{{ __('panel.create_event') }}</h1></div>
             <ol class="steps" aria-label="Create Event steps">
-                <li aria-current="step">Basic Information</li><li aria-current="step">Date &amp; Venue</li><li>Artwork &amp; Media</li><li>Ticket Types</li><li>Ticket Design</li><li>Settings</li><li>Preview &amp; Publish</li>
+                <li aria-current="step">1 · Basic info</li><li>2 · Tickets</li><li>3 · Gates</li><li>4 · Payment</li><li>5 · Review &amp; publish</li>
             </ol>
             <form id="createForm" class="card grid" autocomplete="off">
-                <h2 class="span">1 · Basic information</h2>
+                <h2 class="span">Step 1 · Basic info</h2>
                 <label id="createOrgRow" hidden>Organizer <select id="createOrg" class="input"></select></label>
-                <label>Title <input id="createTitle" class="input" type="text" maxlength="200" required></label>
-                {{-- OD-046: where the event is listed on the public home page. The list is Event::CATEGORIES. --}}
-                <label>Category (optional)
-                    <select id="createCategory" class="input">
-                        <option value="">No category</option>
-                        @foreach (\App\Modules\Events\Models\Event::CATEGORIES as $category)
-                            <option value="{{ $category }}">{{ ucfirst($category) }}</option>
-                        @endforeach
-                    </select>
-                </label>
-                <h2 class="span">2 · Date &amp; venue</h2>
-                <label>Venue <input id="createVenue" class="input" type="text" maxlength="200"></label>
+                <label class="span">Event name <input id="createTitle" class="input" type="text" maxlength="200" placeholder="e.g. Dhaka Winter Music Night" required></label>
                 <label>Starts <input id="createStarts" class="input" type="datetime-local" required></label>
                 <label>Ends <input id="createEnds" class="input" type="datetime-local" required></label>
-                <p class="muted small span">Times are in this device's time zone. Saved as a draft: nobody can see or buy it yet, and an approval request is filed automatically. Next you add gates and entry rules, artwork, ticket types, the ticket design and settings, then preview and publish.</p>
-                <div class="actions span"><button class="btn primary" type="submit">Create draft and continue</button></div>
+                <label class="span">Venue <input id="createVenue" class="input" type="text" maxlength="200" placeholder="e.g. Bangabandhu International Conference Center, Dhaka"></label>
+                <details class="advanced span">
+                    <summary>Advanced settings</summary>
+                    <div class="advanced-body">
+                        {{-- OD-046: where the event is listed on the public home page. The list is Event::CATEGORIES. --}}
+                        <label>Home page category (optional)
+                            <select id="createCategory" class="input">
+                                <option value="">No category</option>
+                                @foreach (\App\Modules\Events\Models\Event::CATEGORIES as $category)
+                                    <option value="{{ $category }}">{{ ucfirst($category) }}</option>
+                                @endforeach
+                            </select>
+                        </label>
+                    </div>
+                </details>
+                <p class="muted small span">Saved as a draft: nobody can see it or buy tickets yet. Next: add your tickets.</p>
+                <div class="actions span"><button class="btn primary" type="submit">Save and go to step 2</button></div>
             </form>
         </div>
 
         {{-- ============ Ticket types / Studio / Attendees / QR check-in: pick an event, open its section --}}
         <div class="page" data-page="types" hidden>
-            <div class="page-head"><div><h1>{{ __('panel.ticket_types') }}</h1><p class="muted">Ticket categories (General, VIP, …) live on each event: price, quantity, max per order and sale window.</p></div></div>
-            <div class="card table-card scroll"><table class="table"><thead><tr><th>Event</th><th>Category</th><th class="num">Price</th><th class="num">Sold / total</th><th></th></tr></thead><tbody id="typesOverviewBody"></tbody></table></div>
+            {{-- Brief E §8: one event at a time — only the picked event's own ticket categories are listed. --}}
+            <div class="page-head"><div><h1>{{ __('panel.ticket_types') }}</h1><p class="muted">Pick an event to see its ticket categories (price, how many, how many sold).</p></div></div>
+            <form class="filters" autocomplete="off" id="typesEventForm"><label>Event <select id="typesEvent" class="input"></select></label></form>
+            <div class="card table-card scroll"><table class="table"><thead><tr><th>Category</th><th class="num">Price</th><th class="num">Sold / total</th><th></th></tr></thead><tbody id="typesOverviewBody"></tbody></table></div>
         </div>
 
         <div class="page" data-page="studio" hidden>
@@ -392,12 +402,12 @@
             <span id="evStatus" class="pill"></span>
         </p>
         <p id="evMeta" class="lead muted"></p>
-        {{-- The 7-step Create Event wizard continues here after the draft is created (?wizard=…). Each step opens the
+        {{-- Brief E §10: the Create Event steps continue here after step 1 (?wizard=…), in order. Each step opens the
              tab that does it, all on existing endpoints; Back / Next move between them. Shown only in wizard mode. --}}
         <div class="wizard" id="wizard" hidden>
             <b>Create Event</b>
             <ol class="steps" id="wizardSteps" aria-label="Create Event steps">
-                <li class="done">Basic Information</li><li data-step="gates">Date &amp; Venue · gates</li><li data-step="artwork">Artwork &amp; Media</li><li data-step="types">Ticket Types</li><li data-step="theme">Ticket Design</li><li data-step="gateways">Settings</li><li data-step="publish">Preview &amp; Publish</li>
+                <li class="done">1 · Basic info</li><li data-step="types">2 · Tickets</li><li data-step="gates">3 · Gates</li><li data-step="gateways">4 · Payment</li><li data-step="publish">5 · Review &amp; publish</li>
             </ol>
             <p id="wizardHint" class="muted small"></p>
             <div class="actions"><button id="wizardBack" class="btn" type="button">Back</button><span><button id="wizardExit" class="btn ghost" type="button">Leave the wizard</button> <button id="wizardNext" class="btn primary" type="button">Next</button></span></div>
@@ -408,8 +418,34 @@
         <div class="card" id="publishCard">
             <h2>Publishing</h2>
             <p id="publishStatus" class="muted small"></p>
+            {{-- Brief E follow-up item 8: step 5 (Review & publish) as a checklist a beginner can read.
+                 The four rows are filled in by dashboard.js (renderPublishChecklist) from the same data
+                 the wizard steps write; each row shows what is ready or exactly what is still missing. --}}
+            <ul id="publishChecklist" class="checklist" aria-label="Before you publish" hidden>
+                <li data-check="tickets"><span class="mark" aria-hidden="true"></span><b>Tickets</b> <span class="check-state">Checking…</span></li>
+                <li data-check="gates"><span class="mark" aria-hidden="true"></span><b>Gates</b> <span class="check-state">Checking…</span></li>
+                <li data-check="payment"><span class="mark" aria-hidden="true"></span><b>Payment</b> <span class="check-state">Checking…</span></li>
+                <li data-check="approval"><span class="mark" aria-hidden="true"></span><b>Approval</b> <span class="check-state">Checking…</span></li>
+            </ul>
             <div id="publishActions" class="actions"></div>
         </div>
+        <nav id="tabs" class="tabs" aria-label="Event sections">
+            <button type="button" class="tab" data-tab="types">Tickets</button>
+            <button type="button" class="tab" data-tab="gates">Gates</button>
+            <button type="button" class="tab" data-tab="codes">Gate codes</button>
+            <button type="button" class="tab" data-tab="gateways">Payment</button>
+            <button type="button" class="tab" data-tab="orders">Orders</button>
+            <button type="button" class="tab" data-tab="scans">Scans</button>
+        </nav>
+        {{-- Brief E §10: extra options, folded so the main steps stay simple. --}}
+        <details class="advanced" id="advancedSettings">
+            <summary>Advanced settings</summary>
+            <div class="advanced-body">
+                <nav class="tabs" aria-label="Advanced settings">
+                    <button type="button" class="tab" data-tab="staff">Staff</button>
+                    <button type="button" class="tab" data-tab="artwork">Pictures</button>
+                    <button type="button" class="tab" data-tab="theme">Ticket design</button>
+                </nav>
         {{-- OD-046: the event's home page category. Saved through the existing PATCH /api/organizer/events/{event}. --}}
         <form id="categoryForm" class="card inline" autocomplete="off">
             <label>Home page category
@@ -421,25 +457,15 @@
                 </select>
             </label>
             <button class="btn" type="submit">Save category</button>
-            <span class="muted small">Decides which category filter on the public home page shows this event. With no category it is listed under all events only.</span>
+            <span class="muted small">Which filter on the home page shows this event. With no category it shows under All events only.</span>
         </form>
+            </div>
+        </details>
 
-        <nav id="tabs" class="tabs" aria-label="Event sections">
-            <button type="button" class="tab" data-tab="types">Ticket types</button>
-            <button type="button" class="tab" data-tab="gates">Gates</button>
-            <button type="button" class="tab" data-tab="codes">Gate Codes</button>
-            <button type="button" class="tab" data-tab="staff">Staff</button>
-            <button type="button" class="tab" data-tab="orders">Orders &amp; tickets</button>
-            <button type="button" class="tab" data-tab="scans">Scans</button>
-            <button type="button" class="tab" data-tab="artwork">Artwork &amp; media</button>
-            <button type="button" class="tab" data-tab="theme">Ticket theme</button>
-            <button type="button" class="tab" data-tab="gateways">Payment gateways</button>
-        </nav>
-
-        {{-- ticket types --}}
         {{-- ticket types --}}
         <div class="panel" id="panel-types" hidden>
-            <h2>Ticket types</h2>
+            <h2>Tickets</h2>
+            <p class="muted small">Each ticket category (for example General and VIP) with its price and how many you sell.</p>
             <p id="typesTotals" class="muted small"></p>
             <div class="scroll">
                 <table class="table">
@@ -461,15 +487,20 @@
                 </div>
             </form>
             <form id="typeForm" class="card grid" autocomplete="off">
-                <h3 class="span">Add a ticket type</h3>
-                <label>Name <input id="typeName" class="input" type="text" maxlength="100" required></label>
+                <h3 class="span">Add a ticket category</h3>
+                <label>Name <input id="typeName" class="input" type="text" maxlength="100" placeholder="e.g. General or VIP" required></label>
                 <label>Price (৳, 0 for free) <input id="typePrice" class="input" type="number" min="0" step="0.01" required></label>
-                <label>Quantity <input id="typeTotal" class="input" type="number" min="1" step="1" required></label>
-                <label>Max per order <input id="typeMax" class="input" type="number" min="1" step="1" placeholder="Default"></label>
-                <label>Sale starts <input id="typeStarts" class="input" type="datetime-local"></label>
-                <label>Sale ends <input id="typeEnds" class="input" type="datetime-local"></label>
-                <p class="muted small span">A ticket type needs sale dates before its event can go on sale.</p>
-                <div class="actions span"><button class="btn primary" type="submit">Add ticket type</button></div>
+                <label>How many tickets <input id="typeTotal" class="input" type="number" min="1" step="1" required></label>
+                <details class="advanced span">
+                    <summary>Advanced settings</summary>
+                    <div class="advanced-body grid">
+                        <label>Max per order <input id="typeMax" class="input" type="number" min="1" step="1" placeholder="Default"></label>
+                        <label>Sale starts <input id="typeStarts" class="input" type="datetime-local"></label>
+                        <label>Sale ends <input id="typeEnds" class="input" type="datetime-local"></label>
+                        <p class="muted small span">Leave the sale dates empty to sell from now until the event starts.</p>
+                    </div>
+                </details>
+                <div class="actions span"><button class="btn primary" type="submit">Add ticket category</button></div>
             </form>
         </div>
 
@@ -483,38 +514,44 @@
                     <tbody id="gatesBody"></tbody>
                 </table>
             </div>
-            {{-- OD-049 (Phase 3A lane): which gate admits which ticket category. Read-only here; assignment is not built
-                 in this patch. An event cannot publish until every category has a gate. --}}
-            <h3>Gates by ticket category</h3>
-            <div class="scroll">
-                <table class="table">
-                    <thead><tr><th>Ticket category</th><th>Gates</th></tr></thead>
-                    <tbody id="bindingsBody"></tbody>
-                </table>
-            </div>
-            <p id="bindingsInfo" class="muted small"></p>
             <form id="gateForm" class="card inline" autocomplete="off">
-                <label>New gate <input id="gateName" class="input" type="text" maxlength="100" placeholder="e.g. North entrance" required></label>
+                <label>New gate <input id="gateName" class="input" type="text" maxlength="100" placeholder="e.g. Main Gate" required></label>
                 <button class="btn primary" type="submit">Add gate</button>
             </form>
+            {{-- Brief E §6 / OD-049: which gate lets in which ticket category. Every category needs at least one gate
+                 before the event can be published. Ticking one gate for several categories is the organizer's
+                 permission for that gate's staff to scan all of them. The gate's name is printed on the ticket. --}}
+            <div class="card" id="assignCard">
+                <h3>Which tickets use which gate</h3>
+                <p class="muted small">Tick the gate(s) for each ticket category. Staff at a gate can only scan the categories ticked for that gate.</p>
+                <form id="assignForm" autocomplete="off">
+                    <div id="assignGrid" class="assign-grid"></div>
+                    <p id="bindingsInfo" class="muted small" role="status"></p>
+                    <div class="actions">
+                        <button id="assignAllBtn" class="btn" type="button" hidden></button>
+                        <button id="assignSave" class="btn primary" type="submit">Save gates</button>
+                    </div>
+                </form>
+            </div>
         </div>
 
         {{-- gate codes --}}
         <div class="panel" id="panel-codes" hidden>
-            <h2>Gate Codes</h2>
-            <p class="muted small">One code per gate. Give it to the people scanning there: they sign in on the scanner and type it once. A new code for a gate replaces the old one for new joins.</p>
+            <h2>Gate codes</h2>
+            <p class="muted small">One code per gate. Give it to the people scanning there: they sign in on the scanner and type it once. You can see and copy a gate's code here at any time. A new code for a gate replaces the old one.</p>
+            {{-- Kept for the moment right after issuing (the new code, highlighted); the table below always shows it too. --}}
             <div id="codeReveal" class="card reveal" hidden>
-                <p class="small">Gate Code for <strong id="codeRevealGate"></strong>. It is shown once, so copy it now.</p>
+                <p class="small">New code for <strong id="codeRevealGate"></strong>:</p>
                 <p id="codeRevealCode" class="code mono"></p>
                 <p class="small muted">Scanner: <span id="codeRevealUrl" class="mono"></span></p>
                 <div class="actions">
                     <button id="codeCopyBtn" class="btn" type="button">Copy code</button>
-                    <button id="codeHideBtn" class="btn ghost" type="button">Done</button>
+                    <button id="codeHideBtn" class="btn ghost" type="button">Close</button>
                 </div>
             </div>
             <div class="scroll">
                 <table class="table">
-                    <thead><tr><th>Gate</th><th>Status</th><th>Expires</th><th class="num">Joined</th><th>Issued</th><th></th></tr></thead>
+                    <thead><tr><th>Gate</th><th>Code</th><th>Status</th><th>Expires</th><th class="num">Joined</th><th>Issued</th><th></th></tr></thead>
                     <tbody id="codesBody"></tbody>
                 </table>
             </div>
@@ -654,23 +691,23 @@
 
         {{-- artwork & media (OD-046): the event's own three images, on the existing organizer artwork endpoints. --}}
         <div class="panel" id="panel-artwork" hidden>
-            <h2>Artwork &amp; media</h2>
+            <h2>Pictures</h2>
             <div class="for-event"><b>Uploading for this event only</b><p class="muted small" id="artworkFor"></p></div>
             <div class="slots">
-                <form class="slot" data-slot="header" autocomplete="off"><div class="slot-art" id="artHeader"><b>Header artwork</b><span class="muted small">Event page hero image</span></div><span class="size" id="artHeaderSize"></span><input class="input" type="file" accept="image/png,image/jpeg" aria-label="Header artwork"><div class="actions"><button class="btn primary" type="submit">Upload</button><button class="btn ghost" type="button" data-remove hidden>Remove</button></div></form>
-                <form class="slot" data-slot="footer" autocomplete="off"><div class="slot-art" id="artFooter"><b>Footer strip</b><span class="muted small">Thin banner under the ticket</span></div><span class="size" id="artFooterSize"></span><input class="input" type="file" accept="image/png,image/jpeg" aria-label="Footer strip"><div class="actions"><button class="btn primary" type="submit">Upload</button><button class="btn ghost" type="button" data-remove hidden>Remove</button></div></form>
-                <form class="slot" data-slot="promo" autocomplete="off"><div class="slot-art" id="artPromo"><b>Promo poster</b><span class="muted small">Share &amp; social artwork</span></div><span class="size" id="artPromoSize"></span><input class="input" type="file" accept="image/png,image/jpeg" aria-label="Promo poster"><div class="actions"><button class="btn primary" type="submit">Upload</button><button class="btn ghost" type="button" data-remove hidden>Remove</button></div></form>
+                <form class="slot" data-slot="header" autocomplete="off"><div class="slot-art" id="artHeader"><b>Header artwork</b><span class="muted small">Event page hero image</span></div><input class="input" type="file" accept="image/png,image/jpeg" aria-label="Header artwork"><div class="actions"><button class="btn primary" type="submit">Upload</button><button class="btn ghost" type="button" data-remove hidden>Remove</button></div></form>
+                <form class="slot" data-slot="footer" autocomplete="off"><div class="slot-art" id="artFooter"><b>Footer strip</b><span class="muted small">Thin banner under the ticket</span></div><input class="input" type="file" accept="image/png,image/jpeg" aria-label="Footer strip"><div class="actions"><button class="btn primary" type="submit">Upload</button><button class="btn ghost" type="button" data-remove hidden>Remove</button></div></form>
+                <form class="slot" data-slot="promo" autocomplete="off"><div class="slot-art" id="artPromo"><b>Promo poster</b><span class="muted small">Share &amp; social artwork</span></div><input class="input" type="file" accept="image/png,image/jpeg" aria-label="Promo poster"><div class="actions"><button class="btn primary" type="submit">Upload</button><button class="btn ghost" type="button" data-remove hidden>Remove</button></div></form>
             </div>
-            <p class="muted small">PNG or JPG. Keep key text inside the centre safe area so nothing is clipped when the window is resized. A picture shows publicly once the event is published.</p>
+            <p class="muted small">PNG or JPG. Keep important text in the middle of the picture. A picture shows publicly once the event is published.</p>
         </div>
 
         {{-- ticket theme --}}
         <div class="panel" id="panel-theme" hidden>
-            <h2>Ticket theme</h2>
-            <p class="muted small">How this event's tickets look — one design per ticket category, so VIP buyers see the VIP design and General buyers the General one. Saving a design changes that category only; other categories keep theirs. It changes the look only, for tickets already issued too. The QR code never changes.</p>
-            <form id="themeForm" class="stack" autocomplete="off">
+            <h2>Ticket design</h2>
+            <p class="muted small">How this event's tickets look. Each ticket category has its own design. The Tickabo team sets the designs: ask them if you want a change. Here you can see each category's ticket.</p>
+            <form id="themeForm" class="stack" autocomplete="off" hidden>
                 <label>Ticket category <select id="themeClass" class="input" aria-label="Ticket category"></select></label>
-                <label>Or a new category name <input id="themeClassCustom" class="input" type="text" maxlength="100" placeholder="e.g. Student" aria-label="New category name"></label>
+                <label hidden>Or a new category name <input id="themeClassCustom" class="input" type="text" maxlength="100" placeholder="e.g. Student" aria-label="New category name"></label>
                 <p id="themeClassSaved" class="muted small"></p>
                 <div id="themeChoices" class="choices" role="radiogroup" aria-label="Theme"></div>
                 <div id="themeCustom" class="card grid" hidden>
@@ -680,7 +717,8 @@
                 </div>
                 <div class="actions"><button class="btn primary" type="submit">Save theme</button></div>
             </form>
-            <form id="bannerForm" class="card stack" autocomplete="off">
+            <label class="stack">Ticket category <select id="themePreviewClass" class="input" aria-label="Ticket category to preview"></select></label>
+            <form id="bannerForm" class="card stack" autocomplete="off" hidden>
                 <h3>Banner or logo</h3>
                 <p id="bannerInfo" class="muted small"></p>
                 <input id="bannerFile" class="input" type="file" accept="image/png,image/jpeg,image/webp" aria-label="Banner image">
@@ -690,19 +728,19 @@
                 </div>
             </form>
             <h3>Preview</h3>
-            <p class="muted small">The preview shows the category picked above.</p>
+            <p class="muted small">The preview shows the ticket category picked above.</p>
             <iframe id="themePreview" class="preview" sandbox="" title="Ticket preview"></iframe>
         </div>
 
         {{-- payment gateways --}}
         <div class="panel" id="panel-gateways" hidden>
-            <h2>Payment gateways</h2>
-            <p class="muted small">Which payment methods buyers can use for this event. An event with paid tickets needs at least one before it can go on sale.</p>
+            <h2>Payment</h2>
+            <p class="muted small">How buyers pay for this event. An event with paid tickets needs at least one payment method before it can go on sale.</p>
             <p id="gatewaysOffered" class="small"></p>
             <form id="gatewaysForm" class="card stack" autocomplete="off">
                 <div id="gatewaysChoices" class="stack"></div>
                 <p id="gatewaysNote" class="muted small" hidden></p>
-                <div class="actions"><button id="gatewaysSave" class="btn primary" type="submit">Save payment gateways</button></div>
+                <div class="actions"><button id="gatewaysSave" class="btn primary" type="submit">Save payment methods</button></div>
             </form>
         </div>
     </section>

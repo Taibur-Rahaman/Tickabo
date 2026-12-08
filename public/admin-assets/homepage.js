@@ -233,7 +233,6 @@
     /** One upload card. cfg: { name, info, onUpload(file) -> response, onRemove() -> response, note } */
     function slotCard(cfg) {
         const info = cfg.info;
-        const want = info.recommended || { width: 0, height: 0 };
         const src = info.url || info.default_url || null;
         const preview = src ? el('img', { class: 'slot-img', src, alt: cfg.name + ' preview' }) : el('div', { class: 'slot-empty muted small', text: cfg.emptyText || 'No picture' });
         const status = el('p', { class: 'slot-status small muted', role: 'status', text: info.has_upload ? (info.url ? 'Your uploaded picture' : 'Uploaded. It shows once the event is published.') : (info.default_url ? 'The built-in picture' : 'Nothing uploaded') });
@@ -242,7 +241,6 @@
         const remove = el('button', { class: 'btn', type: 'button', text: 'Remove', hidden: !info.has_upload });
         const card = el('div', { class: 'slot-card' }, [
             el('b', { text: cfg.name }),
-            el('span', { class: 'muted small', text: 'Recommended ' + want.width + ' × ' + want.height + ' px' }),
             el('div', { class: 'slot-frame slot-frame--' + cfg.shape }, [preview]),
             status,
             el('div', { class: 'actions' }, [choose, remove]),
@@ -255,17 +253,15 @@
             const url = URL.createObjectURL(f);
             const probe = new Image();
             probe.onload = async () => {
-                const exact = probe.naturalWidth === want.width && probe.naturalHeight === want.height;
-                const size = probe.naturalWidth + ' × ' + probe.naturalHeight + ' px';
-                const sizeNote = exact ? 'Exactly the recommended size (' + size + ').' : 'This picture is ' + size + '; recommended is ' + want.width + ' × ' + want.height + ' px. Other sizes work too.';
-                say(sizeNote + ' Uploading…', exact ? 'is-ok' : 'is-warn');
+                // Brief E fix: no recommended-size display — any size works, so no size note.
+                say('Uploading…', 'muted');
                 const r = await cfg.onUpload(f).catch(() => null);
                 URL.revokeObjectURL(url);
                 file.value = '';
                 if (!r) { say('No connection. The picture was not uploaded.', 'is-bad'); return; }
                 if (failed(r)) return;
                 if (r.status !== 201) { say(firstError(r) || 'The picture was not accepted.', 'is-bad'); return; }
-                cfg.onDone(r, sizeNote + ' Uploaded.');
+                cfg.onDone(r, 'Uploaded.');
             };
             probe.onerror = () => { URL.revokeObjectURL(url); file.value = ''; say('That file is not a picture this page can read. Use PNG, JPEG or WebP.', 'is-bad'); };
             probe.src = url;
@@ -406,12 +402,11 @@
     }
 
     function renderFeatured() {
-        const f = S.data.featured || { max: 8, fallback: 3 };
-        $('featuredNote').textContent = 'Pick up to ' + f.max + ' events, in the order they should slide. With none picked, the slider shows the next '
-            + f.fallback + ' upcoming events on its own. Only a published event that has not started yet is shown; the others wait in the list.';
+        const f = S.data.featured || { max: 8 };
+        $('featuredNote').textContent = 'Pick up to ' + f.max + ' events, in the order they should slide. With none picked, the Featured section shows nothing. Only a published event that has not started yet is shown; the others wait in the list.';
         const root = $('featuredList');
         root.textContent = '';
-        if (!S.featured.length) root.appendChild(el('li', { class: 'muted small', text: 'No event picked: the slider is automatic.' }));
+        if (!S.featured.length) root.appendChild(el('li', { class: 'muted small', text: 'No event picked: the Featured section shows nothing.' }));
         S.featured.forEach((e, i) => {
             const move = (by) => () => { const j = i + by; if (j < 0 || j >= S.featured.length) return; const t = S.featured[i]; S.featured[i] = S.featured[j]; S.featured[j] = t; S.featuredDirty = true; renderFeatured(); };
             root.appendChild(el('li', {}, [
@@ -435,7 +430,7 @@
         S.featured = (S.data.featured.events || []).slice();
         S.featuredDirty = false;
         renderFeatured();
-        banner(S.featured.length ? 'Featured events saved.' : 'No event is picked now: the slider is automatic.', 'ok');
+        banner(S.featured.length ? 'Featured events saved.' : 'No event is picked now: the Featured section shows nothing.', 'ok');
     }
 
     // ------------------------------------------------------------------ page
@@ -492,8 +487,8 @@
         $('loginPassword').value = '';
         try {
             S.token = null;
-            const r = await api('/auth/login', { method: 'POST', body: { email, password, token_name: 'homepage-editor' } });
-            if (r.status !== 200 || !r.data.token) { banner(r.status === 429 ? 'Too many attempts. Wait a minute.' : 'Sign-in failed.', 'bad'); return; }
+            const r = await api('/auth/login', { method: 'POST', body: { email, password, portal: (window.TickaboSession && TickaboSession.portal ? TickaboSession.portal() : 'customer'), token_name: 'homepage-editor' } });
+            if (r.status !== 200 || !r.data.token) { banner(r.status === 429 ? 'Too many attempts. Wait a minute.' : (r.status === 403 && r.data && r.data.message ? r.data.message : 'Sign-in failed.'), 'bad'); return; }
             const s = await TickaboSession.adopt(r.data);
             if (s.status !== 200) return signedOut(TickaboSession.refusal(s.status));
             await enter(s.token);

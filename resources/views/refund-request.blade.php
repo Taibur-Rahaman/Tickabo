@@ -10,9 +10,10 @@
     <meta name="tickabo-api" content="{{ $apiBase }}">
     <link rel="stylesheet" href="/refund-assets/refund-request.css">
     <script src="/refund-assets/refund-request.js" defer></script>
+    @include('partials.theme')
 </head>
 <body>
-<header class="bar"><div class="brand">Tickabo</div></header>
+<header class="bar">@include('partials.brand', ['page' => ''])</header>
 <main>
     <section id="view-form">
         <h2>Request a refund</h2>

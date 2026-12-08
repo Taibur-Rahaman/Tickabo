@@ -74,11 +74,14 @@ final class SalesReadModel
 
         return DB::table('orders as o')
             ->join('events as e', 'e.id', '=', 'o.event_id')
+            // LEFT JOIN: an order must still list even if its organizer row is gone.
+            ->leftJoin('organizers as org', 'org.id', '=', 'e.organizer_id')
             // Task 28 (OD-035): a guest order has no users row. LEFT JOIN so it still lists, with the buyer's name and
             // email in the same two fields an account order shows (the phone is not exposed here).
             ->leftJoin('users as u', 'u.id', '=', 'o.user_id')
             ->select(['o.id', 'o.public_code', 'o.status', 'o.total_minor', 'o.currency', 'o.created_at', 'o.paid_at',
                 'e.id as event_id', 'e.public_code as event_code', 'e.title as event_title',
+                'e.organizer_id as organizer_id', 'org.name as organizer_name',
                 DB::raw('COALESCE(u.name, o.buyer_name) as customer_name'), DB::raw('COALESCE(u.email, o.buyer_email) as customer_email')])
             ->selectSub($tickets, 'ticket_count')
             ->when($scope !== null, fn ($q) => $q->whereIn('e.organizer_id', $scope))
@@ -92,8 +95,127 @@ final class SalesReadModel
             'code' => $r->public_code, 'status' => $r->status, 'total_minor' => (int) $r->total_minor, 'currency' => $r->currency,
             'tickets' => (int) ($r->ticket_count ?? 0),
             'event' => ['id' => $r->event_id, 'code' => $r->event_code, 'title' => $r->event_title],
+            'organizer' => ['id' => $r->organizer_id, 'name' => $r->organizer_name],
             'customer' => ['name' => $r->customer_name, 'email' => $r->customer_email],
             'created_at' => self::iso($r->created_at), 'paid_at' => self::iso($r->paid_at),
+        ];
+    }
+
+    /**
+     * Per-organizer totals over a filtered orders query (Brief E follow-up item 1): one row per organizer that has
+     * at least one order in the filtered set, with order count, paid orders, paid gross and ticket count. The query
+     * passed in must already carry the status/search filters but NOT an organizer filter, so the totals describe
+     * every organizer the filter matches and the dropdown can show them all.
+     *
+     * @return list<array{organizer: array{id: string, name: string}, orders: int, orders_paid: int, gross_minor: int, tickets: int}>
+     */
+    public function organizerTotals(Builder $filteredOrdersQuery): array
+    {
+        return DB::query()->fromSub($filteredOrdersQuery, 'o')
+            ->select(['o.organizer_id', 'o.organizer_name'])
+            ->selectRaw('COUNT(*) as orders_count')
+            ->selectRaw("SUM(CASE WHEN o.status = ? THEN 1 ELSE 0 END) as orders_paid", [Order::STATUS_PAID])
+            ->selectRaw("SUM(CASE WHEN o.status = ? THEN o.total_minor ELSE 0 END) as gross_minor", [Order::STATUS_PAID])
+            ->selectRaw('COALESCE(SUM(o.ticket_count), 0) as tickets')
+            ->groupBy('o.organizer_id', 'o.organizer_name')
+            ->orderBy('o.organizer_name')
+            ->get()
+            ->map(fn ($r) => [
+                'organizer' => ['id' => $r->organizer_id, 'name' => $r->organizer_name],
+                'orders' => (int) $r->orders_count, 'orders_paid' => (int) $r->orders_paid,
+                'gross_minor' => (int) $r->gross_minor, 'tickets' => (int) $r->tickets,
+            ])->values()->all();
+    }
+
+    /**
+     * Analytics, event view (Brief E follow-up item 3): one row per event — tickets sold, revenue from paid orders
+     * only, check-ins (distinct tickets with an authoritative valid scan), and gate usage (scans + admissions per
+     * gate). Real numbers from the live records; an event with no sales or scans reads as zeros.
+     *
+     * @param  list<string>|null  $scope
+     * @return array{data: list<array<string, mixed>>, meta: array<string, int>}
+     */
+    public function analyticsByEvent(?array $scope, int $page, int $perPage): array
+    {
+        $paginator = $this->eventsQuery($scope)->paginate($perPage, ['*'], 'page', $page);
+        $rows = collect($paginator->items());
+        $ids = $rows->pluck('id')->all();
+
+        $money = $ids === [] ? collect() : DB::table('orders')
+            ->whereIn('event_id', $ids)->where('status', Order::STATUS_PAID)
+            ->selectRaw('event_id, COUNT(*) as orders_paid, COALESCE(SUM(total_minor), 0) as revenue_minor')
+            ->groupBy('event_id')->get()->keyBy('event_id');
+        $checkIns = $ids === [] ? collect() : DB::table('validation_events')
+            ->whereIn('event_id', $ids)->where('result', ValidationEvent::RESULT_VALID)->whereNotNull('authoritative_ticket_id')
+            ->selectRaw('event_id, COUNT(DISTINCT authoritative_ticket_id) as check_ins')
+            ->groupBy('event_id')->get()->keyBy('event_id');
+        $gates = $ids === [] ? collect() : DB::table('validation_events as v')
+            ->leftJoin('gates as g', 'g.id', '=', 'v.gate_id')
+            ->whereIn('v.event_id', $ids)
+            ->selectRaw('v.event_id, v.gate_id, g.name as gate_name, COUNT(*) as scans')
+            ->selectRaw("SUM(CASE WHEN v.result = ? THEN 1 ELSE 0 END) as admissions", [ValidationEvent::RESULT_VALID])
+            ->groupBy('v.event_id', 'v.gate_id', 'g.name')
+            ->orderBy('g.name')->get()->groupBy('event_id');
+
+        return [
+            'data' => $rows->map(function ($r) use ($money, $checkIns, $gates) {
+                $m = $money[$r->id] ?? null;
+                $c = $checkIns[$r->id] ?? null;
+
+                return [
+                    'event' => ['id' => $r->id, 'code' => $r->public_code, 'title' => $r->title, 'status' => $r->status],
+                    'organizer' => ['id' => $r->organizer_id, 'name' => $r->organizer_name],
+                    'tickets_sold' => (int) $r->sold, 'capacity' => (int) $r->capacity,
+                    'orders_paid' => (int) ($m->orders_paid ?? 0), 'revenue_minor' => (int) ($m->revenue_minor ?? 0),
+                    'check_ins' => (int) ($c->check_ins ?? 0),
+                    'gates' => collect($gates[$r->id] ?? [])->map(fn ($g) => [
+                        'id' => $g->gate_id, 'name' => $g->gate_name ?? 'Unknown gate',
+                        'scans' => (int) $g->scans, 'admissions' => (int) $g->admissions,
+                    ])->values()->all(),
+                ];
+            })->values()->all(),
+            'meta' => ['current_page' => $paginator->currentPage(), 'last_page' => $paginator->lastPage(), 'per_page' => $paginator->perPage(), 'total' => $paginator->total()],
+        ];
+    }
+
+    /**
+     * Analytics, organizer view (Brief E follow-up item 4): one row per organizer — events, tickets sold, revenue
+     * from paid orders only, and check-ins (distinct tickets with an authoritative valid scan).
+     *
+     * @param  list<string>|null  $scope
+     * @return array{data: list<array<string, mixed>>, meta: array<string, int>}
+     */
+    public function analyticsByOrganizer(?array $scope, int $page, int $perPage): array
+    {
+        $events = DB::table('events')->selectRaw('COUNT(*)')->whereColumn('events.organizer_id', 'org.id');
+        $paidOrders = DB::table('orders')->join('events', 'events.id', '=', 'orders.event_id')
+            ->whereColumn('events.organizer_id', 'org.id')->where('orders.status', Order::STATUS_PAID);
+        $sold = DB::table('ticket_types as tt')->join('events as e', 'e.id', '=', 'tt.event_id')
+            ->whereColumn('e.organizer_id', 'org.id')->selectRaw('COALESCE(SUM(tt.sold_quantity), 0)');
+        $admitted = DB::table('validation_events as v')->join('events as e', 'e.id', '=', 'v.event_id')
+            ->whereColumn('e.organizer_id', 'org.id')->where('v.result', ValidationEvent::RESULT_VALID)
+            ->whereNotNull('v.authoritative_ticket_id')->selectRaw('COUNT(DISTINCT v.authoritative_ticket_id)');
+
+        $query = DB::table('organizers as org')
+            ->select(['org.id', 'org.name', 'org.status'])
+            ->selectSub($events, 'events_count')
+            ->selectSub((clone $paidOrders)->selectRaw('COUNT(*)'), 'orders_paid')
+            ->selectSub((clone $paidOrders)->selectRaw('COALESCE(SUM(orders.total_minor), 0)'), 'revenue_minor')
+            ->selectSub($sold, 'tickets_sold')
+            ->selectSub($admitted, 'check_ins')
+            ->when($scope !== null, fn ($q) => $q->whereIn('org.id', $scope))
+            ->orderBy('org.name')->orderBy('org.id');
+        $total = (clone $query)->count();
+        $rows = $query->forPage($page, $perPage)->get();
+
+        return [
+            'data' => $rows->map(fn ($r) => [
+                'organizer' => ['id' => $r->id, 'name' => $r->name, 'status' => $r->status],
+                'events' => (int) $r->events_count, 'orders_paid' => (int) $r->orders_paid,
+                'revenue_minor' => (int) $r->revenue_minor, 'tickets_sold' => (int) $r->tickets_sold,
+                'check_ins' => (int) $r->check_ins,
+            ])->values()->all(),
+            'meta' => ['current_page' => $page, 'last_page' => max(1, (int) ceil($total / $perPage)), 'per_page' => $perPage, 'total' => $total],
         ];
     }
 

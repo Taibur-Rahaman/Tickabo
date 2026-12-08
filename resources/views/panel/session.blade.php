@@ -1,6 +1,18 @@
 {{-- PATCH-13 (MISMATCH-049): the panel session. Include in <head> BEFORE the page's own script (both are deferred,
      so they run in document order). tickabo-session says which answer this is: "shell" for an anonymous visitor
      (sign-in form only, every [data-panel-part] empty) or "signed-in" for a request that carried a valid bearer
-     token. Never a token in here: the server only ever reads it from the Authorization header. --}}
+     token. Never a token in here: the server only ever reads it from the Authorization header.
+     Brief E §5: tickabo-portal names the portal this page's sign-in is for (session.js keeps one sign-in per portal;
+     POST /api/auth/login checks the account's role for it). --}}
+@php
+    $tkPath = '/'.trim(request()->path(), '/');
+    $tkPortal = $portal ?? match (true) {
+        $tkPath === '/refund-requests' => 'admin organizer',
+        $tkPath === '/payout-requests' || $tkPath === '/admin' || str_starts_with($tkPath, '/admin/') => 'admin',
+        $tkPath === '/organizer' || str_starts_with($tkPath, '/organizer/') => 'organizer',
+        default => 'customer',
+    };
+@endphp
 <meta name="tickabo-session" content="{{ ($signedIn ?? false) ? 'signed-in' : 'shell' }}">
+<meta name="tickabo-portal" content="{{ $tkPortal }}">
 <script src="/panel-assets/session.js" defer></script>

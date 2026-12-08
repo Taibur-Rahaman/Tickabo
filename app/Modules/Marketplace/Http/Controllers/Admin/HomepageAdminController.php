@@ -24,7 +24,7 @@ use Illuminate\Validation\ValidationException;
  *  PUT    /api/admin/homepage/texts            { texts: { "<key>": "new text" | null } }   null = back to the original
  *  PUT    /api/admin/homepage/social           { social: { facebook: "<https link>" | "" , … } }   "" = icon hidden
  *  PUT    /api/admin/homepage/sections         { sections: { featured: bool, upcoming: bool, hero_art: bool } }
- *  PUT    /api/admin/homepage/featured         { events: ["EV-XXXXXX", …] }   in display order; [] = automatic
+ *  PUT    /api/admin/homepage/featured         { events: ["EV-XXXXXX", …] }   in display order; [] = no featured section
  *  GET    /api/admin/homepage/events?q=        events to pick from (title or code), upcoming published first
  *  POST   /api/admin/homepage/artwork/{slot}   a site image: hero_background | header | footer | promo
  *  DELETE /api/admin/homepage/artwork/{slot}
@@ -283,7 +283,6 @@ final class HomepageAdminController
             'sections' => $sections,
             'featured' => [
                 'max' => max(1, (int) config('homepage.featured.max', 8)),
-                'fallback' => max(0, (int) config('homepage.featured.fallback', 3)),
                 'events' => HomepageContent::featuredForEditor(),
             ],
             'artwork' => $artwork,

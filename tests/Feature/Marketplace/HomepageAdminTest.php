@@ -115,7 +115,7 @@ class HomepageAdminTest extends TestCase
 
         $fields = collect($data['groups'])->flatMap(fn ($g) => $g['fields'])->keyBy('key');
         $this->assertSame(array_keys(config('homepage.texts')), $fields->keys()->all(), 'one field per text, in page order');
-        $this->assertGreaterThan(150, $fields->count());
+        $this->assertGreaterThan(140, $fields->count()); // Brief E §4: the upload section's texts left with the section
         $headline = $fields['hero.title_1'];
         $this->assertSame(['ইভেন্ট খুঁজুন।', 'ইভেন্ট খুঁজুন।', false, false], [$headline['value'], $headline['default'], $headline['changed'], $headline['optional']]);
         $this->assertTrue($fields['hero.lead']['multiline']);
@@ -126,7 +126,7 @@ class HomepageAdminTest extends TestCase
         $this->assertSame(['facebook', 'youtube', 'instagram', 'linkedin'], array_column($data['social'], 'name'));
         $this->assertSame(['', '', '', ''], array_column($data['social'], 'url'));
         $this->assertSame(['featured' => true, 'upcoming' => true, 'hero_art' => true], array_column($data['sections'], 'on', 'name'));
-        $this->assertSame(['max' => 8, 'fallback' => 3, 'events' => []], $data['featured']);
+        $this->assertSame(['max' => 8, 'events' => []], $data['featured']);
         $this->assertSame(['hero_background', 'header', 'footer', 'promo'], array_keys($data['artwork']));
         $this->assertNull($data['artwork']['hero_background']['default_url']);
         $this->assertSame(2048, $data['limits']['max_kb']);
@@ -273,11 +273,11 @@ class HomepageAdminTest extends TestCase
 
     public function test_an_edited_message_reaches_the_script_and_the_newsletter_answer(): void
     {
-        $this->as($this->super)->putJson('/api/admin/homepage/texts', ['texts' => ['footer.news_ok' => 'ধন্যবাদ, খবর পাবেন।', 'upload.msg_uploaded' => 'হয়ে গেছে।']])->assertOk();
+        $this->as($this->super)->putJson('/api/admin/homepage/texts', ['texts' => ['footer.news_ok' => 'ধন্যবাদ, খবর পাবেন।', 'footer.news_busy' => 'হয়ে গেছে।']])->assertOk();
         preg_match('/data-texts="([^"]*)"/', $this->home(), $m);
         $texts = json_decode(html_entity_decode($m[1]), true);
         $this->assertSame('ধন্যবাদ, খবর পাবেন।', $texts['footer.news_ok']);
-        $this->assertSame('হয়ে গেছে।', $texts['upload.msg_uploaded']);
+        $this->assertSame('হয়ে গেছে।', $texts['footer.news_busy']);
         $this->postJson('/api/newsletter/subscribe', ['email' => 'x@example.com'])->assertCreated()->assertJsonPath('message', 'ধন্যবাদ, খবর পাবেন।');
         $this->assertStringContainsString('ধন্যবাদ, খবর পাবেন।', $this->home('?newsletter=subscribed'));
     }
@@ -368,7 +368,7 @@ class HomepageAdminTest extends TestCase
 
             return $t[1];
         };
-        $this->assertSame(['Alpha', 'Bravo', 'Charlie'], $slides(), 'automatic: the next three');
+        $this->assertSame([], $slides(), 'item 9: with nothing picked, the Featured section shows nothing');
 
         $res = $this->as($this->super)->putJson('/api/admin/homepage/featured', ['events' => [$d->public_code, strtolower($a->public_code), $draft->public_code, $d->public_code]])
             ->assertOk();
@@ -377,11 +377,11 @@ class HomepageAdminTest extends TestCase
         $this->assertSame(['Delta', 'Alpha'], $slides());
         $this->assertSame([$d->public_code, $a->public_code, $draft->public_code], json_decode($this->audit('homepage.featured_updated')->sole()->metadata, true)['events']);
 
-        // Reorder, then clear: with nothing picked the slider is automatic again.
+        // Reorder, then clear: with nothing picked the Featured section shows nothing again.
         $this->as($this->super)->putJson('/api/admin/homepage/featured', ['events' => [$c->public_code, $b->public_code, $d->public_code]])->assertOk();
         $this->assertSame(['Charlie', 'Bravo', 'Delta'], $slides());
         $this->as($this->super)->putJson('/api/admin/homepage/featured', ['events' => []])->assertOk()->assertJsonPath('data.featured.events', []);
-        $this->assertSame(['Alpha', 'Bravo', 'Charlie'], $slides());
+        $this->assertSame([], $slides());
         $this->assertSame(0, HomepageSetting::query()->where('key', 'featured')->count());
 
         // Refused: a code that is no event, a malformed code, too many, a missing list.
@@ -389,7 +389,7 @@ class HomepageAdminTest extends TestCase
         $this->as($this->super)->putJson('/api/admin/homepage/featured', ['events' => ['not-a-code']])->assertUnprocessable()->assertJsonValidationErrors('events.0');
         $this->as($this->super)->putJson('/api/admin/homepage/featured', ['events' => array_fill(0, 9, $a->public_code)])->assertUnprocessable();
         $this->as($this->super)->putJson('/api/admin/homepage/featured', [])->assertUnprocessable();
-        $this->assertSame(['Alpha', 'Bravo', 'Charlie'], $slides());
+        $this->assertSame([], $slides(), 'a refused save leaves the cleared list cleared');
     }
 
     public function test_the_event_picker_finds_events_by_title_or_code_showable_ones_first(): void
