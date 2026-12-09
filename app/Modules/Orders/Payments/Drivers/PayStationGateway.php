@@ -169,11 +169,17 @@ final class PayStationGateway implements PaymentDriver
             throw new InvalidPaymentCallback('paystation: status API answered for another invoice');
         }
 
-        $status = strtolower((string) ($data['trx_status'] ?? ''));
-        if ($status === 'failed') {
-            return new VerifiedPaymentEvent(self::NAME, 'failed:'.$invoice, $invoice, VerifiedPaymentEvent::FAILED, $payment->amount_minor, 'BDT');
+        $status = strtolower(trim((string) ($data['trx_status'] ?? '')));
+        if ($status === 'failed' || $status === 'cancelled' || $status === 'canceled') {
+            // A cancelled payment is final, like a failed one: fail the order and release the stock
+            // instead of leaving it pending until expiry. Live PayStation reports "cancelled";
+            // the demo driver reports "canceled" — accept both spellings.
+            return new VerifiedPaymentEvent(self::NAME, $status.':'.$invoice, $invoice, VerifiedPaymentEvent::FAILED, $payment->amount_minor, 'BDT');
         }
-        if ($status !== 'success') {
+        if ($status !== 'success' && $status !== 'successful') {
+            // Live PayStation reports a paid transaction as "successful" (order OR-X8BT5UDZMD,
+            // 2026-12-09); the old check accepted only "success", so every real successful
+            // payment was rejected and the order stayed pending.
             throw new InvalidPaymentCallback('paystation: transaction is not final ('.substr($status, 0, 20).')');
         }
 

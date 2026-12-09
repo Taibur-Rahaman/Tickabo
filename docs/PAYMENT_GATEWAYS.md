@@ -129,13 +129,14 @@ Driver: `App\Modules\Orders\Payments\Drivers\PayStationGateway`. Flow `redirect`
 | Start | `POST {base}/initiate-payment`, form fields | `merchantId`, `password`, `invoice_number` = order public code, `payment_amount` (whole taka), `currency=BDT`, `pay_with_charge=1` (the customer pays the charge — OD-045), , `cust_name`, `cust_email`, `cust_phone` (the buyer's own number, required at checkout — OD-043), `callback_url` = `${APP_URL}/api/payments/paystation/callback`. Customer goes to `payment_url`. |
 | Return | browser `GET /api/payments/paystation/callback?...` | Only `invoice_number` is used (to find our payment). `status`, `trx_id`, `currency` are hints; a `trx_id` or `currency` that disagrees with the provider is refused. |
 | IPN | `POST /api/payments/paystation/callback` (JSON) | Same handling. Configured with PayStation per merchant, not from code. |
-| Confirm | `POST {base}/transaction-status`, header `merchantId`, field `invoice_number` | Status (`success`/`failed`, any case), amount and `trx_id` come from here. `processing`, `refund`, not found, unreachable, other invoice, amount ≠ order: refused (400), nothing changes. `failed`: order `payment_failed`, stock released. |
+| Confirm | `POST {base}/transaction-status`, header `merchantId`, field `invoice_number` | Status (`success`/`successful`/`failed`/`cancelled`/`canceled`, trimmed, any case), amount and `trx_id` come from here. `processing`, `refund`, not found, unreachable, other invoice, amount ≠ order: refused (400), nothing changes. `failed`/`cancelled`/`canceled`: order `payment_failed`, stock released. |
 | Refund | none documented | `supportsRefunds() = false`: manual record; finance refunds in the PayStation dashboard. |
 
 **Differences from the Task 9 brief:**
 - **No callback signature.** PayStation signs nothing (neither the redirect nor the IPN), so the status API is the only verification.
 - **No currency in the status answer.** BDT is enforced instead: orders in another currency are refused at initiation, and a stored payment or a callback hint that isn't BDT is refused.
 - **Whole taka only.** `payment_amount` is documented as an integer, so a total with paisa is refused at checkout (422).
+- **Live status values.** The live Transaction Status API reports a paid transaction as `trx_status: successful` and a cancelled one as `cancelled` (observed 2026-12-09, order OR-X8BT5UDZMD); the driver accepts `success`/`successful` as paid and `failed`/`cancelled`/`canceled` as failed.
 - **Callback parameter names.** The docs don't name the redirect parameters; the driver relies only on `invoice_number`, which the brief and the IPN both use.
 
 **Go-live checklist (status at delivery; nothing is ticked without evidence):**
@@ -198,7 +199,7 @@ Its code path is the PayStation driver's, step for step: the same `initiate-paym
   - Then the browser is sent back with a GET, `{callback_url}?status=Successful|Failed|Canceled&invoice_number=…[&trx_id=…]`, as PayStation does.
   - The page needs the random token from `payment_url`, and it only serves payments whose `provider` is `fake`.
   - Once decided, a demo payment cannot change.
-- `canceled` is reported as `trx_status: canceled`. Any status other than `success`/`failed` is not final for the driver (as with PayStation's `processing`), so a cancelled order stays `pending_payment` until `tickabo:expire-reservations` releases it.
+- `canceled` is reported as `trx_status: canceled`. The driver treats `cancelled`/`canceled` as a final failure (order `payment_failed`, stock released); any other status (as with PayStation's `processing`) is not final and the callback is refused.
 
 **Switching:**
 - The driver is registered when `PAYMENT_DRIVER=fake` or `FAKE_PAYMENTS_ENABLED=true`; otherwise every fake-provider route and `/api/payments/fake/callback` answer 404.
