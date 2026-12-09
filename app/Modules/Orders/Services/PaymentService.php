@@ -100,7 +100,13 @@ final class PaymentService
 
             // Verified success.
             $payment->forceFill(['status' => Payment::STATUS_SUCCEEDED, 'verified_at' => now(), 'last_provider_event_id' => $e->providerEventId])->save();
-            $this->audit->record('payment.succeeded', 'success', null, 'payment', $payment->id, ['order_id' => $order->id, 'amount_minor' => $payment->amount_minor]);
+            $succeededMeta = ['order_id' => $order->id, 'amount_minor' => $payment->amount_minor];
+            if ($e->confirmedAmountMinor !== null && $e->confirmedAmountMinor !== $payment->amount_minor) {
+                // What the customer actually paid the provider (order + gateway charge when the
+                // customer bears it); the order itself is settled for amount_minor.
+                $succeededMeta['confirmed_minor'] = $e->confirmedAmountMinor;
+            }
+            $this->audit->record('payment.succeeded', 'success', null, 'payment', $payment->id, $succeededMeta);
 
             if (! in_array($order->status, [Order::STATUS_PENDING_PAYMENT, Order::STATUS_EXPIRED], true)) {
                 $this->audit->record('order.unexpected_state_on_payment', 'failure', null, 'order', $order->id, ['status' => $order->status]);

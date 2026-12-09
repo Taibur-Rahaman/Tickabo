@@ -317,6 +317,86 @@ class PayStationGatewayTest extends TestCase
         $this->browserReturn($ok)->assertJson(['outcome' => 'paid']);
     }
 
+    /**
+     * Live 2026-12-09 (order OR-SZXC7XR4X9): a fresh ৳1 guest order on EV-YPZFPN, customer-pays-charge
+     * on, was confirmed by PayStation as ৳1.11 — the order total PLUS PayStation's gateway charge.
+     * The old exact-equality check refused it ("confirmed amount does not match the order") even
+     * though the customer had paid in full, so no real charge-bearing payment could ever complete.
+     * v1 /transaction-status returns only that charged total (no separate base/charge field), so the
+     * check is now a bound: at least the order total, at most the order total + 25% sanity ceiling.
+     */
+    public function test_customer_pays_charge_accepts_the_charged_total(): void
+    {
+        $this->register(['customer_pays_charge' => true]);
+
+        // The exact live shape: ৳1 order, PayStation confirms ৳1.11.
+        [, , $one] = $this->publishedEvent(priceMinor: 100);
+        [$order] = $this->buy($one);
+        $trx = $this->settle($order, 'success', '1.11');
+        $this->browserReturn(['invoice_number' => $order->public_code, 'trx_id' => $trx])
+            ->assertOk()->assertJson(['outcome' => 'paid']);
+        $this->assertSame(Order::STATUS_PAID, $order->fresh()->status);
+        $this->assertSame(1, Ticket::query()->where('order_id', $order->id)->count());
+
+        // A larger order at the same 11% charge.
+        [, , $fiveHundred] = $this->publishedEvent(priceMinor: 50000);
+        [$big] = $this->buy($fiveHundred);
+        $trx2 = $this->settle($big, 'success', '555.00');
+        $this->browserReturn(['invoice_number' => $big->public_code, 'trx_id' => $trx2])->assertJson(['outcome' => 'paid']);
+        $this->assertSame(Order::STATUS_PAID, $big->fresh()->status);
+
+        // The confirmed (charged) totals are in the audit trail; the orders settle for their own totals.
+        $confirmed = DB::table('audit_logs')->where('action', 'payment.succeeded')->get()
+            ->map(fn ($row) => json_decode($row->metadata, true)['confirmed_minor'] ?? null)->all();
+        $this->assertContains(111, $confirmed);
+        $this->assertContains(55500, $confirmed);
+
+        // The same charged total arriving as a JSON number (float), not a string, also completes.
+        [, , $floatType] = $this->publishedEvent(priceMinor: 100);
+        [$floatOrder] = $this->buy($floatType);
+        $trx3 = $this->settle($floatOrder, 'success');
+        $this->ledger[$floatOrder->public_code]['payment_amount'] = 1.11;
+        $this->browserReturn(['invoice_number' => $floatOrder->public_code, 'trx_id' => $trx3])->assertJson(['outcome' => 'paid']);
+        $this->assertSame(Order::STATUS_PAID, $floatOrder->fresh()->status);
+    }
+
+    public function test_customer_pays_charge_still_rejects_underpayment_and_absurd_amounts(): void
+    {
+        $this->register(['customer_pays_charge' => true]);
+        [, , $type] = $this->publishedEvent(priceMinor: 100); // ৳1 order
+        [$order] = $this->buy($type);
+        $trx = $this->settle($order, 'success');
+        $ok = ['invoice_number' => $order->public_code, 'trx_id' => $trx];
+
+        $this->settle($order, 'success', '0.99');
+        $this->browserReturn($ok)->assertStatus(400); // paid less than the order: no tickets
+        $this->settle($order, 'success', '1.26');
+        $this->browserReturn($ok)->assertStatus(400); // above the order + 25% ceiling
+        $this->settle($order, 'success', 'abc');
+        $this->browserReturn($ok)->assertStatus(400); // unparseable amount
+        $this->assertSame(0, Ticket::query()->count());
+        $this->assertSame(Order::STATUS_PENDING_PAYMENT, $order->fresh()->status);
+
+        // Exactly at the ceiling (৳1 + 25%) still completes.
+        $this->settle($order, 'success', '1.25');
+        $this->browserReturn($ok)->assertJson(['outcome' => 'paid']);
+        $this->assertSame(1, Ticket::query()->where('order_id', $order->id)->count());
+    }
+
+    public function test_to_minor_parses_taka_values(): void
+    {
+        $this->assertSame(12000, PayStationGateway::toMinor(120));
+        $this->assertSame(12050, PayStationGateway::toMinor('120.50'));
+        $this->assertSame(12050, PayStationGateway::toMinor('120.5'));
+        $this->assertSame(100, PayStationGateway::toMinor('1.00'));
+        $this->assertSame(111, PayStationGateway::toMinor(1.11)); // JSON number, not a string
+        $this->assertSame(55500, PayStationGateway::toMinor(555.0));
+        $this->assertNull(PayStationGateway::toMinor('abc'));
+        $this->assertNull(PayStationGateway::toMinor('1.115')); // more than 2 decimals
+        $this->assertNull(PayStationGateway::toMinor(-5));
+        $this->assertNull(PayStationGateway::toMinor(null));
+    }
+
     public function test_refunds_are_manual_records_because_paystation_has_no_refund_api(): void
     {
         $sim = app(PaymentGatewayManager::class)->driver('paystation');
