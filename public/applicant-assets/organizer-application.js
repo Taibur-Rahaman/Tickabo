@@ -12,7 +12,7 @@
     const meta = (n) => (document.querySelector('meta[name="' + n + '"]') || {}).content || '';
     const API = meta('tickabo-api');
     const S = { token: null };
-    const TYPE_LABELS = { nid: 'National ID (NID)', trade_licence: 'Trade licence', other: 'Other document' };
+    const TYPE_LABELS = { nid: 'National ID (NID)', trade_licence: 'Trade licence', other: 'Other document', not_submitted: 'ID proof not submitted yet' };
 
     function banner(text, kind) {
         const b = $('banner');
@@ -78,8 +78,15 @@
             $('statusNote').textContent = 'Approved — your account is now an organizer. You can open the organizer dashboard from your account.';
             form.hidden = true;
         } else if (app.status === 'pending') {
-            $('statusNote').textContent = 'Your application is waiting for the Tickabo team to check it. They will contact you.';
-            form.hidden = true;
+            // A signup-filed request has no ID proof yet: the form stays open so the applicant
+            // can attach it; the admin queue shows the same request either way.
+            if (app.document_type === 'not_submitted') {
+                $('statusNote').textContent = 'Your organizer request is waiting for the Tickabo team. Attach your ID proof below so they can check it.';
+                form.hidden = false;
+            } else {
+                $('statusNote').textContent = 'Your application is waiting for the Tickabo team to check it. They will contact you.';
+                form.hidden = true;
+            }
         } else {
             $('statusNote').textContent = 'This application was not approved. You may submit ID proof again below.';
             form.hidden = false;

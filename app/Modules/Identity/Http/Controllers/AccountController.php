@@ -3,6 +3,7 @@
 namespace App\Modules\Identity\Http\Controllers;
 
 use App\Modules\Audit\Services\AuditLogger;
+use App\Modules\Identity\Models\OrganizerApplication;
 use App\Modules\Identity\Models\Role;
 use App\Modules\Identity\Models\User;
 use App\Modules\Identity\Models\UserRoleAssignment;
@@ -24,8 +25,11 @@ final class AccountController
     public function __construct(private readonly AuditLogger $audit, private readonly ProfilePresenter $profiles) {}
 
     /**
-     * Customer self-registration. Only name/email/password are read; any role, organizer or status
-     * field in the body is ignored. Every account created here is a Customer.
+     * Customer self-registration. Only name/email/password are read, plus one optional flag:
+     * `organizer_signup` (sent by the public organizer landing page only) files a pending
+     * organizer application for the new account, so the admin queue sees the request (OD-037).
+     * Any role, organizer or status field in the body is ignored. Every account created here
+     * is a Customer — the flag grants no role; approval in the admin queue does that.
      */
     public function register(Request $request): JsonResponse
     {
@@ -33,6 +37,7 @@ final class AccountController
             'name' => ['required', 'string', 'min:2', 'max:100'],
             'email' => ['required', 'string', 'email:rfc', 'max:255'],
             'password' => ['required', 'string', Password::defaults()],
+            'organizer_signup' => ['nullable', 'boolean'],
         ]);
         $email = strtolower(trim($data['email']));
 
@@ -49,6 +54,18 @@ final class AccountController
                 $user = new User(['name' => $data['name'], 'email' => $email, 'password' => $data['password']]);
                 $user->save();
                 UserRoleAssignment::create(['user_id' => $user->id, 'role_id' => Role::idFor(Role::CUSTOMER)]);
+                // Organizer signup (GET /organizers): file the pending application in the same
+                // transaction, so the account and its admin request never exist without each other.
+                // No ID proof yet — the applicant attaches it on /organizer-application, or the
+                // admin asks for it manually. Nothing here grants the organizer role.
+                if (! empty($data['organizer_signup'])) {
+                    OrganizerApplication::create([
+                        'user_id' => $user->id,
+                        'document_type' => OrganizerApplication::DOCUMENT_TYPE_NOT_SUBMITTED,
+                        'document_path' => null,
+                        'status' => OrganizerApplication::STATUS_PENDING,
+                    ]);
+                }
 
                 return $user;
             });

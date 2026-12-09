@@ -23,6 +23,14 @@ class OrganizerApplication extends Model
 
     public const DOCUMENT_TYPES = ['nid', 'trade_licence', 'other'];
 
+    /**
+     * Marker for an application filed by organizer signup (GET /organizers) before any ID proof
+     * is attached: the visitor only gave name/email/password. Never accepted by the ID-proof
+     * upload endpoint (its Rule::in() is DOCUMENT_TYPES above); the applicant attaches proof
+     * later on /organizer-application, or the admin asks for it manually.
+     */
+    public const DOCUMENT_TYPE_NOT_SUBMITTED = 'not_submitted';
+
     protected $fillable = ['user_id', 'document_type', 'document_path', 'status', 'reviewed_by', 'review_reason'];
 
     public function user(): BelongsTo

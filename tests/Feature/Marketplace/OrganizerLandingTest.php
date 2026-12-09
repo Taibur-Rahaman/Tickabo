@@ -5,6 +5,7 @@ namespace Tests\Feature\Marketplace;
 use App\Modules\Events\Models\Event;
 use App\Modules\Events\Models\GateCode;
 use App\Modules\Identity\Models\Organizer;
+use App\Modules\Identity\Models\OrganizerApplication;
 use App\Modules\Identity\Models\Role;
 use App\Modules\Identity\Models\User;
 use App\Modules\Identity\Models\UserRoleAssignment;
@@ -215,14 +216,14 @@ class OrganizerLandingTest extends TestCase
         foreach ($xp->query('//*[@name or @id]') as $node) {
             $this->assertDoesNotMatchRegularExpression('/role|organi[sz]er_id|scope|permission/i', $node->getAttribute('name').' '.$node->getAttribute('id'));
         }
-        // The script builds its request body in one place, from those three fields only.
+        // The script builds its request body in one place, from those three fields plus the organizer-signup flag.
         $js = (string) file_get_contents(public_path('marketplace-assets/organizers.js'));
-        $this->assertStringContainsString('return { name: inputs.name.value.trim(), email: inputs.email.value.trim(), password: inputs.password.value };', $js);
+        $this->assertStringContainsString('return { name: inputs.name.value.trim(), email: inputs.email.value.trim(), password: inputs.password.value, organizer_signup: true };', $js);
         $this->assertSame(1, substr_count($js, 'JSON.stringify('));
         $this->assertDoesNotMatchRegularExpression('/\brole\b\s*:|organizer_id|scope_type|permissions/i', $js);
     }
 
-    public function test_signup_through_the_page_creates_a_customer_only_and_shows_awaiting_admin_approval(): void
+    public function test_signup_through_the_page_creates_a_customer_and_files_a_pending_application_and_shows_awaiting_admin_approval(): void
     {
         $organizersBefore = Organizer::query()->count();
         $xp = $this->dom($this->page());
@@ -236,7 +237,7 @@ class OrganizerLandingTest extends TestCase
         $this->assertSame('/api/auth/register', $request['url']);
         $this->assertSame('POST', $request['method']);
         $this->assertSame('omit', $request['credentials']);
-        $this->assertSame(['name' => 'Rafi Ahmed', 'email' => 'Rafi.Organizer@Example.COM', 'password' => self::PASSWORD], $request['body']);
+        $this->assertSame(['name' => 'Rafi Ahmed', 'email' => 'Rafi.Organizer@Example.COM', 'password' => self::PASSWORD, 'organizer_signup' => true], $request['body']);
 
         // 2. The real registration API, given exactly that request.
         $api = $this->postJson($request['url'], $request['body'])->assertCreated();
@@ -245,6 +246,12 @@ class OrganizerLandingTest extends TestCase
         $api->assertJsonPath('data.roles', [['role' => 'customer', 'scope_type' => null, 'scope_id' => null]])
             ->assertJsonPath('data.organizer_memberships', []);
         $this->assertSame($organizersBefore, Organizer::query()->count(), 'sign-up never creates an organizer');
+        // The request reaches the admin: a pending organizer application exists for the new account,
+        // with no ID proof attached yet — the applicant attaches it on /organizer-application.
+        $app = OrganizerApplication::query()->where('user_id', $user->id)->firstOrFail();
+        $this->assertSame(OrganizerApplication::STATUS_PENDING, $app->status);
+        $this->assertSame(OrganizerApplication::DOCUMENT_TYPE_NOT_SUBMITTED, $app->document_type);
+        $this->assertNull($app->document_path);
         // Enough for an admin to find the account: the user row and the audit entry, as for any registration.
         $this->assertDatabaseHas('audit_logs', ['action' => 'auth.register', 'result' => 'success', 'actor_user_id' => $user->id, 'resource_id' => $user->id]);
 
@@ -256,27 +263,27 @@ class OrganizerLandingTest extends TestCase
         $this->assertSame('', $shown['password_value'], 'the password is cleared from the form');
         $this->assertSame('', $shown['summary']);
 
-        // The panel the script reveals says plainly: customer account, admin approves, no organizer features until then.
+        // The panel the script reveals says plainly: organizer application filed, admin approves, no organizer features until then.
         $panel = $xp->query('//*[@data-signup-done]')->item(0);
         $this->assertTrue($panel->hasAttribute('hidden'), 'the panel is hidden until sign-up succeeds');
         $text = preg_replace('/\s+/u', ' ', $panel->textContent);
         foreach ([
-            'অ্যাকাউন্ট তৈরি হয়েছে',
-            'সাধারণ ক্রেতা (কাস্টমার) অ্যাকাউন্ট হিসেবে',
+            'আবেদন জমা হয়েছে',
+            'আয়োজকের আবেদন জমা হয়েছে',
             'অ্যাডমিনের অনুমোদনের অপেক্ষায়',
             'একজন অ্যাডমিন আয়োজকের ভূমিকা অনুমোদন করবেন',
             'অনুমোদন না হওয়া পর্যন্ত আয়োজকের কোনো সুবিধা চালু থাকবে না',
-            'ড্যাশবোর্ড আপনার অ্যাকাউন্টের পাতায় থাকবে',
+            'আবেদনের অবস্থা দেখতে আর ID proof জমা দিতে আবেদনের পাতায় যান',
         ] as $line) {
             $this->assertStringContainsString($line, $text);
         }
-        // Owner rule (2026-11-30, PATCH-14): after sign-up a new page opens and the dashboard lives
-        // on that new page — never embedded mid-sign-up-page. The one next step offered is the
-        // customer dashboard on its own page (/account); no organizer step, no form, no button.
+        // Owner rule (2026-11-30, updated 2026-12-09): after sign-up a new page opens and the next step lives
+        // on that new page — never embedded mid-sign-up-page. The one next step offered is the applicant's
+        // own application page (/organizer-application: status + ID proof), not the customer account page.
         $links = $xp->query('.//a', $panel);
-        $this->assertSame(1, $links->length, 'exactly one next step: the account page');
-        $this->assertSame('/account', $links->item(0)->getAttribute('href'));
-        $this->assertStringContainsString('আমার অ্যাকাউন্টে যান', $links->item(0)->textContent);
+        $this->assertSame(1, $links->length, 'exactly one next step: the application page');
+        $this->assertSame('/organizer-application', $links->item(0)->getAttribute('href'));
+        $this->assertStringContainsString('আমার আবেদন দেখুন', $links->item(0)->textContent);
         $this->assertSame(0, $xp->query('.//button | .//form', $panel)->length, 'no organizer action is offered before approval');
     }
 
@@ -371,8 +378,9 @@ class OrganizerLandingTest extends TestCase
         [$event, $gate] = $this->publishedEvent($org);
 
         // 1. The public page offers no way in: its only links are its own sections, its own assets,
-        // the home page, and the account page (owner rule 2026-11-30, PATCH-14: the done panel
-        // links to /account, the customer's dashboard page — not an organizer step).
+        // the home page, and the applicant's own application page (owner rule 2026-11-30, updated
+        // 2026-12-09: the done panel links to /organizer-application — status + ID proof, not a
+        // working organizer page and not the customer account page).
         $html = $this->page();
         $xp = $this->dom($html);
         $targets = [];
@@ -385,7 +393,7 @@ class OrganizerLandingTest extends TestCase
         }
         $this->assertNotEmpty($targets);
         foreach ($targets as $target) {
-            $this->assertMatchesRegularExpression('@^(/|/account|/login|#main|#why|#facilities|#signup|/marketplace-assets/[A-Za-z0-9./-]+(\?v=\d+)?|/theme\.css\?v=[0-9a-f]+|/css/tickabo-brand\.css\?v=\d+)$@', $target, "unexpected link target {$target}");
+            $this->assertMatchesRegularExpression('@^(/|/account|/organizer-application|/login|#main|#why|#facilities|#signup|/marketplace-assets/[A-Za-z0-9./-]+(\?v=\d+)?|/theme\.css\?v=[0-9a-f]+|/css/tickabo-brand\.css\?v=\d+)$@', $target, "unexpected link target {$target}");
         }
         $js = (string) file_get_contents(public_path('marketplace-assets/organizers.js'));
         foreach (['/organizer/', 'api/organizer', '/scanner', 'gate-code', 'ticket-type', 'payout', '/admin'] as $surface) {
@@ -393,8 +401,8 @@ class OrganizerLandingTest extends TestCase
             $this->assertStringNotContainsString($surface, $js, "organizers.js must not point at {$surface}");
         }
         $this->assertSame(1, $xp->query('//form')->length);
-        // Owner rule (2026-11-30, PATCH-14): the done panel's /account link is the post-signup
-        // next step, not a facility description — it is excluded from this count by ancestor.
+        // Owner rule (2026-11-30, updated 2026-12-09): the done panel's /organizer-application link is the
+        // post-signup next step, not a facility description — it is excluded from this count by ancestor.
         $this->assertSame(0, $xp->query('//main//a[not(starts-with(@href, "#")) and not(ancestor::*[@data-signup-done])]')->length, 'the facility descriptions carry no links');
 
         // 2. A visitor who has just signed up is a Customer: the working endpoints refuse them and nothing is written.
