@@ -26,7 +26,10 @@ use Symfony\Component\HttpKernel\Exception\ServiceUnavailableHttpException;
  * verifyCallback(): PayStation signs NOTHING (neither the browser redirect nor the Merchant IPN). Every callback
  *                  field is an untrusted hint: only invoice_number is used, to find OUR payment row. The
  *                  authoritative answer is POST {base}/transaction-status (header merchantId), from which status,
- *                  amount and trx_id are taken and checked against the stored payment.
+ *                  amount and trx_id are taken and checked against the stored payment. Amount: with
+ *                  pay_with_charge the customer pays the order total PLUS PayStation's charge (live 2026-12-09:
+ *                  a ৳1 order was confirmed as ৳1.11), so the confirmed amount is checked against the order
+ *                  total plus that charge (bounded), not for exact equality — see amountMatches().
  * Refunds:         PayStation documents no refund API, so supportsRefunds() is false. Refunds stay manual
  *                  records (refund_mode: manual_record); finance refunds in the PayStation dashboard.
  *
@@ -35,6 +38,35 @@ use Symfony\Component\HttpKernel\Exception\ServiceUnavailableHttpException;
 final class PayStationGateway implements PaymentDriver
 {
     public const NAME = 'paystation';
+
+    /**
+     * Sanity ceiling on the gateway charge a customer can bear, as a fraction of the order total.
+     * PayStation's charge is method-dependent and set by PayStation (documented customer-bears rates
+     * top out at 3.21% Amex; the live sandbox observation on 2026-12-09 was 11% on a ৳1 order), so
+     * Tickabo cannot compute the exact charged total — it can only bound it. 25% is deliberately far
+     * above any real fee while still refusing absurd amounts (wrong invoice / garbage answer). It is
+     * a guard, not a fee schedule: the 11% itself should be confirmed with PayStation support.
+     */
+    private const MAX_CUSTOMER_CHARGE_RATE = 0.25;
+
+    /**
+     * Does the amount PayStation confirmed cover this order? The Payment row stores the bare order
+     * total (OrderService creates it from the order total), while /transaction-status returns the
+     * total the customer actually paid — order + gateway charge when pay_with_charge is on (OD-045),
+     * exactly the order total when the merchant bears the charge. Exact equality is therefore only
+     * correct when the merchant bears the charge; with customer-pays, the confirmed amount must be
+     * at least the order total (no underpayment, no free tickets) and at most the order total plus
+     * the sanity ceiling above.
+     */
+    private function amountMatches(int $confirmedMinor, int $orderMinor): bool
+    {
+        if (! $this->customerPaysCharge) {
+            return $confirmedMinor === $orderMinor;
+        }
+
+        return $confirmedMinor >= $orderMinor
+            && $confirmedMinor <= $orderMinor + (int) ceil($orderMinor * self::MAX_CUSTOMER_CHARGE_RATE);
+    }
 
     public function __construct(
         private readonly string $merchantId,
@@ -192,18 +224,26 @@ final class PayStationGateway implements PaymentDriver
             throw new InvalidPaymentCallback('paystation: callback trx_id does not match the provider');
         }
         $amount = self::toMinor($data['payment_amount'] ?? null);
-        if ($amount === null || $amount !== $payment->amount_minor) {
+        if ($amount === null || ! $this->amountMatches($amount, $payment->amount_minor)) {
             throw new InvalidPaymentCallback('paystation: confirmed amount does not match the order');
         }
 
-        return new VerifiedPaymentEvent(self::NAME, 'trx:'.$trxId, $invoice, VerifiedPaymentEvent::SUCCEEDED, $amount, 'BDT');
+        // The event carries the ORDER amount (what the payment row and settlement expect); the
+        // charge is PayStation's, not the order's. The confirmed total rides along for the audit
+        // trail (PaymentService records it on payment.succeeded).
+        return new VerifiedPaymentEvent(self::NAME, 'trx:'.$trxId, $invoice, VerifiedPaymentEvent::SUCCEEDED, $payment->amount_minor, 'BDT', $amount);
     }
 
-    /** "120", "120.5", "120.50" or 120 (taka) => paisa. Anything else => null. */
+    /** "120", "120.5", "120.50", 120 or 120.5 (taka) => paisa. Anything else => null. */
     public static function toMinor(mixed $taka): ?int
     {
         if (is_int($taka)) {
             return $taka >= 0 ? $taka * 100 : null;
+        }
+        if (is_float($taka)) {
+            // PayStation's docs show amounts as JSON numbers as well as strings; a float is the
+            // same taka value. Round to the nearest paisa (1.11 * 100 is 110.999... in binary).
+            return is_finite($taka) && $taka >= 0 ? (int) round($taka * 100) : null;
         }
         if (! is_string($taka) || ! preg_match('/^(\d{1,9})(?:\.(\d{1,2}))?$/', $taka, $m)) {
             return null;
