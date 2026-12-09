@@ -31,6 +31,9 @@ final class ThemeSave
             // FINAL A4 TICKET SPEC (owner 2026-11-28 ~09:10 +06): glass opacity, background fit /
             // position, header position — same optional pattern, same merge.
             'text_color' => ['nullable', 'string', Rule::in(TicketThemes::TEXT_COLORS)],
+            // Layered Ticket demo Text tone (Auto / light / dark): the header text only, separate
+            // from the body text colour above.
+            'header_text_tone' => ['nullable', 'string', Rule::in(TicketThemes::HEADER_TEXT_TONES)],
             'fit' => ['nullable', 'string', Rule::in(TicketThemes::FITS)],
             'page_size' => ['nullable', 'string', Rule::in(TicketThemes::PAGE_SIZES)],
             'glass_opacity' => ['nullable', 'integer', 'min:0', 'max:100'],
@@ -119,6 +122,7 @@ final class ThemeSave
         }
         $options = array_filter([
             'text_color' => $data['text_color'] ?? null,
+            'header_text_tone' => $data['header_text_tone'] ?? null,
             'fit' => $data['fit'] ?? null,
             'page_size' => $data['page_size'] ?? null,
             'glass_opacity' => $data['glass_opacity'] ?? null,
@@ -161,7 +165,8 @@ final class ThemeSave
             'display_options' => $options,
             // The colour of text placed over the header image (banner-aware). Named apart from
             // `theme.text_color_resolved`, which is the BODY text colour and follows the page background.
-            'header_text_color' => TicketThemes::resolveTextColor($theme, $event->ticket_banner_path, $options['text_color']),
+            // The header tone is its own control (Layered Ticket demo: Text tone Auto / light / dark).
+            'header_text_color' => TicketThemes::resolveHeaderTextColor($theme, $event->ticket_banner_path, $options),
             // Per-category saved designs (OD-042): which categories have their own design / background.
             'classes' => self::classNames($event),
             'class_designs' => TicketThemes::classDesigns($event->ticket_theme_colors),
@@ -180,13 +185,13 @@ final class ThemeSave
     public static function preview(\App\Modules\Tickets\Services\TicketRenderer $renderer, Event $event, \Illuminate\Http\Request $request): string
     {
         if (! $request->query->has('theme')) {
-            return $renderer->preview($event, self::previewClass($event, $request->query('class')));
+            return $renderer->preview($event, self::previewClass($event, $request->query('class')), [], $renderer->sampleOverrides($request));
         }
         $data = \Illuminate\Support\Facades\Validator::make($request->query(), self::rules())->validate();
         $draft = self::draft($event, $data);
         $class = isset($data['class']) ? TicketThemes::cleanClassName($data['class']) : null;
 
-        return $renderer->preview($draft, $class ?? 'General');
+        return $renderer->preview($draft, $class ?? 'General', [], $renderer->sampleOverrides($request));
     }
 
     /**

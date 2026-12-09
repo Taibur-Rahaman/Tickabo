@@ -101,6 +101,10 @@ class EntryPassPdfRenderer
         $onPage = $t['page_fg'] ?? '#000000';
         $darkPage = $onPage === '#FFFFFF';
         $muted = $darkPage ? '#D1D5DB' : '#374151';
+        // Header-text tone (Layered Ticket demo: Text tone Auto / light / dark): an explicit light/dark
+        // tone uses the banner-aware header text colour for the title; Auto keeps the old colours.
+        $headerTone = $t['display_options']['header_text_tone'] ?? 'auto';
+        $headerTitleColour = in_array($headerTone, ['light', 'dark'], true) ? ($t['text_color_on_header'] ?? null) : null;
         $left = $s['margin'];
         $right = PdfDocument::A4_WIDTH - $s['margin'];
         $width = $right - $left;
@@ -113,11 +117,11 @@ class EntryPassPdfRenderer
         $titleWidth = ($t['layout'] ?? 'banner') === 'stub' && $pass->bannerPng === null ? $s['stub_art_w'] - 32 : $width;
         $titleLines = $this->titleLines($pdf, $pass->eventTitle, $titleWidth);
         if (($t['layout'] ?? 'banner') === 'stub') {
-            $headerBottom = $this->stubHeader($pdf, $pass, $ticket, $primary, $accent, $onPrimary, $onAccent);
+            $headerBottom = $this->stubHeader($pdf, $pass, $ticket, $primary, $accent, $onPrimary, $onAccent, $t['head_bg'] ?? null);
             if ($pass->bannerPng === null) {
                 $ty = count($titleLines) > 1 ? 92 : 104;
                 foreach ($titleLines as $line) {
-                    $pdf->text($s['stub_art_w'] / 2 - $pdf->textWidth($line, $s['title_size'], true) / 2, $ty, $line, $s['title_size'], true, 0, $onPrimary);
+                    $pdf->text($s['stub_art_w'] / 2 - $pdf->textWidth($line, $s['title_size'], true) / 2, $ty, $line, $s['title_size'], true, 0, $headerTitleColour ?? $onPrimary);
                     $ty += 24;
                 }
             }
@@ -127,10 +131,11 @@ class EntryPassPdfRenderer
                 $pdf->png($pass->bannerPng, 0, 0, PdfDocument::A4_WIDTH, $s['full_art_h']);
                 $headerBottom = $s['full_art_h'];
             } else {
-                $pdf->fillRect(0, 0, PdfDocument::A4_WIDTH, $s['full_band_h'], $primary);
+                // A custom theme's hand-picked header-box background (head_bg) wins for the band.
+                $pdf->fillRect(0, 0, PdfDocument::A4_WIDTH, $s['full_band_h'], $t['head_bg'] ?? $primary);
                 $ty = count($titleLines) > 1 ? 50 : 62;
                 foreach ($titleLines as $line) {
-                    $pdf->text($centre - $pdf->textWidth($line, $s['title_size'], true) / 2, $ty, $line, $s['title_size'], true, 0, $onPrimary);
+                    $pdf->text($centre - $pdf->textWidth($line, $s['title_size'], true) / 2, $ty, $line, $s['title_size'], true, 0, $headerTitleColour ?? $onPrimary);
                     $ty += 24;
                 }
                 $headerBottom = $s['full_band_h'];
@@ -138,8 +143,9 @@ class EntryPassPdfRenderer
             $y = $headerBottom;
         }
         if ($pass->bannerPng !== null) {
-            // Below the artwork, in the theme primary on a light page, white on a dark one.
-            $titleColour = $darkPage ? '#FFFFFF' : $primary;
+            // Below the artwork, in the theme primary on a light page, white on a dark one — unless
+            // the designer set an explicit header-text tone, which wins.
+            $titleColour = $headerTitleColour ?? ($darkPage ? '#FFFFFF' : $primary);
             $ty = $y + 28;
             foreach ($titleLines as $line) {
                 $pdf->text($centre - $pdf->textWidth($line, $s['title_size'], true) / 2, $ty, $line, $s['title_size'], true, 0, $titleColour);
@@ -169,7 +175,8 @@ class EntryPassPdfRenderer
         $gridFill = $t['grid_bg'] ?? ($darkGrid ? $primary : '#FFFFFF');
         $gridBorder = $t['border'] ?? ($darkGrid ? $accent : $primary);
         $gridLabel = $darkGrid ? $accent : $primary;
-        $gridValue = $darkGrid ? '#FFFFFF' : '#111827';
+        // A custom theme's hand-picked info-box text (card_ink, contrast-guarded in resolve()) wins.
+        $gridValue = $t['card_ink'] ?? ($darkGrid ? '#FFFFFF' : '#111827');
         $gridMuted = $darkGrid ? '#D1D5DB' : '#6B7280';
         $pdf->fillRect($left, $gridTop, $width, 3 * $rowH, $gridFill);
         $pdf->rect($left, $gridTop, $width, 3 * $rowH, 0.75, 0, $gridBorder);
@@ -221,7 +228,8 @@ class EntryPassPdfRenderer
         $y += 16;
         $boxTop = $y;
         $darkTerms = ($t['terms'] ?? 'dark') === 'dark';
-        $boxText = $darkTerms ? '#F3F4F6' : '#111827';
+        // A custom theme's hand-picked terms text (terms_ink, contrast-guarded in resolve()) wins.
+        $boxText = $t['terms_ink'] ?? ($darkTerms ? '#F3F4F6' : '#111827');
         $boxMuted = $darkTerms ? '#D1D5DB' : '#4B5563';
         $termLines = [];
         foreach (preg_split('/\R/u', $pass->terms ?? self::GENERIC_TERMS) ?: [] as $paragraph) {
@@ -600,7 +608,7 @@ class EntryPassPdfRenderer
      * ticket code, and the ADMIT ONE strip. No ticket code text is printed under the QR (portal QA #7):
      * the code already appears once, in the detail grid's TICKET ID cell. Returns the header's bottom y.
      */
-    private function stubHeader(PdfDocument $pdf, EntryPass $pass, EntryPassTicket $ticket, string $primary, string $accent, string $onPrimary, string $onAccent): float
+    private function stubHeader(PdfDocument $pdf, EntryPass $pass, EntryPassTicket $ticket, string $primary, string $accent, string $onPrimary, string $onAccent, ?string $headerFill = null): float
     {
         $s = static::STYLE;
         $artW = $s['stub_art_w'];
@@ -611,7 +619,8 @@ class EntryPassPdfRenderer
         if ($pass->bannerPng !== null) {
             $pdf->png($pass->bannerPng, 0, 0, $artW, $h);
         } else {
-            $pdf->fillRect(0, 0, $artW, $h, $primary);
+            // A custom theme's hand-picked header-box background (head_bg) wins for the art panel.
+            $pdf->fillRect(0, 0, $artW, $h, $headerFill ?? $primary);
         }
         $pdf->fillRect($panelX, 0, $panelW, $h, $primary);
         $pdf->dashedLine($panelX, 6, $panelX, $h - 6, 1, 0, $onPrimary);

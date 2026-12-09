@@ -110,7 +110,7 @@
                         <button type="button" class="btn" id="bgReset">Back to the default background</button>
                         <button type="button" class="btn" id="bgClear">Show without a background</button>
                     </div>
-                    <p class="hint"><span id="bgState">No page background — only the ticket's own design is shown.</span> Designer spec (300 DPI): background A4 2480×3508, A3 3508×4961, Legal 2550×4200 — free of text, QR codes, barcodes and info containers.</p>
+                    <p class="hint"><span id="bgState">No page background — only the ticket's own design is shown.</span></p>
 
                     <h2 style="margin-top:18px">02 — Theme &amp; Glass Effect</h2>
                     {{-- The theme-preset grid keeps its id="themeGrid" container (the preset buttons render into #themeBtns). --}}
@@ -122,6 +122,18 @@
                     <p class="hint" id="customEmpty">No custom theme built yet — set the colours below and press Apply, and the theme joins this list.</p>
                     <form id="customForm" class="custom-grid" autocomplete="off">
                         <label class="muted small">Theme name<input id="customName" class="input" type="text" value="My Theme" maxlength="100" aria-label="Custom theme name"></label>
+                        <label class="muted small">Border colour <input id="customBorder" class="input color" type="color" value="#A855F7" aria-label="Border colour"></label>
+                        <label class="muted small">Main box background <input id="customPageBg" class="input color" type="color" value="#1E0A38" aria-label="Main box background colour"></label>
+                        <label class="muted small">Main text colour <input id="customWashInk" class="input color" type="color" value="#FFFFFF" aria-label="Main text colour"></label>
+                        <label class="muted small">Header box background <input id="customHeadBg" class="input color" type="color" value="#7C3AED" aria-label="Header box background colour"></label>
+                        <label class="muted small">Info box background <input id="customGridBg" class="input color" type="color" value="#FFFFFF" aria-label="Info box background"></label>
+                        <label class="muted small">Info box text <input id="customCardInk" class="input color" type="color" value="#111827" aria-label="Info box text colour"></label>
+                        <label class="muted small">Terms box background <input id="customTermsBg" class="input color" type="color" value="#2E1065" aria-label="Terms box background"></label>
+                        <label class="muted small">Terms text <input id="customTermsInk" class="input color" type="color" value="#FFFFFF" aria-label="Terms text colour"></label>
+                        <label class="muted small">Pill / footer background <input id="customPillBg" class="input color" type="color" value="#7C3AED" aria-label="Pill and footer background"></label>
+                        <label class="muted small">Main colour <input id="customPrimary" class="input color" type="color" value="#7C3AED" aria-label="Main colour"></label>
+                        <label class="muted small">Accent <input id="customAccent" class="input color" type="color" value="#A855F7" aria-label="Accent colour"></label>
+                        <label class="muted small">Accent 2 (ADMIT ONE strip end) <input id="customAccent2" class="input color" type="color" value="#2563EB" aria-label="Second accent colour"></label>
                         <label class="muted small">Layout
                             {{-- Only the two layouts that exist (config/ticket_themes.php `layouts`). --}}
                             <select id="customLayout" class="input" aria-label="Layout">
@@ -129,15 +141,7 @@
                                 <option value="banner">Full-page banner</option>
                             </select>
                         </label>
-                        <label class="muted small">Main / header box <input id="customPrimary" class="input color" type="color" value="#7C3AED" aria-label="Main box colour"></label>
-                        <label class="muted small">Accent <input id="customAccent" class="input color" type="color" value="#A855F7" aria-label="Accent colour"></label>
-                        <label class="muted small">Accent 2 (ADMIT ONE strip end) <input id="customAccent2" class="input color" type="color" value="#2563EB" aria-label="Second accent colour"></label>
-                        <label class="muted small">Border <input id="customBorder" class="input color" type="color" value="#A855F7" aria-label="Border colour"></label>
-                        <label class="muted small">Theme background (page) <input id="customPageBg" class="input color" type="color" value="#1E0A38" aria-label="Page background colour"></label>
-                        <label class="muted small">Info box background <input id="customGridBg" class="input color" type="color" value="#FFFFFF" aria-label="Info box background"></label>
-                        <label class="muted small">Terms box background <input id="customTermsBg" class="input color" type="color" value="#2E1065" aria-label="Terms box background"></label>
-                        <label class="muted small">Pill / footer background <input id="customPillBg" class="input color" type="color" value="#7C3AED" aria-label="Pill and footer background"></label>
-                        <p class="muted small span2">Text on every box is chosen automatically for contrast — never white on white or black on black.</p>
+                        <p class="muted small span2">A hand-picked text colour is used only when it reads clearly on its box — otherwise the readable colour is used instead.</p>
                         <button class="btn primary span2" type="submit">Apply custom theme</button>
                     </form>
                     <p class="headtone-note" id="ctState" role="status"></p>
@@ -154,16 +158,25 @@
                     <p class="headtone-note" id="guardState" role="status"></p>
                     <p id="resolvedText" class="muted small"></p>
 
+                    <h2 style="margin-top:16px;font-size:13.5px">Header text tone</h2>
+                    <div class="seg" id="headToneSeg">
+                        <button type="button" data-htone="auto" aria-pressed="true">Auto</button>
+                        <button type="button" data-htone="light" aria-pressed="false">Light text</button>
+                        <button type="button" data-htone="dark" aria-pressed="false">Dark text</button>
+                    </div>
+                    <p class="headtone-note" id="headToneState" role="status">Auto reads the header artwork and picks the text that reads on it.</p>
+
                     <h2 style="margin-top:18px">03 — Header Artwork</h2>
                     <div class="preset-row" id="headerPresets" role="group" aria-label="Header artwork"></div>
                     <label class="file-btn">Upload a header image<input type="file" id="headFile" accept="image/png,image/jpeg,image/webp"></label>
                     <button type="button" class="btn" id="headReset" style="margin-left:8px">Back to the built-in art</button>
-                    <p class="hint" id="headState">The ticket's own built-in art is in the header — no header image is set. Upload slots and their fixed sizes: header 1400×560, footer 1400×100, promo poster 1600×1000.</p>
+                    <p class="hint" id="headState">The ticket's own built-in art is in the header — no header image is set.</p>
 
                     <h2 style="margin-top:16px;font-size:13.5px">Image fitting</h2>
                     <div class="seg" id="fitSeg">
                         <button type="button" data-fit="cover" aria-pressed="true">Crop</button>
                         <button type="button" data-fit="contain" aria-pressed="false">Fit</button>
+                        <button type="button" data-fit="stretch" aria-pressed="false">Stretch</button>
                     </div>
                     <label class="catbar-field" style="margin-top:12px">Background position
                         <select id="backgroundPosition" class="input" aria-label="Background position">
@@ -190,18 +203,37 @@
                     <p class="headtone-note" id="pageState">Page size: A4 (210 × 297 mm)</p>
                 </div>
 
-                {{-- Panel 3 — Ticket info: what the ticket shows, read from the event. The demo's editable
-                     info fields cannot be reproduced here: a real ticket's name, phone, ticket number and
-                     order number come from the buyer and the order, and its season / tagline / artists do
-                     not exist on a real ticket — the preview is server-rendered from the event's real data. --}}
+                {{-- Panel 3 — Ticket info: what the ticket shows. The fields below edit the PREVIEW only —
+                     they change the sample ticket shown here, never a real ticket and never the event. A real
+                     ticket's name, phone, ticket number and order number come from the buyer and the order.
+                     Season, tagline and artists have no slot on a real ticket, so they are not offered here;
+                     the ticket has no separate Ticket No. either — the Ticket ID is its number. --}}
                 <div class="panel">
-                    <h2>Ticket info — shown from the event</h2>
-                    <dl class="info-list">
-                        <div><dt>Event</dt><dd id="infoEvent">—</dd></div>
-                        <div><dt>Category</dt><dd id="infoCategory">—</dd></div>
-                        <div><dt>Date &amp; venue</dt><dd id="infoWhen">—</dd></div>
-                    </dl>
-                    <p class="hint">Gate number, gate opening time and venue come from the event's data automatically — they cannot be changed here. The name, phone, ticket number and order number on a real ticket come from the buyer and the order, not from this Studio.</p>
+                    <h2>Ticket info — type and the preview changes</h2>
+                    <label class="catbar-field">Event
+                        <select id="infoEventSelect" class="input" aria-label="Event shown in the preview"></select>
+                    </label>
+                    <div class="custom-grid" style="margin-top:12px">
+                        <label class="catbar-field">Class / pass
+                            <input id="infoClass" class="input" type="text" maxlength="60" placeholder="General" aria-label="Class or pass shown on the ticket" autocomplete="off">
+                        </label>
+                        <label class="catbar-field">Ticket ID
+                            <input id="infoTicket" class="input" type="text" maxlength="30" placeholder="TK-PREVIEW00" aria-label="Ticket ID shown on the ticket" autocomplete="off">
+                        </label>
+                        <label class="catbar-field">Order ID
+                            <input id="infoOrder" class="input" type="text" maxlength="30" placeholder="OR-PREVIEW00" aria-label="Order ID shown on the ticket" autocomplete="off">
+                        </label>
+                        <label class="catbar-field">Name
+                            <input id="infoName" class="input" type="text" maxlength="120" placeholder="Sample Holder" aria-label="Holder name shown on the ticket" autocomplete="off">
+                        </label>
+                        <label class="catbar-field">Phone
+                            <input id="infoPhone" class="input" type="text" maxlength="30" placeholder="01XXXXXXXXX" aria-label="Holder phone shown on the ticket" autocomplete="off">
+                        </label>
+                        <label class="catbar-field">Date &amp; venue
+                            <input id="infoDate" class="input" type="text" maxlength="120" placeholder="Event date &amp; venue" aria-label="Date and venue shown on the ticket" autocomplete="off">
+                        </label>
+                    </div>
+                    <p class="hint">Preview only — typing here changes the sample ticket in the preview, not a real ticket and not the event. Gate number, gate opening time and venue come from the event automatically.</p>
                 </div>
 
                 {{-- Panel 4 — 05 Print & save. --}}
