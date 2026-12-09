@@ -68,7 +68,7 @@ final class TicketStudio
             'background' => isset($data['background_preset']) ? self::presetDataUri(self::presetFile(TicketThemes::backgroundPresets(), $data['background_preset']), 900) : null,
         ];
 
-        return $renderer->preview($event, $class, $images);
+        return $renderer->preview($event, $class, $images, $renderer->sampleOverrides($request));
     }
 
     public static function sampleRules(): array

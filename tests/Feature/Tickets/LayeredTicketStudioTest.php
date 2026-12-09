@@ -6,6 +6,7 @@ use App\Modules\Events\Models\Event;
 use App\Modules\Identity\Models\Role;
 use App\Modules\Identity\Models\User;
 use App\Modules\Inventory\Models\TicketType;
+use App\Modules\Tickets\EntryPass\EntryPassBackdrop;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
@@ -57,9 +58,13 @@ final class LayeredTicketStudioTest extends TestCase
         }
         // The demo's controls, in the demo's places.
         foreach (['id="orgPreview"', 'id="bgPresets"', 'id="bgDropZone"', 'id="bgReset"', 'id="bgClear"', 'id="themeBtns"',
-            'id="customThemes"', 'id="customName"', 'max="40"', 'id="glassOpacity"', 'id="textToneSeg"', 'data-ttone="auto"',
-            'data-ttone="white"', 'data-ttone="black"', 'id="fitSeg"', 'data-fit="cover"', 'data-fit="contain"',
-            'id="pageSeg"', 'data-page="A4"', 'data-page="A3"', 'data-page="Legal"', 'id="infoEvent"', 'id="infoWhen"',
+            'id="customThemes"', 'id="customName"', 'id="customBorder"', 'id="customPageBg"', 'id="customWashInk"',
+            'id="customHeadBg"', 'id="customGridBg"', 'id="customCardInk"', 'id="customTermsBg"', 'id="customTermsInk"',
+            'id="customPillBg"', 'max="40"', 'id="glassOpacity"', 'id="textToneSeg"', 'data-ttone="auto"',
+            'data-ttone="white"', 'data-ttone="black"', 'id="headToneSeg"', 'data-htone="auto"', 'data-htone="light"',
+            'data-htone="dark"', 'id="fitSeg"', 'data-fit="cover"', 'data-fit="contain"', 'data-fit="stretch"',
+            'id="pageSeg"', 'data-page="A4"', 'data-page="A3"', 'data-page="Legal"', 'id="infoEventSelect"',
+            'id="infoName"', 'id="infoPhone"', 'id="infoTicket"', 'id="infoOrder"', 'id="infoClass"', 'id="infoDate"',
             'id="savedList"', 'id="copyCfgBtn"', 'Copy template configuration'] as $needle) {
             $this->assertStringContainsString($needle, $page, $needle.' is on the page');
         }
@@ -72,11 +77,11 @@ final class LayeredTicketStudioTest extends TestCase
         }
         $js = file_get_contents(public_path('organizer-assets/event-theme.js'));
         $this->assertStringNotContainsString('localStorage', $js);
-        // Demo elements with no server equivalent are not faked as working controls: no Stretch fit
-        // (background_fit is cover|contain only) and no separate header-text tone (the server resolves
-        // header text from the artwork automatically).
-        $this->assertStringNotContainsString('data-fit="stretch"', $page.$js);
-        $this->assertStringNotContainsString('data-tone="light"', $page.$js);
+        // No fixed-size labels anywhere in the Studio UI — the demo has none (the designer specs stay
+        // in the API's asset_specs, not on the page).
+        foreach (['1400×560', '1400×100', '1600×1000', '2480×3508'] as $size) {
+            $this->assertStringNotContainsString($size, $page.$js, $size.' is not shown in the Studio');
+        }
     }
 
     /** The layered ticket the server renders: background, glass, header art, server QR, partner line. */
@@ -89,6 +94,9 @@ final class LayeredTicketStudioTest extends TestCase
         $this->assertStringContainsString('VIP - ENTRY PASS', $html);
         // Layer 1: the full-page background, embedded — never linked.
         $this->assertStringContainsString('data:image/jpeg;base64,', $html, 'the preset background is embedded');
+        // The preview body carries the background as an embedded data URI — the Studio reads it back
+        // for the current-background thumbnail (a stored background has no public URL of its own).
+        $this->assertStringContainsString('background:url(&quot;data:image/jpeg;base64,', $html, 'the background is embedded in the body style');
         // Layer 2: the glass veil at the demo's 10%.
         $this->assertStringContainsString('rgba(255,255,255,0.10)', $html, 'the glass layer');
         // Layer 3: the header artwork, embedded and fitted.
@@ -106,6 +114,100 @@ final class LayeredTicketStudioTest extends TestCase
         $this->assertStringContainsString('margin: 0 10mm', $html, 'the 10 mm page margins');
         $this->assertStringNotContainsString('transform:scale', $html, 'no shrinking the ticket to fit');
         $this->assertStringNotContainsString('zoom:', $html, 'no zooming the ticket to fit');
+    }
+
+    /** Stretch fit fills the page exactly — the HTML preview and the PDF backdrop alike. */
+    public function test_stretch_fit_fills_the_page_exactly(): void
+    {
+        $html = $this->as($this->host)->get('/api/organizer/ticket-studio/sample-preview?class=General&theme=purple-stub&background_fit=stretch&background_preset=purple-night&header_preset=header-background-sunset')
+            ->assertOk()->getContent();
+        $this->assertStringContainsString('100% 100%', $html, 'the page background stretches to the page');
+        $this->assertStringContainsString('object-fit:fill', $html, 'the header image stretches too');
+        // The PDF backdrop stretches as well (same fit value, no crop).
+        $flat = EntryPassBackdrop::flatten($this->pngBytes(400, 200, 30, 60, 120), 'stretch');
+        $this->assertNotNull($flat);
+        $img = imagecreatefromstring($flat);
+        $this->assertSame(EntryPassBackdrop::WIDTH_PX, imagesx($img));
+        $this->assertSame(EntryPassBackdrop::HEIGHT_PX, imagesy($img));
+    }
+
+    /** The header-text tone is its own control: light/dark force the header text, Auto measures the art. */
+    public function test_header_text_tone_light_and_dark_change_the_header_text(): void
+    {
+        // Dark page + light tone = white header text.
+        $html = $this->as($this->host)->get('/api/organizer/ticket-studio/sample-preview?theme=custom&primary=%237C3AED&accent=%23A855F7&page_bg=%231E0A38&header_text_tone=light')
+            ->assertOk()->getContent();
+        $this->assertMatchesRegularExpression('/border-radius:12px 0 0 12px;background:[^;]+;color:#FFFFFF/', $html, 'light tone on a dark page');
+        // Light page + dark tone = black header text.
+        $html = $this->as($this->host)->get('/api/organizer/ticket-studio/sample-preview?theme=custom&primary=%237C3AED&accent=%23A855F7&page_bg=%23FFFFFF&header_text_tone=dark')
+            ->assertOk()->getContent();
+        $this->assertMatchesRegularExpression('/border-radius:12px 0 0 12px;background:[^;]+;color:#000000/', $html, 'dark tone on a light page');
+        // An invalid tone is rejected, never rendered.
+        $this->as($this->host)->get('/api/organizer/ticket-studio/sample-preview?theme=custom&primary=%237C3AED&accent=%23A855F7&header_text_tone=bright')
+            ->assertUnprocessable();
+    }
+
+    /** The custom theme's four text colours render — and a colour that fails contrast falls back. */
+    public function test_custom_theme_text_colours_render_guarded(): void
+    {
+        $admin = $this->user(Role::SUPER_ADMIN);
+        $this->as($admin)->putJson("/api/admin/events/{$this->event->id}/ticket-theme", [
+            'theme' => 'custom', 'primary' => '#7C3AED', 'accent' => '#A855F7', 'accent2' => '#2563EB',
+            'page_bg' => '#FFFFFF', 'wash_ink' => '#111827', 'head_bg' => '#7C3AED',
+            'grid_bg' => '#FFFFFF', 'card_ink' => '#111827', 'terms_bg' => '#2E1065', 'terms_ink' => '#FFFFFF',
+        ])->assertOk()
+            ->assertJsonPath('data.theme.page_fg', '#111827')
+            ->assertJsonPath('data.theme.card_ink', '#111827')
+            ->assertJsonPath('data.theme.terms_ink', '#FFFFFF')
+            ->assertJsonPath('data.theme.head_bg', '#7C3AED');
+        $html = $this->as($this->host)->get("/api/organizer/events/{$this->event->id}/ticket-theme/preview")->assertOk()->getContent();
+        // Main text: the hand-picked #111827 on a white page (passes 4.5:1).
+        $this->assertStringContainsString('color:#111827', $html, 'the custom main text colour');
+        // Header box: the hand-picked background, with the header text on it.
+        $this->assertStringContainsString('background:#7C3AED', $html, 'the custom header box background');
+        // A hand-picked main text that fails contrast on its box falls back to the readable colour.
+        $this->as($admin)->putJson("/api/admin/events/{$this->event->id}/ticket-theme", [
+            'theme' => 'custom', 'primary' => '#7C3AED', 'accent' => '#A855F7',
+            'page_bg' => '#FFFFFF', 'wash_ink' => '#EEEEEE',
+        ])->assertOk()->assertJsonPath('data.theme.page_fg', '#000000');
+    }
+
+    /** Ticket-info fields change only the preview — never a real ticket, never the event. */
+    public function test_ticket_info_fields_change_only_the_preview(): void
+    {
+        $before = $this->event->fresh()->getAttributes();
+        $html = $this->as($this->host)->get('/api/organizer/ticket-studio/sample-preview?class=General&sample_name=Ayesha&sample_phone=01711111111&sample_ticket=TK-TEST123&sample_order=OR-TEST123&sample_date=10%20Dec%202026&sample_class=VIP')
+            ->assertOk()->getContent();
+        $this->assertStringContainsString('Ayesha', $html);
+        $this->assertStringContainsString('01711111111', $html);
+        $this->assertStringContainsString('TK-TEST123', $html);
+        $this->assertStringContainsString('OR-TEST123', $html);
+        $this->assertStringContainsString('10 Dec 2026', $html);
+        $this->assertStringContainsString('VIP - ENTRY PASS', $html, 'the class pill label follows the field');
+        $this->assertStringNotContainsString('TK-PREVIEW00', $html, 'the sample Ticket ID is replaced');
+        $this->assertSame($before, $this->event->fresh()->getAttributes(), 'nothing was stored');
+        // An over-long value is rejected, never rendered.
+        $this->as($this->host)->get('/api/organizer/ticket-studio/sample-preview?sample_name='.str_repeat('x', 121))->assertUnprocessable();
+    }
+
+    /** The preview stays fixed while the long left panel scrolls (owner instruction 2026-12-09). */
+    public function test_preview_stays_fixed_while_the_left_panel_scrolls(): void
+    {
+        $css = file_get_contents(public_path('organizer-assets/event-theme.css'));
+        $this->assertStringContainsString('body.editing .stage-col { position: sticky; top: 16px; align-self: start; }', $css, 'the preview column sticks in edit mode');
+        $this->assertStringContainsString('body.editing .stage-col { position: static; }', $css, 'the stacked layout scrolls normally');
+    }
+
+    private function pngBytes(int $w, int $h, int $r, int $g, int $b): string
+    {
+        $img = imagecreatetruecolor($w, $h);
+        imagefill($img, 0, 0, imagecolorallocate($img, $r, $g, $b));
+        ob_start();
+        imagepng($img);
+        $bytes = (string) ob_get_clean();
+        imagedestroy($img);
+
+        return $bytes;
     }
 
     /** A design saved earlier with glass above the demo's 0–40 slider keeps its value server-side. */

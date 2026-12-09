@@ -375,17 +375,20 @@ class TicketThemePickerTest extends TestCase
 
     public function test_display_options_persist_and_survive_a_theme_change(): void
     {
-        $this->saveTheme(['theme' => 'maroon-gold', 'text_color' => 'white', 'fit' => 'page', 'page_size' => 'A3'])->assertOk()
+        $this->saveTheme(['theme' => 'maroon-gold', 'text_color' => 'white', 'header_text_tone' => 'light', 'fit' => 'page', 'page_size' => 'A3'])->assertOk()
             ->assertJsonPath('data.display_options.text_color', 'white')
+            ->assertJsonPath('data.display_options.header_text_tone', 'light')
             ->assertJsonPath('data.display_options.fit', 'page')
             ->assertJsonPath('data.display_options.page_size', 'A3')
             ->assertJsonPath('data.header_text_color', '#FFFFFF');
         // A theme change without options keeps them.
         $this->saveTheme(['theme' => 'red-black'])->assertOk()
             ->assertJsonPath('data.display_options.text_color', 'white')
+            ->assertJsonPath('data.display_options.header_text_tone', 'light')
             ->assertJsonPath('data.display_options.page_size', 'A3');
         // Invalid values are rejected and land nothing.
         $this->saveTheme(['theme' => 'red-black', 'text_color' => 'pink'])->assertUnprocessable();
+        $this->saveTheme(['theme' => 'red-black', 'header_text_tone' => 'bright'])->assertUnprocessable();
         $this->saveTheme(['theme' => 'red-black', 'fit' => 'stretch'])->assertUnprocessable();
         $this->saveTheme(['theme' => 'red-black', 'page_size' => 'A5'])->assertUnprocessable();
         $this->assertSame('red-black', $this->event->fresh()->ticket_theme);
@@ -604,14 +607,15 @@ class TicketThemePickerTest extends TestCase
         $this->assertStringContainsString('margin: 0 10mm', $html, 'the page is widened towards the sides (10mm side space)');
         $this->assertStringContainsString('@media print', $html);
         $this->assertStringContainsString('page-break-inside: avoid', $html, 'rows never split — nothing cut off at the bottom');
-        // Legal is selectable and sizes the page; the design specs are published in the picker.
+        // Legal is selectable and sizes the page. The picker shows no fixed-size labels — the demo
+        // has none; the designer specs stay in the API (asset_specs) instead.
         $this->saveTheme(['theme' => 'purple-full', 'page_size' => 'Legal'])->assertOk();
         $html = $this->as($this->host)->get("/api/organizer/events/{$this->event->id}/ticket-theme/preview")->assertOk()->getContent();
         $this->assertStringContainsString('@page { size: Legal', $html);
         $picker = $this->get("/organizer/events/{$this->event->id}/theme")->assertOk()->getContent();
-        $this->assertStringContainsString('header 1400×560', $picker);
-        $this->assertStringContainsString('footer 1400×100', $picker);
-        $this->assertStringContainsString('background A4', $picker);
+        $this->assertStringNotContainsString('header 1400×560', $picker);
+        $this->assertStringNotContainsString('footer 1400×100', $picker);
+        $this->assertStringNotContainsString('2480×3508', $picker);
         // The panel preview box itself never clips the page.
         $css = file_get_contents(public_path('organizer-assets/event-theme.css'));
         preg_match('/\.preview-box\s*\{[^}]*\}/', $css, $m);
@@ -639,10 +643,12 @@ class TicketThemePickerTest extends TestCase
         $this->saveTheme(['theme' => 'red-black'])->assertOk()
             ->assertJsonPath('data.display_options.glass_opacity', 45, 'a theme change never wipes the glass/crop choices')
             ->assertJsonPath('data.display_options.background_fit', 'contain');
-        // Out-of-range and unknown values are rejected, never stored.
+        // Out-of-range and unknown values are rejected, never stored. Stretch is a valid background
+        // fit (the demo's Stretch) and persists like cover/contain.
         $this->saveTheme(['theme' => 'purple-full', 'glass_opacity' => 101])->assertUnprocessable();
         $this->saveTheme(['theme' => 'purple-full', 'glass_opacity' => -1])->assertUnprocessable();
-        $this->saveTheme(['theme' => 'purple-full', 'background_fit' => 'stretch'])->assertUnprocessable();
+        $this->saveTheme(['theme' => 'purple-full', 'background_fit' => 'stretch'])->assertOk()
+            ->assertJsonPath('data.display_options.background_fit', 'stretch');
         $this->saveTheme(['theme' => 'purple-full', 'background_position' => 'left'])->assertUnprocessable();
     }
 

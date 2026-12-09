@@ -35,7 +35,7 @@
     const S = {
         token: null, isAdmin: false, data: null, event: meta('tickabo-event') || null, events: [],
         draft: null, cls: 'General', editing: false, customs: [], customSeq: 0, timer: null, seq: 0, artwork: null,
-        glassTouched: false, bgLabel: 'none',
+        glassTouched: false, bgLabel: 'none', info: {}, bgThumb: null,
     };
     const PAGE_NAMES = { A4: 'A4 (210 × 297 mm)', Legal: 'Legal (216 × 356 mm)', A3: 'A3 (297 × 420 mm)' };
     const PAGE_LABELS = { A4: 'A4 (210 × 297 mm)', Legal: 'Legal (216 × 356 mm)', A3: 'A3 (297 × 420 mm)' };
@@ -51,11 +51,17 @@
         'CCTV, photography and videography will be in operation at the venue.',
         'Tickabo is responsible only for ticketing services. All event-related matters, including event management and decisions, are the responsibility of the Event Management Company.',
     ];
+    // Custom Theme builder fields (Layered Ticket demo order: border, main box background, main text,
+    // header box background, info box background, info box text, terms box background, terms text,
+    // pill/footer background — plus the theme's own primary, accent and second accent).
     const CUSTOM_FIELDS = [
         ['primary', 'customPrimary'], ['accent', 'customAccent'], ['accent2', 'customAccent2'], ['border', 'customBorder'],
-        ['page_bg', 'customPageBg'], ['grid_bg', 'customGridBg'], ['terms_bg', 'customTermsBg'], ['pill_bg', 'customPillBg'],
+        ['page_bg', 'customPageBg'], ['wash_ink', 'customWashInk'], ['head_bg', 'customHeadBg'], ['grid_bg', 'customGridBg'],
+        ['card_ink', 'customCardInk'], ['terms_bg', 'customTermsBg'], ['terms_ink', 'customTermsInk'], ['pill_bg', 'customPillBg'],
     ];
-    const OPTION_KEYS = ['text_color', 'fit', 'page_size', 'glass_opacity', 'background_fit', 'background_position', 'header_position'];
+    const OPTION_KEYS = ['text_color', 'header_text_tone', 'fit', 'page_size', 'glass_opacity', 'background_fit', 'background_position', 'header_position'];
+    // Ticket-info panel fields (preview-only): [input id, sample override key].
+    const INFO_FIELDS = [['infoName', 'name'], ['infoPhone', 'phone'], ['infoTicket', 'ticket'], ['infoOrder', 'order'], ['infoDate', 'date'], ['infoClass', 'class']];
     // The demo's glass slider runs 0–40 (default 10). The server still accepts 0–100; a design saved
     // earlier with a higher value keeps it — the slider only writes when the user moves it.
     const GLASS_MAX = 40;
@@ -167,8 +173,7 @@
             draft.theme = d.theme.key;
             if (d.theme.key === 'custom') {
                 draft.primary = d.theme.primary; draft.accent = d.theme.accent; draft.layout = d.theme.layout;
-                ['border', 'grid_bg', 'terms_bg', 'pill_bg'].forEach((k) => { if (d.theme[k]) draft[k] = d.theme[k]; });
-                if (d.theme.page_bg) draft.page_bg = d.theme.page_bg;
+                ['border', 'page_bg', 'wash_ink', 'head_bg', 'grid_bg', 'card_ink', 'terms_bg', 'terms_ink', 'pill_bg'].forEach((k) => { if (d.theme[k]) draft[k] = d.theme[k]; });
                 if (d.theme.strip_to && d.theme.strip_to !== d.theme.accent) draft.accent2 = d.theme.strip_to;
             }
         } else {
@@ -235,13 +240,37 @@
         return f;
     }
 
+    // Ticket-info overrides (preview-only): the sample_* query params the preview endpoints accept.
+    function infoQuery() {
+        const p = new URLSearchParams();
+        const o = S.info || {};
+        if (o.name) p.set('sample_name', o.name);
+        if (o.phone) p.set('sample_phone', o.phone);
+        if (o.ticket) p.set('sample_ticket', o.ticket);
+        if (o.order) p.set('sample_order', o.order);
+        if (o.date) p.set('sample_date', o.date);
+        if (o.class) p.set('sample_class', o.class);
+        return p.toString();
+    }
+
     async function previewHtml() {
+        const info = infoQuery();
+        const extra = info ? '&' + info : '';
         if (isSample()) {
-            return apiHtml(side() + '/ticket-studio/sample-preview?class=' + encodeURIComponent(S.cls) + '&' + draftQuery(S.draft, S.cls));
+            return apiHtml(side() + '/ticket-studio/sample-preview?class=' + encodeURIComponent(S.cls) + '&' + draftQuery(S.draft, S.cls) + extra);
         }
         // In preview mode the SAVED design shows; while editing, the unsaved draft does.
         const q = S.editing ? '&' + draftQuery(S.draft, S.cls) : '';
-        return apiHtml(base() + '/preview?class=' + encodeURIComponent(S.cls) + q);
+        return apiHtml(base() + '/preview?class=' + encodeURIComponent(S.cls) + q + extra);
+    }
+
+    // The preview HTML embeds the page background as a data URI in the body style (the style attribute
+    // is HTML-escaped, so the url() quotes are &quot;). Read it back so the current-background thumbnail
+    // can show a stored background, which has no public URL of its own.
+    function extractBgThumb(html) {
+        if (!html) return null;
+        const m = html.match(/background:\s*url\(&quot;([^&]+)&quot;\)/);
+        return m ? m[1] : null;
     }
 
     async function loadPreview() {
@@ -255,6 +284,8 @@
         wrap.appendChild(frame(r.html, S.draft.page_size || 'A4'));
         box.appendChild(wrap);
         $('stageTitle').textContent = S.cls + ' ticket — ' + (S.editing ? 'editing (not saved yet)' : 'preview');
+        S.bgThumb = extractBgThumb(r.html);
+        renderBackground();
     }
 
     function schedulePreview() {
@@ -400,7 +431,7 @@
         const found = [];
         if (!isSample()) {
             Object.entries(S.data.class_designs || {}).forEach(([cls, e]) => { if (e.theme === 'custom') found.push(Object.assign({ label: 'Saved for ' + cls }, e)); });
-            if (S.data.theme && S.data.theme.key === 'custom') found.push({ label: 'Event theme', primary: S.data.theme.primary, accent: S.data.theme.accent, layout: S.data.theme.layout, border: S.data.theme.border, grid_bg: S.data.theme.grid_bg, terms_bg: S.data.theme.terms_bg, pill_bg: S.data.theme.pill_bg, page_bg: S.data.theme.page_bg });
+            if (S.data.theme && S.data.theme.key === 'custom') found.push({ label: 'Event theme', primary: S.data.theme.primary, accent: S.data.theme.accent, layout: S.data.theme.layout, border: S.data.theme.border, grid_bg: S.data.theme.grid_bg, terms_bg: S.data.theme.terms_bg, pill_bg: S.data.theme.pill_bg, page_bg: S.data.theme.page_bg, wash_ink: S.data.theme.wash_ink, head_bg: S.data.theme.head_bg, card_ink: S.data.theme.card_ink, terms_ink: S.data.theme.terms_ink });
         }
         S.customs.forEach((c) => found.push(c));
         return found;
@@ -436,8 +467,9 @@
     }
 
     // Typing in the builder previews the colours live (demo behaviour); Apply keeps the theme in the
-    // list under its name. The four text colours the demo's builder shows have no server field — the
-    // server always derives text colours for contrast, so they are not offered here.
+    // list under its name. The text colours the demo's builder shows (main text, info-box text, terms
+    // text) are real fields now — the server uses each only when it passes 4.5:1 on its box, else the
+    // readable colour for that box.
     function liveCustom() {
         const c = customFromForm();
         S.draft.theme = 'custom';
@@ -465,7 +497,7 @@
     // route at all); on Sample Fest anyone can TRY a preset because nothing is stored. An upload on
     // Sample Fest cannot be previewed (the server preview only takes preset keys), so it asks for a real
     // event instead. The stored background has no public URL (private disk), so the current-background
-    // preview shows the preset image only on Sample Fest; on a real event the live ticket preview shows it.
+    // thumbnail is read back from the preview HTML (loadPreview extracts it into S.bgThumb).
     function backgroundPresets() {
         return (S.data && S.data.background_presets) || S.backgroundPresets || [];
     }
@@ -489,6 +521,9 @@
             const p = presets.find((x) => x.key === S.draft.background_preset);
             if (p && p.url) { img.src = p.url; img.hidden = false; empty.hidden = true; }
             else { img.hidden = true; empty.hidden = false; empty.textContent = 'No background image yet'; }
+        } else if (!isSample() && d.has_background && S.bgThumb) {
+            // Stored background, read back from the preview HTML (no public URL exists for it).
+            img.src = S.bgThumb; img.hidden = false; empty.hidden = true;
         } else {
             img.hidden = true; empty.hidden = false;
             empty.textContent = isSample() ? 'No background image yet' : (d.has_background ? 'A background is set for this event — see it on the ticket preview.' : 'No background image yet');
@@ -565,9 +600,9 @@
         banner(cls ? 'Background uploaded for ' + cls + '.' : 'Background uploaded.', 'ok');
     }
 
-    // 03 · Header image: presets + the 1400x560 upload (organizer, moderator and admin). The demo's
-    // separate header-text tone has no server field — the server measures the artwork and picks the
-    // readable header text automatically (its Auto behaviour), guarded against white-on-white.
+    // 03 · Header image: presets + upload (organizer, moderator and admin). The header-text tone
+    // (demo: Text tone Auto / light / dark) is its own control in the panel below — Auto measures the
+    // artwork and picks the readable header text, guarded against white-on-white.
     function renderHeaderUpload() {
         const box = $('headerPresets');
         box.textContent = '';
@@ -635,7 +670,7 @@
         box.textContent = '';
         if (isSample()) return;
         const slots = (S.artwork && S.artwork.slots) || {};
-        [['footer', 'Footer strip — 1400 × 100 px'], ['promo', 'Promo poster — 1600 × 1000 px (marketplace card)']].forEach(([slot, label]) => {
+        [['footer', 'Footer strip'], ['promo', 'Promo poster (marketplace card)']].forEach(([slot, label]) => {
             const s = el('div', 'slot');
             s.appendChild(el('b', 'small', label));
             if (slots[slot] && slots[slot].has_upload) s.appendChild(el('span', 'muted small', 'Uploaded.'));
@@ -670,13 +705,13 @@
     }
 
     // 02 (continued) + 03 (fitting) + 04 (page size): the segmented controls and the glass slider.
-    // The demo's single fit control drives the page background: Crop = cover, Fit = contain. Stretch has
-    // no server value (background_fit is cover|contain only), so it is not offered. The header fit the
-    // old panel offered wrote an option nothing renders, so it is gone; the stored value still survives
-    // a save untouched.
+    // The demo's single fit control drives the page background: Crop = cover, Fit = contain,
+    // Stretch = fill the page exactly. The header fit the old panel offered wrote an option nothing
+    // renders, so it is gone; the stored value still survives a save untouched.
     function renderDisplay() {
         const o = S.draft;
         syncSeg('textToneSeg', 'data-ttone', o.text_color || 'auto');
+        syncSeg('headToneSeg', 'data-htone', o.header_text_tone || 'auto');
         syncSeg('fitSeg', 'data-fit', o.background_fit || 'cover');
         syncSeg('pageSeg', 'data-page', o.page_size || 'A4');
         const g = (o.glass_opacity === undefined || o.glass_opacity === null) ? GLASS_DEFAULT : o.glass_opacity;
@@ -685,31 +720,32 @@
         S.glassTouched = false;
         $('backgroundPosition').value = o.background_position || 'center';
         $('headerPosition').value = o.header_position || 'center';
-        $('pageState').textContent = 'Page size: ' + (PAGE_LABELS[o.page_size || 'A4'] || o.page_size) + ' — the stage is laid out at the true ' + (o.page_size || 'A4') + ' ratio; print/PDF uses this size.';
+        $('pageState').textContent = 'Page size: ' + (PAGE_LABELS[o.page_size || 'A4'] || o.page_size);
         const d = S.data || {};
         const word = (hex) => (hex === '#FFFFFF' ? 'white' : 'black');
         $('resolvedText').textContent = (!isSample() && d.header_text_color) ? 'Saved design: text over the header image renders ' + word(d.header_text_color) + '.' : '';
         $('guardState').textContent = (o.text_color === 'white' || o.text_color === 'black')
             ? 'Manual text colour is set — the contrast guard still flips it if it would vanish (white on white, black on black).'
             : '';
+        $('headToneState').textContent = (o.header_text_tone === 'light' || o.header_text_tone === 'dark')
+            ? 'Header text is set to ' + o.header_text_tone + ' — the contrast guard still flips it if it would vanish on the header artwork.'
+            : 'Auto reads the header artwork and picks the text that reads on it.';
     }
 
-    // Ticket info — the event's real data (read-only). Gate number, gate opening time and venue come
-    // from the event automatically; buyer details come from the order.
+    // Ticket info — preview-only fields (the demo's Ticket info panel). Typing here changes the
+    // sample ticket in the preview, never a real ticket and never the event. The event select here
+    // is the same event list as the top bar. An empty field means "keep the sample default".
     function renderInfo() {
-        $('infoCategory').textContent = S.cls;
-        if (isSample()) {
-            $('infoEvent').textContent = 'Sample Fest (practice)';
-            $('infoWhen').textContent = 'Sample date — see the ticket.';
-            return;
-        }
-        const ev = (S.data && S.data.event) || {};
-        $('infoEvent').textContent = ev.title || '—';
-        let when = '—';
+        const sel = $('infoEventSelect');
+        if (sel) sel.value = isSample() ? SAMPLE : S.event;
+        INFO_FIELDS.forEach(([id, key]) => { const el = $(id); if (el) el.value = (S.info || {})[key] || ''; });
+        const ev = (!isSample() && S.data && S.data.event) || {};
+        let when = '';
         if (ev.starts_at) {
             try { when = new Date(ev.starts_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }); } catch (e) { when = String(ev.starts_at); }
         }
-        $('infoWhen').textContent = when + (ev.venue ? ' · ' + ev.venue : '');
+        $('infoDate').placeholder = (when + (ev.venue ? ' · ' + ev.venue : '')) || 'Event date & venue';
+        $('infoClass').placeholder = S.cls || 'General';
     }
 
     // 05 · Saved designs: one row per category with its own saved design (demo's saved list).
@@ -750,6 +786,7 @@
             background: S.bgLabel,
             glass_opacity: S.draft.glass_opacity,
             text_color: S.draft.text_color,
+            header_text_tone: S.draft.header_text_tone,
             background_fit: S.draft.background_fit,
             background_position: S.draft.background_position,
             header_position: S.draft.header_position,
@@ -809,6 +846,7 @@
 
     async function switchClass(name) {
         S.cls = name || 'General';
+        S.info = {};
         if (!isSample()) S.draft = savedDesign(S.cls);
         render();
         await loadPreview();
@@ -829,7 +867,7 @@
     }
 
     function renderEvents() {
-        [$('eventSelect'), $('eventSelectEdit')].forEach((sel) => {
+        [$('eventSelect'), $('eventSelectEdit'), $('infoEventSelect')].forEach((sel) => {
             if (!sel) return;
             sel.textContent = '';
             const sample = document.createElement('option');
@@ -849,6 +887,8 @@
         S.event = id;
         S.cls = 'General';
         S.artwork = null;
+        S.info = {};
+        S.bgThumb = null;
         if (isSample()) {
             S.data = null;
             S.draft = sampleDesign();
@@ -946,6 +986,16 @@
     TickaboSession.onMount(() => {
         $('eventSelect').addEventListener('change', () => { setEditing(false); loadEvent($('eventSelect').value); });
         $('eventSelectEdit').addEventListener('change', () => { setEditing(false); loadEvent($('eventSelectEdit').value); });
+        $('infoEventSelect').addEventListener('change', () => { setEditing(false); loadEvent($('infoEventSelect').value); });
+        // Ticket info (preview-only): typing changes the sample ticket in the preview, never a real ticket.
+        INFO_FIELDS.forEach(([id, key]) => {
+            $(id).addEventListener('input', () => {
+                const v = $(id).value.trim();
+                const max = key === 'name' || key === 'date' ? 120 : key === 'class' ? 60 : 30;
+                if (v) S.info[key] = v.slice(0, max); else delete S.info[key];
+                schedulePreview();
+            });
+        });
         $('topClass').addEventListener('change', () => switchClass($('topClass').value));
         $('saveClass').addEventListener('change', () => switchClass($('saveClass').value));
         $('editBtn').addEventListener('click', async () => { setEditing(true); render(); await loadPreview(); });
@@ -960,6 +1010,7 @@
             schedulePreview();
         });
         segWire('textToneSeg', 'data-ttone', (v) => { S.draft.text_color = v; renderDisplay(); schedulePreview(); });
+        segWire('headToneSeg', 'data-htone', (v) => { S.draft.header_text_tone = v; renderDisplay(); schedulePreview(); });
         segWire('fitSeg', 'data-fit', (v) => { S.draft.background_fit = v; schedulePreview(); });
         segWire('pageSeg', 'data-page', (v) => { S.draft.page_size = v; renderDisplay(); schedulePreview(); });
         $('backgroundPosition').addEventListener('change', () => { S.draft.background_position = $('backgroundPosition').value; schedulePreview(); });

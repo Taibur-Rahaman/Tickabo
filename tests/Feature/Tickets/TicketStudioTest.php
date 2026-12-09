@@ -240,7 +240,7 @@ final class TicketStudioTest extends TestCase
         // Brief E follow-up item 5 (layered rebuild): the edit panels are a div.panels-col, closed on entry.
         $this->assertMatchesRegularExpression('#<div class="panels-col" id="editPanel"[^>]*\bhidden\b#', $page, 'the edit panels are closed on entry');
         $this->assertMatchesRegularExpression('#<section id="termsBox"[^>]*\bhidden\b#', $page, 'the terms editor starts hidden (admin only)');
-        foreach (['eventSelect', 'eventSelectEdit', 'topClass', 'editBtn', 'exitEditBtn', 'fullPreviewBtn', 'printBtn', 'saveDesignBtn', 'copyCfgBtn', 'addClassBtn', 'saveClassCustom', 'classList', 'termsSaveBtn', 'termsStandardBtn', 'printNowBtn', 'printCloseBtn', 'customForm', 'themeBtns', 'customThemes', 'bgPresets', 'bgDropZone', 'bgFile', 'bgReset', 'bgClear', 'orgPreview', 'headFile', 'headReset', 'glassOpacity', 'textToneSeg', 'fitSeg', 'pageSeg', 'savedList', 'infoEvent'] as $id) {
+        foreach (['eventSelect', 'eventSelectEdit', 'topClass', 'editBtn', 'exitEditBtn', 'fullPreviewBtn', 'printBtn', 'saveDesignBtn', 'copyCfgBtn', 'addClassBtn', 'saveClassCustom', 'classList', 'termsSaveBtn', 'termsStandardBtn', 'printNowBtn', 'printCloseBtn', 'customForm', 'themeBtns', 'customThemes', 'bgPresets', 'bgDropZone', 'bgFile', 'bgReset', 'bgClear', 'orgPreview', 'headFile', 'headReset', 'glassOpacity', 'textToneSeg', 'headToneSeg', 'fitSeg', 'pageSeg', 'savedList', 'infoEventSelect', 'infoName', 'infoPhone', 'infoTicket', 'infoOrder', 'infoClass', 'infoDate'] as $id) {
             $this->assertStringContainsString('id="'.$id.'"', $page);
         }
         $js = file_get_contents(public_path('organizer-assets/event-theme.js'));

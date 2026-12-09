@@ -37,12 +37,16 @@
     // text on each box is always the readable colour for that box (contrast guard). Built-in themes
     // carry none of these keys, so they render exactly as before.
     $gridBg = $t['grid_bg'] ?? ($gridDark ? $t['primary'] : '#FFFFFF');
-    $gridFg = isset($t['grid_bg']) ? \App\Modules\Tickets\Themes\TicketThemes::readableOn($t['grid_bg']) : ($gridDark ? $t['on_primary'] : '#111827');
+    // Layered Ticket demo: a custom theme's hand-picked info-box text (card_ink, contrast-guarded in
+    // resolve()) wins; otherwise the readable colour for the box, as before.
+    $gridFg = $t['card_ink'] ?? (isset($t['grid_bg']) ? \App\Modules\Tickets\Themes\TicketThemes::readableOn($t['grid_bg']) : ($gridDark ? $t['on_primary'] : '#111827'));
     $gridMuted = isset($t['grid_bg']) ? $gridFg : ($gridDark ? $t['on_primary'] : '#4B5563');
     $gridBorder = $t['border'] ?? ($gridDark ? $t['accent'] : '#E5E7EB');
     // Terms panel: dark = theme-coloured panel; light = white panel.
     $termsBg = $t['terms_bg'] ?? ($termsDark ? $t['primary'] : '#FFFFFF');
-    $termsFg = isset($t['terms_bg']) ? \App\Modules\Tickets\Themes\TicketThemes::readableOn($t['terms_bg']) : ($termsDark ? $t['on_primary'] : '#111827');
+    // Layered Ticket demo: a custom theme's hand-picked terms text (terms_ink, contrast-guarded in
+    // resolve()) wins; otherwise the readable colour for the box, as before.
+    $termsFg = $t['terms_ink'] ?? (isset($t['terms_bg']) ? \App\Modules\Tickets\Themes\TicketThemes::readableOn($t['terms_bg']) : ($termsDark ? $t['on_primary'] : '#111827'));
     $termsMuted = isset($t['terms_bg']) ? $termsFg : ($termsDark ? $t['on_primary'] : '#4B5563');
     $termsBorder = $t['border'] ?? ($termsDark ? $t['accent'] : '#E5E7EB');
     $titleStyle = $t['title'] === 'sans-bold'
@@ -51,7 +55,9 @@
     $pillStyle = $t['pill'] === 'solid'
         ? (isset($t['pill_bg']) ? "background:{$t['pill_bg']};color:" . \App\Modules\Tickets\Themes\TicketThemes::readableOn($t['pill_bg']) . ';' : "background:{$t['primary']};color:{$t['on_primary']};")
         : "background:transparent;color:" . ($darkPage ? $t['accent'] : $t['primary']) . ";border:2px solid " . ($darkPage ? $t['accent'] : $t['primary']) . ";";
-    $classLabel = strtoupper($t['class'] ?? $ticket['ticket_type']);
+    // The class pill label: the Studio preview may carry a preview-only label (class_label) that
+    // replaces the category name on the pill — a real ticket never has one.
+    $classLabel = strtoupper($ticket['class_label'] ?? $t['class'] ?? $ticket['ticket_type']);
     $holderLine = $ticket['holder'] . (!empty($ticket['phone']) ? ' · ' . $ticket['phone'] : '');
     // FINAL A4 TICKET SPEC (owner 2026-11-28 ~09:10 +06, authoritative): layer 1 is the full-page
     // background image — it covers the ENTIRE page, never a narrow container in the middle, never
@@ -67,8 +73,16 @@
     $bgFit = $t['background_fit'] ?? 'cover';
     $bgPos = $t['background_position'] ?? 'center';
     $headerPos = $t['header_position'] ?? 'center';
-    $bodyBg = $hasBg ? 'url("' . $background . '") ' . $bgPos . ' / ' . ($bgFit === 'contain' ? 'contain' : 'cover') . ' no-repeat' : $pageBg;
-    $headerBg = $hasBg ? 'transparent' : $grad;
+    // Layered Ticket demo Image fitting: Crop = cover, Fit = contain, Stretch fills the page exactly
+    // (background-size 100% 100%) and the header image with object-fit fill.
+    $bodyBg = $hasBg ? 'url("' . $background . '") ' . $bgPos . ' / ' . ($bgFit === 'contain' ? 'contain' : ($bgFit === 'stretch' ? '100% 100%' : 'cover')) . ' no-repeat' : $pageBg;
+    $headerFit = $bgFit === 'stretch' ? 'fill' : 'cover';
+    // Layered Ticket demo: a custom theme's hand-picked header-box background (head_bg) wins when
+    // there is no full-page background; with a background the header stays transparent (layer 3).
+    $headerBg = $hasBg ? 'transparent' : ($t['head_bg'] ?? $grad);
+    // Header-text tone (demo: Text tone Auto / light / dark): an explicit light/dark tone uses the
+    // banner-aware header text colour; Auto keeps the gradient-derived colour as before.
+    $headerFg = in_array($t['display_options']['header_text_tone'] ?? 'auto', ['light', 'dark'], true) ? ($t['text_color_on_header'] ?? $onGrad) : $onGrad;
     $stubBg = $hasBg ? 'transparent' : $t['page_bg'];
     // The glass veil is a stored design value, so it always renders on the ticket table (layer 2
     // over the page, with or without a background image) — a saved glass level survives in the
@@ -106,9 +120,9 @@
     {{-- Header: stub (art + title left, perforated QR + ADMIT ONE strip right) or banner (full-width). --}}
     @if ($layout === 'stub')
     <tr>
-        <td style="padding:0;border:1px solid {{ $t['accent'] }};border-radius:12px 0 0 12px;background:{{ $headerBg }};color:{{ $onGrad }};">
+        <td style="padding:0;border:1px solid {{ $t['accent'] }};border-radius:12px 0 0 12px;background:{{ $headerBg }};color:{{ $headerFg }};">
             @if ($banner)
-            <img src="{{ $banner }}" alt="" width="480" style="display:block;width:100%;max-height:180px;object-fit:cover;object-position:{{ $headerPos }};border:0;border-radius:12px 0 0 0;">
+            <img src="{{ $banner }}" alt="" width="480" style="display:block;width:100%;max-height:180px;object-fit:{{ $headerFit }};object-position:{{ $headerPos }};border:0;border-radius:12px 0 0 0;">
             @endif
             <div style="padding:14px 20px;">
                 <div style="{{ $titleStyle }}font-size:30px;line-height:1.15;">{{ $ticket['event_title'] }}</div>
@@ -129,9 +143,9 @@
         </td>
     </tr>
     @else
-    <tr><td style="padding:0;border:1px solid {{ $t['accent'] }};border-radius:12px;background:{{ $headerBg }};color:{{ $onGrad }};">
+    <tr><td style="padding:0;border:1px solid {{ $t['accent'] }};border-radius:12px;background:{{ $headerBg }};color:{{ $headerFg }};">
         @if ($banner)
-        <img src="{{ $banner }}" alt="" width="640" style="display:block;width:100%;max-height:180px;object-fit:cover;object-position:{{ $headerPos }};border:0;border-radius:12px 12px 0 0;">
+        <img src="{{ $banner }}" alt="" width="640" style="display:block;width:100%;max-height:180px;object-fit:{{ $headerFit }};object-position:{{ $headerPos }};border:0;border-radius:12px 12px 0 0;">
         @endif
         <div style="padding:16px 20px;text-align:center;">
             <div style="{{ $titleStyle }}font-size:32px;line-height:1.15;">{{ $ticket['event_title'] }}</div>

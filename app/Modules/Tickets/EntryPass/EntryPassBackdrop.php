@@ -47,7 +47,8 @@ final class EntryPassBackdrop
     /**
      * Layer 1: an uploaded background image flattened to an opaque RGB PNG at the page aspect. `cover` fills
      * the page and crops the overflow, keeping the part named by $position (center | top | bottom);
-     * `contain` fits the whole image and fills the rest with $pageBg. Null when GD is missing or the bytes
+     * `contain` fits the whole image and fills the rest with $pageBg; `stretch` fills the page exactly,
+     * distorting the aspect (the Layered Ticket demo's Stretch fit). Null when GD is missing or the bytes
      * are not an image — the caller then renders the solid-colour page.
      */
     public static function flatten(string $bytes, string $fit = 'cover', string $position = 'center', string $pageBg = '#FFFFFF'): ?string
@@ -72,7 +73,10 @@ final class EntryPassBackdrop
         [$r, $g, $b] = self::rgb($pageBg);
         imagefilledrectangle($out, 0, 0, $tw, $th, imagecolorallocate($out, $r, $g, $b));
         imagealphablending($out, true);
-        if ($fit === 'contain') {
+        if ($fit === 'stretch') {
+            // Stretch: fill the page exactly, distorting the aspect (the demo's Stretch fit).
+            imagecopyresampled($out, $src, 0, 0, 0, 0, $tw, $th, $w, $h);
+        } elseif ($fit === 'contain') {
             $scale = min($tw / $w, $th / $h);
             $dw = (int) round($w * $scale);
             $dh = (int) round($h * $scale);

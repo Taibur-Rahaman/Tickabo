@@ -8,8 +8,10 @@ use App\Modules\Tickets\Themes\BannerStore;
 use App\Modules\Tickets\Themes\TicketThemes;
 use App\Support\Qr\QrEncoder;
 use App\Support\Qr\QrPng;
+use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
 
 /**
  * OD-031 (Task 15): renders one ticket in its event's theme, for the holder's account view now and the
@@ -40,10 +42,16 @@ final class TicketRenderer
      * Organizer preview with sample data and a QR that is not a credential. Phase 6 (Ticket Studio):
      * $images may override the header / background with data URIs (a preset tried on Sample Fest, which
      * has no stored images); $event may be an unsaved draft copy (ThemeSave::draft) — read-only either way.
+     * Layered Ticket parity: $overrides (from sampleOverrides(), the Studio's Ticket-info panel) replaces
+     * the SAMPLE fields only — holder, phone, Ticket ID, Order ID, the displayed date & venue and the
+     * class pill label. Nothing is stored and no real ticket is ever touched: a real ticket's name/phone/
+     * numbers come from the buyer and the order, and this preview is the only place the overrides render.
+     * Season, tagline and artists have no slot on a real ticket, so they have no override either.
      *
      * @param  array{banner?: ?string, background?: ?string}  $images
+     * @param  array{name?: string, phone?: string, ticket?: string, order?: string, date?: string, class?: string}  $overrides
      */
-    public function preview(Event $event, ?string $class = null, array $images = []): string
+    public function preview(Event $event, ?string $class = null, array $images = [], array $overrides = []): string
     {
         // Per-category preview (OD-042): the picker shows the saved design for the category
         // being saved; General when no class is given. Category names are the event's own
@@ -55,12 +63,50 @@ final class TicketRenderer
             'order_code' => 'OR-PREVIEW00', 'event_code' => $event->public_code ?? 'EV-DRAFT', 'notice' => 'Preview: this QR is not a ticket.',
             'terms' => self::termLines($event),
         ];
+        // Preview-only overrides (Studio Ticket-info panel): an empty string means "keep the sample".
+        foreach (['name' => 'holder', 'phone' => 'phone', 'ticket' => 'code', 'order' => 'order_code', 'date' => 'starts_at'] as $from => $to) {
+            if (isset($overrides[$from]) && trim((string) $overrides[$from]) !== '') {
+                $sample[$to] = trim((string) $overrides[$from]);
+            }
+        }
+        // The class pill label only — the design lookup above still uses the real category name.
+        if (isset($overrides['class']) && trim((string) $overrides['class']) !== '') {
+            $sample['class_label'] = trim((string) $overrides['class']);
+        }
 
         $theme = TicketThemes::forEvent($event, $class);
         $banner = array_key_exists('banner', $images) ? $images['banner'] : BannerStore::dataUri($event->ticket_banner_path);
         $background = array_key_exists('background', $images) ? $images['background'] : BannerStore::backgroundDataUri($theme['background_path'] ?? null);
 
         return $this->html($sample, $theme, $banner, $background, 'TICKABO-PREVIEW-NOT-A-TICKET', 'svg');
+    }
+
+    /**
+     * The Studio Ticket-info panel's preview-only sample fields, validated from the query string.
+     * Only the `sample_*` keys are read; anything else in the query is ignored. An absent or empty
+     * value means "keep the sample default". Never saved, never rendered on a real ticket.
+     *
+     * @return array{name?: string, phone?: string, ticket?: string, order?: string, date?: string, class?: string}
+     */
+    public static function sampleOverrides(Request $request): array
+    {
+        $data = Validator::make($request->query(), [
+            'sample_name' => ['nullable', 'string', 'max:120'],
+            'sample_phone' => ['nullable', 'string', 'max:30'],
+            'sample_ticket' => ['nullable', 'string', 'max:30'],
+            'sample_order' => ['nullable', 'string', 'max:30'],
+            'sample_date' => ['nullable', 'string', 'max:120'],
+            'sample_class' => ['nullable', 'string', 'max:60'],
+        ])->validate();
+
+        $out = [];
+        foreach (['name' => 'sample_name', 'phone' => 'sample_phone', 'ticket' => 'sample_ticket', 'order' => 'sample_order', 'date' => 'sample_date', 'class' => 'sample_class'] as $to => $from) {
+            if (isset($data[$from]) && trim((string) $data[$from]) !== '') {
+                $out[$to] = trim((string) $data[$from]);
+            }
+        }
+
+        return $out;
     }
 
     /**

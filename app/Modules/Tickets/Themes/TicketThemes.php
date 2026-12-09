@@ -16,18 +16,24 @@ final class TicketThemes
 
     /**
      * Phase 6 (Ticket Studio, Custom Theme builder): the per-element colours a custom theme may carry on top
-     * of primary/accent/layout — border, theme (page) background, info-box background, terms-box background,
-     * pill/footer background and the second accent (the ADMIT ONE strip's far end). All optional; text on
-     * each box is never picked by hand: it is the readable colour for that box (contrast guard), so a custom
-     * theme can never print white on white or black on black. Built-in themes do not carry these keys.
+     * of primary/accent/layout — border, theme (page) background, main text, header-box background,
+     * info-box background, info-box text, terms-box background, terms text, pill/footer background and
+     * the second accent (the ADMIT ONE strip's far end). All optional; a hand-picked text colour is used
+     * only when it passes 4.5:1 on its box (guardedText), else the readable colour for that box — so a
+     * custom theme can never print white on white or black on black. Built-in themes do not carry these
+     * keys. Field order follows the Layered Ticket demo's Custom Theme builder.
      */
-    public const CUSTOM_COLOR_KEYS = ['border', 'page_bg', 'grid_bg', 'terms_bg', 'pill_bg', 'accent2'];
+    public const CUSTOM_COLOR_KEYS = ['border', 'page_bg', 'wash_ink', 'head_bg', 'grid_bg', 'card_ink', 'terms_bg', 'terms_ink', 'pill_bg', 'accent2'];
 
     /** Every key a custom theme stores: the original three plus the per-element colours. */
-    public const CUSTOM_KEYS = ['primary', 'accent', 'layout', 'border', 'page_bg', 'grid_bg', 'terms_bg', 'pill_bg', 'accent2'];
+    public const CUSTOM_KEYS = ['primary', 'accent', 'layout', 'border', 'page_bg', 'wash_ink', 'head_bg', 'grid_bg', 'card_ink', 'terms_bg', 'terms_ink', 'pill_bg', 'accent2'];
 
     /** Display options (OD-042, owner rules 2026-11-28): manual text colour, header fit, page size. */
     public const TEXT_COLORS = ['auto', 'white', 'black'];
+
+    /** Header-text tone (Layered Ticket demo: Text tone Auto / light / dark) — the text over the header
+     * artwork only, separate from the body text colour above. Auto measures the header artwork. */
+    public const HEADER_TEXT_TONES = ['auto', 'light', 'dark'];
 
     public const FITS = ['image', 'page'];
 
@@ -43,7 +49,7 @@ final class TicketThemes
      */
     public const GLASS_OPACITY_DEFAULT = 12;
 
-    public const BACKGROUND_FITS = ['cover', 'contain'];
+    public const BACKGROUND_FITS = ['cover', 'contain', 'stretch'];
 
     public const BACKGROUND_POSITIONS = ['center', 'top', 'bottom'];
 
@@ -58,10 +64,12 @@ final class TicketThemes
     /**
      * Display options stored in `events.ticket_theme_colors` alongside the custom colours (same JSON
      * column, no new migration): text_color (auto = adapt to the header/background, white, black),
-     * fit (image = fit to image, page = fit to page), page_size (A4 | Legal | A3), glass_opacity
-     * (0–100, default 12), background_fit (cover | contain), background_position
-     * (center | top | bottom) and header_position (center | top). Invalid or missing values fall
-     * back to the defaults — a bad value never breaks a ticket.
+     * header_text_tone (auto = measure the header artwork, light, dark — the demo's Text tone, for the
+     * header text only), fit (image = fit to image, page = fit to page), page_size (A4 | Legal | A3),
+     * glass_opacity (0–100, default 12), background_fit (cover | contain | stretch — stretch fills the
+     * page exactly, like the demo), background_position (center | top | bottom) and header_position
+     * (center | top). Invalid or missing values fall back to the defaults — a bad value never breaks
+     * a ticket.
      */
     public static function displayOptions(?array $stored): array
     {
@@ -71,6 +79,7 @@ final class TicketThemes
 
         return [
             'text_color' => in_array($stored['text_color'] ?? null, self::TEXT_COLORS, true) ? $stored['text_color'] : 'auto',
+            'header_text_tone' => in_array($stored['header_text_tone'] ?? null, self::HEADER_TEXT_TONES, true) ? $stored['header_text_tone'] : 'auto',
             'fit' => in_array($stored['fit'] ?? null, self::FITS, true) ? $stored['fit'] : 'image',
             'page_size' => in_array($stored['page_size'] ?? null, self::PAGE_SIZES, true) ? $stored['page_size'] : 'A4',
             'glass_opacity' => max(0, min(100, $glass)),
@@ -81,7 +90,7 @@ final class TicketThemes
     }
 
     /** Option keys carried by displayOptions(), for the merge helpers below. */
-    public const OPTION_KEYS = ['text_color', 'fit', 'page_size', 'glass_opacity', 'background_fit', 'background_position', 'header_position'];
+    public const OPTION_KEYS = ['text_color', 'header_text_tone', 'fit', 'page_size', 'glass_opacity', 'background_fit', 'background_position', 'header_position'];
 
     /**
      * Full-page background image path (FINAL A4 TICKET SPEC, layer 1): stored in
@@ -417,6 +426,19 @@ final class TicketThemes
     }
 
     /**
+     * The colour of text over the header artwork (Layered Ticket demo: Text tone Auto / light / dark).
+     * Auto measures the header artwork (or the page background when there is none); light/dark force
+     * white/black, still guarded against the measured background so text never vanishes.
+     */
+    public static function resolveHeaderTextColor(array $theme, ?string $bannerPath, array $opts): string
+    {
+        $tone = $opts['header_text_tone'] ?? 'auto';
+        $manual = $tone === 'light' ? 'white' : ($tone === 'dark' ? 'black' : 'auto');
+
+        return self::resolveTextColor($theme, $bannerPath, $manual);
+    }
+
+    /**
      * Phase 6 contrast guard for text over artwork: white or black, whichever reads on $luminance; a manual
      * white/black choice is kept unless it would fall under 3:1 (white on white, black on black), then it
      * flips. Shared by the PDF renderer and the HTML ticket.
@@ -615,8 +637,10 @@ final class TicketThemes
         $theme['header_position'] = $opts['header_position'];
         $theme['background_path'] = self::backgroundPath($stored, $class);
         // Banner-aware text colour for text over the header image; the body colour
-        // (text_color_resolved, from resolve()) follows the page background.
-        $theme['text_color_on_header'] = self::resolveTextColor($theme, $event?->ticket_banner_path, $opts['text_color']);
+        // (text_color_resolved, from resolve()) follows the page background. The header tone is its
+        // own control (Layered Ticket demo: Text tone Auto / light / dark) — the body text colour
+        // no longer drives the header.
+        $theme['text_color_on_header'] = self::resolveHeaderTextColor($theme, $event?->ticket_banner_path, $opts);
         if ($class !== null && $class !== '') {
             $theme['class'] = $class;
             $theme['class_gradient'] = self::gradientForClass($class, $theme);
@@ -835,11 +859,19 @@ final class TicketThemes
                 'strip_from' => $custom['primary'] ?? null, 'strip_to' => $okHex($custom['accent2'] ?? null) ?? ($custom['accent'] ?? null),
                 'strip_fg' => null, 'title' => 'serif-italic', 'pill' => $okHex($custom['pill_bg'] ?? null) !== null ? 'solid' : 'outline',
             ];
+            // Layered Ticket demo Custom Theme fields: a hand-picked text colour is used only when
+            // it passes 4.5:1 on its own box (guardedText), else the readable colour for that box.
+            $customCardInk = $okHex($custom['card_ink'] ?? null);
+            $customTermsInk = $okHex($custom['terms_ink'] ?? null);
             $extra = array_filter([
                 'border' => $okHex($custom['border'] ?? null),
                 'grid_bg' => $customGrid,
                 'terms_bg' => $customTerms,
                 'pill_bg' => $okHex($custom['pill_bg'] ?? null),
+                'wash_ink' => $okHex($custom['wash_ink'] ?? null),
+                'head_bg' => $okHex($custom['head_bg'] ?? null),
+                'card_ink' => $customCardInk !== null ? self::guardedText($customCardInk, $customGrid ?? '#FFFFFF') : null,
+                'terms_ink' => $customTermsInk !== null ? self::guardedText($customTermsInk, $customTerms ?? '#FFFFFF') : null,
             ], fn ($v) => $v !== null);
         } else {
             $key = isset($themes[$key]) ? $key : self::defaultKey();
@@ -862,7 +894,10 @@ final class TicketThemes
             'layout' => $enum($base['layout'] ?? null, self::layouts(), $fallback['layout'] ?? 'stub'),
             'page' => $enum($base['page'] ?? null, ['dark', 'light'], $fallback['page'] ?? 'dark'),
             'page_bg' => $pageBg,
-            'page_fg' => self::readableOn($pageBg),
+            // A custom theme's hand-picked main text colour (wash_ink) wins when it passes 4.5:1 on the
+            // page background; otherwise the readable colour — the same guard the HTML view and the
+            // PDF renderer share, so a saved theme renders the same in both.
+            'page_fg' => self::guardedText($extra['wash_ink'] ?? null, $pageBg),
             'grid' => $enum($base['grid'] ?? null, ['light', 'dark'], $fallback['grid'] ?? 'light'),
             'terms' => $enum($base['terms'] ?? null, ['dark', 'light'], $fallback['terms'] ?? 'dark'),
             'primary' => $primary,
@@ -877,11 +912,28 @@ final class TicketThemes
             'pill' => $enum($base['pill'] ?? null, ['outline', 'solid'], $fallback['pill'] ?? 'outline'),
             'has_banner' => $hasBanner,
             // Body-text colour (page-background based; manual choice + contrast guard applied)
-            // and the true paper size / header fit the page renders at.
-            'text_color_resolved' => self::resolveTextColor(['page_bg' => $pageBg], null, $opts['text_color']),
+            // and the true paper size / header fit the page renders at. A custom theme's hand-picked
+            // main text colour (wash_ink) wins over the text-colour tone control when it is set.
+            'text_color_resolved' => isset($extra['wash_ink'])
+                ? self::guardedText($extra['wash_ink'], $pageBg)
+                : self::resolveTextColor(['page_bg' => $pageBg], null, $opts['text_color']),
             'page_size' => $opts['page_size'],
             'fit' => $opts['fit'],
         ] + $extra;
+    }
+
+    /**
+     * A hand-picked text colour for a box: used as-is when it passes 4.5:1 on that box, else the
+     * readable colour for the box (black or white) — the demo's contrast guard. Null or an invalid
+     * hex falls back to the readable colour too, so a bad value never breaks a ticket.
+     */
+    public static function guardedText(?string $manual, string $boxBg): string
+    {
+        if ($manual !== null && preg_match(self::HEX, $manual) && self::contrast($manual, $boxBg) >= 4.5) {
+            return strtoupper($manual);
+        }
+
+        return self::readableOn($boxBg);
     }
 
     /** Black or white, whichever has the higher WCAG contrast on $hex (always at least 4.5:1). */
