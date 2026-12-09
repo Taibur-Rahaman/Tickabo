@@ -9,7 +9,12 @@
          "Layered Ticket" demo, same-to-same: same panels, same order, same controls — in English, wired
          to the real backend. All data comes from the authenticated API after sign-in; the page itself
          holds nothing. The ticket preview stays server-rendered (the same renderer issued tickets use),
-         so the preview shows the real ticket with a server QR — never a demo ticket. --}}
+         so the preview shows the real ticket with a server QR — never a demo ticket.
+         Theme-page fix (2026-12-09): the Studio runs in the Brief E console shell (sidebar + top bar,
+         same as the organizer / admin dashboards) instead of the bare history.css page; the Studio's
+         own CSS/JS carry the controller's cache-busting stamp, so a deploy can never leave a browser
+         running a stale Studio script against this blade; the Event / Ticket category selects carry
+         their first options server-rendered (see TicketThemePageController::initialOptions). --}}
     <meta name="tickabo-api" content="{{ $apiBase }}">
     @include('panel.session')
     <meta name="tickabo-event" content="{{ $eventId }}">
@@ -17,23 +22,29 @@
          (/admin/events/{event}/theme). The script uses that area's theme API only. --}}
     <meta name="tickabo-studio-area" content="{{ $studioArea ?? 'organizer' }}">
     <link rel="stylesheet" href="/history-assets/history.css">
-    <link rel="stylesheet" href="/organizer-assets/event-theme.css">
-    <script src="/organizer-assets/event-theme.js" defer></script>
+    <link rel="stylesheet" href="/panel-assets/console.css">
+    <link rel="stylesheet" href="/panel-assets/nav.css">
+    <link rel="stylesheet" href="/organizer-assets/event-theme.css?v={{ $assetVersion ?? '' }}">
+    <script src="/panel-assets/nav.js" defer></script>
+    <script src="/organizer-assets/event-theme.js?v={{ $assetVersion ?? '' }}" defer></script>
     @include('partials.theme')
 </head>
 <body>
-<header class="bar">
-    @include('partials.brand', ['page' => ($studioArea ?? 'organizer') === 'admin' ? 'Ticket Design Studio · Admin' : 'Ticket Design Studio'])
-    <div id="who" class="muted small"></div>
-    <button id="logoutBtn" class="btn" type="button" hidden>Sign out</button>
-</header>
+@php $isOrganizer = ($studioArea ?? 'organizer') === 'organizer'; @endphp
+{{-- The bar is the sign-in shell's header; once signed in the console's sidebar and top bar take over (console.css). --}}
+<div class="top">
+    <header class="bar">
+        @include('partials.brand', ['page' => $isOrganizer ? 'Ticket Design Studio' : 'Ticket Design Studio · Admin'])
+        <div id="who" class="muted small"></div>
+        <button id="logoutBtn" class="btn" type="button" hidden>Sign out</button>
+    </header>
+    <div id="banner" class="banner" role="status" aria-live="polite" hidden></div>
+</div>
 
-<div id="banner" class="banner" hidden></div>
-
-<main class="studio-main">
+<main class="shell-main">
     <section id="view-login">
         <h2>Sign-in</h2>
-        <p class="muted">@if(($studioArea ?? 'organizer') === 'admin')Admin Ticket Design Studio. Sign in with a Super Admin account, or an admin account holding the ticket-theme grant.@else Sign in to choose this event's ticket theme. Organizers design their own events' tickets here.@endif</p>
+        <p class="muted">@if($isOrganizer)Sign in to preview this event's ticket design. Organizers preview the design here — the Tickabo team sets the ticket designs.@else Admin Ticket Design Studio. Sign in with a Super Admin account, or an admin account holding the ticket-theme grant.@endif</p>
         <form id="loginForm" class="stack" autocomplete="on">
             <input id="loginEmail" class="input" type="email" placeholder="Email" aria-label="Email" required>
             <input id="loginPassword" class="input" type="password" placeholder="Password" aria-label="Password" required>
@@ -43,22 +54,139 @@
     </section>
 
     <section id="view-picker" data-panel-part hidden>@if($signedIn)
+    <div class="console">
+        {{-- Sidebar: the same console navigation as the area's dashboard (Brief E shell). The Studio is
+             the current page; the other links go to the dashboard. --}}
+        @if($isOrganizer)
+        <aside class="sidebar" aria-label="Organizer">
+            <div class="side-brand">
+                <a class="logo" href="/" aria-label="Tickabo — {{ __('panel.home') }}">T</a>
+                <div><b>Tickabo</b><span class="sub">{{ __('panel.tagline') }}</span></div>
+                <span class="tag-bn">আপনার পরবর্তী অভিজ্ঞতা শুরু হোক এখানেই।</span>
+            </div>
+            <nav class="side-nav" aria-label="Organizer">
+                <div class="side-group">{{ __('panel.g_overview') }}</div>
+                <a class="side-link" href="/organizer#dashboard" data-page="dashboard">@include('panel.icon', ['name' => 'grid']){{ __('panel.dashboard') }}</a>
+                <a class="side-link" href="/organizer#analytics" data-page="analytics">@include('panel.icon', ['name' => 'chart']){{ __('panel.analytics') }}</a>
+
+                <div class="side-group">{{ __('panel.g_event_management') }}</div>
+                <a class="side-link" href="/organizer#events" data-page="events">@include('panel.icon', ['name' => 'calendar']){{ __('panel.my_events') }}</a>
+                <a class="side-link" href="/organizer#create" data-page="create">@include('panel.icon', ['name' => 'plus']){{ __('panel.create_event') }}</a>
+                <a class="side-link" href="/organizer#types" data-page="types">@include('panel.icon', ['name' => 'ticket']){{ __('panel.ticket_types') }}</a>
+                <a class="side-link" href="/organizer#studio" data-page="studio" aria-current="page">@include('panel.icon', ['name' => 'palette']){{ __('panel.ticket_studio') }}</a>
+                <a class="side-link" href="/organizer#seating" data-page="seating">@include('panel.icon', ['name' => 'seat']){{ __('panel.seating') }}<span class="soon">{{ __('panel.coming_soon') }}</span></a>
+
+                <div class="side-group">{{ __('panel.g_sales_ops') }}</div>
+                <a class="side-link" href="/organizer#orders" data-page="orders">@include('panel.icon', ['name' => 'receipt']){{ __('panel.orders') }}</a>
+                <a class="side-link" href="/organizer#attendees" data-page="attendees">@include('panel.icon', ['name' => 'users']){{ __('panel.attendees') }}</a>
+                <a class="side-link" href="/organizer#checkin" data-page="checkin">@include('panel.icon', ['name' => 'qr']){{ __('panel.qr_checkin') }}</a>
+                <a class="side-link" href="/organizer#coupons" data-page="coupons">@include('panel.icon', ['name' => 'star']){{ __('panel.coupons') }}<span class="soon">{{ __('panel.coming_soon') }}</span></a>
+                <a class="side-link" href="/organizer#promotions" data-page="promotions">@include('panel.icon', ['name' => 'megaphone']){{ __('panel.promotions') }}<span class="soon">{{ __('panel.coming_soon') }}</span></a>
+
+                <div class="side-group">{{ __('panel.g_finance_settings') }}</div>
+                <a class="side-link" href="/organizer#revenue" data-page="revenue">@include('panel.icon', ['name' => 'wallet']){{ __('panel.revenue_payouts') }}</a>
+                <a class="side-link" href="/organizer#team" data-page="team">@include('panel.icon', ['name' => 'user-plus']){{ __('panel.team') }}</a>
+                <a class="side-link" href="/organizer#settings" data-page="settings">@include('panel.icon', ['name' => 'gear']){{ __('panel.settings') }}</a>
+            </nav>
+            <div class="side-foot">
+                <span id="sideAvatar" class="avatar" aria-hidden="true"></span>
+                <div><b id="sideName"></b><span class="muted small">{{ __('panel.organizer_account') }}</span></div>
+                <div class="actions">
+                    <a class="btn small" href="/">@include('panel.icon', ['name' => 'home']){{ __('panel.home') }}</a>
+                    <a class="btn small" href="/organizer/history">History</a>
+                    <button id="consoleSignOut" class="btn small" type="button">{{ __('panel.sign_out') }}</button>
+                </div>
+            </div>
+        </aside>
+        @else
+        <aside class="sidebar" aria-label="{{ __('panel.admin_console') }}">
+            <div class="side-brand">
+                <a class="logo" href="/" aria-label="Tickabo — {{ __('panel.home') }}">T</a>
+                <div><b>Tickabo</b><span class="sub">{{ __('panel.admin_console') }}</span></div>
+            </div>
+            <nav class="side-nav" aria-label="{{ __('panel.admin_console') }}">
+                <div class="side-group">{{ __('panel.g_overview') }}</div>
+                <a class="side-link" href="/admin#dashboard" data-page="dashboard">@include('panel.icon', ['name' => 'grid']){{ __('panel.dashboard') }}</a>
+                <a class="side-link" href="/admin#analytics" data-page="analytics">@include('panel.icon', ['name' => 'chart']){{ __('panel.analytics') }}</a>
+
+                <div class="side-group">{{ __('panel.g_organizers') }}</div>
+                <a class="side-link" href="/admin/organizer-applications">@include('panel.icon', ['name' => 'user-plus']){{ __('panel.organizer_applications') }}</a>
+                <a class="side-link" href="/admin#organizers" data-page="organizers">@include('panel.icon', ['name' => 'users']){{ __('panel.all_organizers') }}</a>
+
+                <div class="side-group">{{ __('panel.g_events') }}</div>
+                <a class="side-link" href="/admin#approvals" data-page="approvals">@include('panel.icon', ['name' => 'check']){{ __('panel.event_approvals') }}</a>
+                <a class="side-link" href="/admin#events" data-page="events">@include('panel.icon', ['name' => 'calendar']){{ __('panel.all_events') }}</a>
+                <a class="side-link" href="/admin#studio" data-page="studio" aria-current="page">@include('panel.icon', ['name' => 'palette']){{ __('panel.ticket_studio') }}</a>
+
+                <div class="side-group">{{ __('panel.g_sales') }}</div>
+                <a class="side-link" href="/admin#orders" data-page="orders">@include('panel.icon', ['name' => 'cart']){{ __('panel.orders') }}</a>
+                <a class="side-link" href="/admin/refund-requests">@include('panel.icon', ['name' => 'refund']){{ __('panel.refund_requests') }}</a>
+                <a class="side-link" href="/admin/payout-requests">@include('panel.icon', ['name' => 'wallet']){{ __('panel.payout_requests') }}</a>
+                <a class="side-link" href="/admin#fee" data-page="fee">@include('panel.icon', ['name' => 'percent']){{ __('panel.platform_fee') }}</a>
+
+                <div class="side-group">{{ __('panel.g_system') }}</div>
+                <a class="side-link" href="/admin/payment-gateways">@include('panel.icon', ['name' => 'card']){{ __('panel.payment_gateways') }}</a>
+                <a class="side-link" href="/admin#qr-rules" data-page="qr-rules">@include('panel.icon', ['name' => 'qr']){{ __('panel.qr_rules') }}<span class="soon">{{ __('panel.coming_soon') }}</span></a>
+                <a class="side-link" href="/admin/homepage">@include('panel.icon', ['name' => 'layout']){{ __('panel.homepage_layout') }}</a>
+                <a class="side-link" href="/admin#service-charge" data-page="service-charge">@include('panel.icon', ['name' => 'bag']){{ __('panel.service_charge') }}</a>
+                <a class="side-link" href="/admin#settings" data-page="settings">@include('panel.icon', ['name' => 'gear']){{ __('panel.settings') }}</a>
+                <a class="side-link" href="/admin#colors" data-page="colors">@include('panel.icon', ['name' => 'palette'])Theme colours</a>
+
+                <div class="side-group">{{ __('panel.g_access') }}</div>
+                <a class="side-link" href="/admin#users" data-page="users">@include('panel.icon', ['name' => 'phone']){{ __('panel.users_devices') }}</a>
+                <a class="side-link" href="/admin#staff" data-page="staff">@include('panel.icon', ['name' => 'shield']){{ __('panel.staff_scanners') }}</a>
+                <a class="side-link" href="/admin#activity" data-page="activity">@include('panel.icon', ['name' => 'activity']){{ __('panel.activity_log') }}</a>
+            </nav>
+            <div class="side-foot">
+                <span id="sideAvatar" class="avatar" aria-hidden="true"></span>
+                <div><b id="sideName"></b><span id="sideRole" class="muted small">{{ __('panel.admin_console') }}</span></div>
+                <div class="actions">
+                    <a class="btn small" href="/">@include('panel.icon', ['name' => 'home']){{ __('panel.home') }}</a>
+                    <button id="consoleSignOut" class="btn small" type="button">{{ __('panel.sign_out') }}</button>
+                </div>
+            </div>
+        </aside>
+        @endif
+
+        <div class="console-main">
+            <header class="topbar">
+                <b>Ticket Design Studio</b>
+                <span class="spacer"></span>
+                <div class="who-block"><div><b id="topName"></b><span class="muted small">@if($isOrganizer){{ __('panel.organizer_account') }}@else{{ __('panel.admin_console') }}@endif</span></div><span id="topAvatar" class="avatar" aria-hidden="true"></span></div>
+            </header>
+
+            <div class="pages studio-pages">
         {{-- Preview-first (Brief D; layered demo): on entry only this bar and the ticket preview show.
              Edit opens the left panels; Save closes them again and the saved design shows on the ticket.
              Panel order follows the Layered Ticket demo exactly: event & category, page customise
-             (01 background, 02 theme & glass, 03 header, 04 page size), ticket info, 05 print & save. --}}
+             (01 background, 02 theme & glass, 03 header, 04 page size), ticket info, 05 print & save.
+             DECISION-5: on the organizer placement the Studio is preview-only — the Edit button and
+             both save controls render hidden + disabled here (the blade is served fresh, so this holds
+             even while a browser still runs a cached Studio script); the server still refuses an
+             organizer theme PUT with 403 + audit. --}}
         <div class="catbar">
             <div class="catbar-row">
                 <label class="catbar-field grow">Event
-                    <select id="eventSelect" class="input" aria-label="Event"></select>
+                    <select id="eventSelect" class="input" aria-label="Event">
+                        <option value="__sample">Sample Fest (practice)</option>
+                        @foreach($initialEvents ?? [] as $ev)
+                            <option value="{{ $ev['id'] }}" @selected($ev['id'] === $eventId)>{{ $ev['title'] }}{{ ($ev['status'] ?? '') === 'draft' ? ' (draft)' : '' }}</option>
+                        @endforeach
+                    </select>
                 </label>
                 <label class="catbar-field grow">Ticket category
-                    <select id="topClass" class="input" aria-label="Ticket category to preview"></select>
+                    <select id="topClass" class="input" aria-label="Ticket category to preview">
+                        @forelse($initialClasses ?? [] as $cls)
+                            <option @selected($cls === 'General')>{{ $cls }}</option>
+                        @empty
+                            <option>General</option>
+                        @endforelse
+                    </select>
                 </label>
-                <button id="editBtn" class="btn primary" type="button">Edit design</button>
+                <button id="editBtn" class="btn primary" type="button" @if($isOrganizer) hidden disabled @endif>Edit design</button>
                 <a id="backLink" class="muted small" href="/organizer">← Back to the dashboard</a>
             </div>
-            <p class="headtone-note" id="modeStatus" role="status">Preview mode — only the ticket is shown. Press Edit to change the design.</p>
+            <p class="headtone-note" id="modeStatus" role="status">@if($isOrganizer)Preview only. The Tickabo team sets the ticket designs.@else Preview mode — only the ticket is shown. Press Edit to change the design.@endif</p>
         </div>
 
         <div class="layout">
@@ -68,12 +196,21 @@
                 <div class="panel">
                     <h2>Event &amp; category — which ticket you are editing</h2>
                     <label class="catbar-field">Event
-                        <select id="eventSelectEdit" class="input" aria-label="Event to edit"></select>
+                        <select id="eventSelectEdit" class="input" aria-label="Event to edit">
+                            <option value="__sample">Sample Fest (practice)</option>
+                            @foreach($initialEvents ?? [] as $ev)
+                                <option value="{{ $ev['id'] }}" @selected($ev['id'] === $eventId)>{{ $ev['title'] }}{{ ($ev['status'] ?? '') === 'draft' ? ' (draft)' : '' }}</option>
+                            @endforeach
+                        </select>
                     </label>
                     <p class="hint">Only your own open events are listed here — never another organizer's event.</p>
                     <label class="catbar-field" style="margin-top:12px">Category
                         <select id="saveClass" class="input" aria-label="Ticket category">
-                            <option>General</option>
+                            @forelse($initialClasses ?? [] as $cls)
+                                <option @selected($cls === 'General')>{{ $cls }}</option>
+                            @empty
+                                <option>General</option>
+                            @endforelse
                         </select>
                     </label>
                     <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
@@ -142,7 +279,7 @@
                             </select>
                         </label>
                         <p class="muted small span2">A hand-picked text colour is used only when it reads clearly on its box — otherwise the readable colour is used instead.</p>
-                        <button class="btn primary span2" type="submit">Apply custom theme</button>
+                        <button class="btn primary span2" type="submit" @if($isOrganizer) disabled @endif>Apply custom theme</button>
                     </form>
                     <p class="headtone-note" id="ctState" role="status"></p>
 
@@ -211,7 +348,12 @@
                 <div class="panel">
                     <h2>Ticket info — type and the preview changes</h2>
                     <label class="catbar-field">Event
-                        <select id="infoEventSelect" class="input" aria-label="Event shown in the preview"></select>
+                        <select id="infoEventSelect" class="input" aria-label="Event shown in the preview">
+                            <option value="__sample">Sample Fest (practice)</option>
+                            @foreach($initialEvents ?? [] as $ev)
+                                <option value="{{ $ev['id'] }}" @selected($ev['id'] === $eventId)>{{ $ev['title'] }}{{ ($ev['status'] ?? '') === 'draft' ? ' (draft)' : '' }}</option>
+                            @endforeach
+                        </select>
                     </label>
                     <div class="custom-grid" style="margin-top:12px">
                         <label class="catbar-field">Class / pass
@@ -244,8 +386,8 @@
                         <button id="printBtn" class="btn" type="button">Print preview</button>
                     </div>
                     <p class="hint">The whole page at the chosen paper size — nothing cut off at the bottom, at any size.</p>
-                    <button id="saveDesignBtn" class="btn primary" type="button" style="margin-top:6px">Save template for this category</button>
-                    <p id="saveHint" class="muted small">Saves this design for the category picked at the top of the panel and returns to the preview. Tickets sold from now on use it; tickets already sold keep the design they were sold with.</p>
+                    <button id="saveDesignBtn" class="btn primary" type="button" style="margin-top:6px" @if($isOrganizer) hidden disabled @endif>Save template for this category</button>
+                    <p id="saveHint" class="muted small">Saves this design for the category picked at the top of the panel and returns to the preview. Tickets sold from now on use this design; tickets already sold keep the design they were sold with.</p>
                     <p class="headtone-note" id="saveState" role="status"></p>
                     <div id="savedList"></div>
                     <button type="button" class="btn" id="copyCfgBtn" style="margin-top:12px">Copy template configuration</button>
@@ -267,10 +409,13 @@
                     <span>Preview — the QR is not a ticket</span>
                 </div>
                 <div class="stage" id="stageBox">
-                    <div id="previewBox" class="preview-box"></div>
+                    <div id="previewBox" class="preview-box"><p class="muted">Loading preview…</p></div>
                 </div>
             </div>
         </div>
+            </div>
+        </div>
+    </div>
     @endif
     </section>
 </main>

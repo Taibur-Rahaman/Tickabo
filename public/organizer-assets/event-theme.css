@@ -1,9 +1,13 @@
 /* Ticket Studio (Phase 6, Brief D; OD-042; rebuilt Brief E follow-up item 5 to the owner-approved
- * "Layered Ticket" demo, same-to-same: same panels, same order, same controls — on the dark panel
- * palette from history.css. No scaling of the ticket anywhere: the page canvas is the true page width,
- * and it scrolls on narrow screens rather than shrink. */
+ * "Layered Ticket" demo, same-to-same: same panels, same order, same controls — in the Brief E
+ * console shell (sidebar + top bar, light panel palette). No scaling of the ticket anywhere: the
+ * page canvas is the true page width, and it scrolls on narrow screens rather than shrink. */
 :root { --studio-accent: #7c3aed; }
-.studio-main { max-width: 1500px; }
+/* The Studio's pages run wider than the console default (1180px) so the 794px ticket canvas keeps
+ * its full width next to the 360px panels column in edit mode. */
+.studio-pages { max-width: 1560px; }
+/* console.css gives .panel a bottom margin; the Studio spaces its panels with .panel + .panel instead. */
+.console .panel { margin-bottom: 0; }
 
 /* Top bar: event + category + Edit (the demo's catbar). */
 .catbar { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; margin-bottom: 14px; }
@@ -19,7 +23,10 @@ body.editing .layout { grid-template-columns: 360px 1fr; }
 /* Owner instruction 2026-12-09 (voice call): the left panel is very long, so it scrolls down with the
  * page while the ticket preview on the right stays fixed in place. */
 body.editing .stage-col { position: sticky; top: 16px; align-self: start; }
-@media (max-width: 900px) { body.editing .layout { grid-template-columns: 1fr; } body.editing .stage-col { position: static; } }
+/* Brief F point 5 (layout rule, same as PR #66 Studio parity): the left panel scrolls INDEPENDENTLY —
+ * its own scroll area, pinned to the viewport — while the preview stays fixed as the full page. */
+body.editing .panels-col { position: sticky; top: 16px; align-self: start; max-height: calc(100vh - 32px); overflow-y: auto; scrollbar-gutter: stable; }
+@media (max-width: 900px) { body.editing .layout { grid-template-columns: 1fr; } body.editing .stage-col { position: static; } body.editing .panels-col { position: static; max-height: none; overflow-y: visible; } }
 .panels-col .catbar-field select { width: 100%; }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
 .panel h2 { font-size: 15px; margin: 0 0 10px; letter-spacing: .02em; }

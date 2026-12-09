@@ -104,7 +104,11 @@ final class OrganizerApplicationQueueController
                 }
                 $applicant = User::query()->findOrFail($locked->user_id);
                 $organizer = Organizer::create(['name' => $applicant->name, 'status' => 'active']);
-                $this->roles->change($actor, $applicant, 'assign', Role::ORGANIZER, $organizer->id, []);
+                // Brief F point 10c: approving an application grants the organizer role as the
+                // decision's consequence — even when the approving admin IS the applicant (the
+                // no-self-change rule would otherwise refuse a Super Admin approving their own
+                // application with "You are not allowed to make this role change.").
+                $this->roles->change($actor, $applicant, 'assign', Role::ORGANIZER, $organizer->id, [], true);
                 $locked->forceFill([
                     'status' => OrganizerApplication::STATUS_APPROVED,
                     'reviewed_by' => $actor->id,

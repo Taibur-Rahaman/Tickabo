@@ -58,10 +58,14 @@ final class ActivityQuery
         // longer recorded (AuthController), and rows written before that change are hidden here too, so every
         // activity listing agrees. A FAILED sign-in (auth.login with result=failure) is a failed access attempt
         // and stays visible.
+        // Brief F point 21: the same treatment for the rest of the retention drop-list (payment fail/success,
+        // order-created, per-ticket issuance) — no longer written (AuditLogger), and rows written before the
+        // change are hidden here too, so old rows cannot reappear in the log.
         return DB::table('audit_logs as a')
             ->whereNot(fn (Builder $w) => $w
                 ->where(fn (Builder $b) => $b->where('a.action', 'auth.login')->where('a.result', 'success'))
-                ->orWhereIn('a.action', ['auth.logout', 'auth.logout_all']));
+                ->orWhereIn('a.action', ['auth.logout', 'auth.logout_all']))
+            ->whereNotIn('a.action', ['payment.failed', 'payment.succeeded', 'order.created', 'tickets.issued']);
     }
 
     /** Restrict to rows about resources owned by these organizers. */

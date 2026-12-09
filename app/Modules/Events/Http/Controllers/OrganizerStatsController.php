@@ -51,6 +51,9 @@ final class OrganizerStatsController
             'events_published' => $t['events_published'],
             'events_draft' => $t['events_draft'],
             'events_upcoming' => $t['events_upcoming'],
+            // Brief F point 6c: every order, not just paid ones — the sidebar Orders badge
+            // shows this number so it matches the Orders page header count.
+            'orders_total' => $t['orders_total'],
             'orders_paid' => $t['orders_paid'],
             'tickets_sold' => $sold,
             'revenue_paid_minor' => $t['revenue_paid_minor'],

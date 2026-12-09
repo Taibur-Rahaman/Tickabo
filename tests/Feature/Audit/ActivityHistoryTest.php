@@ -103,8 +103,10 @@ class ActivityHistoryTest extends TestCase
         $this->assertTrue($actions->contains('gate.created'));
         $this->assertTrue($actions->contains('device.registered'));
         $this->assertTrue($actions->contains('device.approved'));
-        $this->assertTrue($actions->contains('order.created'));
-        $this->assertTrue($actions->contains('payment.succeeded'));
+        // Brief F point 21: order-created and payment-succeeded are no longer kept in the log.
+        $this->assertFalse($actions->contains('order.created'));
+        $this->assertFalse($actions->contains('payment.succeeded'));
+        $this->assertFalse($actions->contains('tickets.issued'));
         $this->assertFalse($actions->contains('order.refunded'), 'B refunded, not A');
         $this->assertFalse($actions->contains('auth.login'), 'user-resource rows are hidden from organizers');
         $this->assertEmpty(array_intersect($this->ids($res), $this->idsOfB()));
@@ -172,8 +174,10 @@ class ActivityHistoryTest extends TestCase
     {
         $own = $this->as($this->hostA)->getJson("/api/organizer/events/{$this->eventA->id}/activity?per_page=100")->assertOk();
         $this->assertTrue(collect($own->json('data'))->every(fn ($r) => $r['event_id'] === $this->eventA->id));
+        // Brief F point 21: payment-succeeded rows are no longer kept, so no 'payment'-resource rows
+        // remain in this fixture (a callback rejection would still appear as one).
         $this->assertEqualsCanonicalizing(
-            ['event', 'gate', 'order', 'payment'],
+            ['event', 'gate', 'order'],
             collect($own->json('data'))->pluck('resource_type')->unique()->values()->all(),
         );
         $this->assertSame($this->eventA->public_code, $own->json('data.0.event_code'));

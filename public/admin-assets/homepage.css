@@ -1,5 +1,21 @@
-/* Tickabo home page editor (OD-046). Builds on history-assets/history.css (same dark admin palette). */
+/* Tickabo home page editor (OD-046). Builds on history-assets/history.css (same dark admin palette)
+ * on the old shell, and on panel-assets/console.css on the console shell (Brief F point 18) — the
+ * palette names resolve in both, so the same file serves both shells. */
 h3 { font-size: 1rem; margin: 26px 0 6px; }
+
+/* Brief F point 18 (b): the warning when the Featured slider is on but no event is picked. */
+#featuredWarning { padding: 10px 12px; border: 1px solid var(--warn); background: var(--warn-soft); border-radius: 8px; font-weight: 700; color: var(--warn); }
+
+/* Brief F point 18 (a): on the light console the dark-palette status colours are unreadable
+ * (pale green/yellow/red on white), and the save bar was a black slab. Readable light-theme
+ * equivalents, only while the console shell is on. */
+body.console-on .field-error { color: var(--bad); }
+body.console-on .is-unsaved { color: var(--warn); }
+body.console-on .is-edited { color: var(--good); }
+body.console-on .slot-status.is-ok { color: var(--good); }
+body.console-on .slot-status.is-warn { color: var(--warn); }
+body.console-on .slot-status.is-bad { color: var(--bad); }
+body.console-on .savebar { background: var(--surface); border-color: var(--warn); }
 .editor-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; justify-content: space-between; }
 .editor-head h2 { margin-top: 12px; }
 .editor-head p { margin: 0; max-width: 70ch; }

@@ -103,8 +103,11 @@ final class PaymentService
             $succeededMeta = ['order_id' => $order->id, 'amount_minor' => $payment->amount_minor];
             if ($e->confirmedAmountMinor !== null && $e->confirmedAmountMinor !== $payment->amount_minor) {
                 // What the customer actually paid the provider (order + gateway charge when the
-                // customer bears it); the order itself is settled for amount_minor.
+                // customer bears it); the order itself is settled for amount_minor. Combine fix:
+                // the audit row below is no longer retained (Brief F point 21 drops payment rows
+                // from the Activity log), so the confirmed total now also lives on the payment row.
                 $succeededMeta['confirmed_minor'] = $e->confirmedAmountMinor;
+                $payment->forceFill(['confirmed_amount_minor' => $e->confirmedAmountMinor])->save();
             }
             $this->audit->record('payment.succeeded', 'success', null, 'payment', $payment->id, $succeededMeta);
 

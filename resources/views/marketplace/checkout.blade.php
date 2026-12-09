@@ -1,5 +1,7 @@
 @extends('marketplace.layout')
 
+@section('body_class', 'page-checkout')
+
 {{-- Task 28 (OD-035): guest checkout. Buy without an account: pick tickets, give name / phone / email, pay.
      Server-rendered from live data; guest.js posts to POST /api/guest/orders and follows the payment redirect.
      No inline script or style (the page is served with a strict Content-Security-Policy). --}}
@@ -65,12 +67,18 @@
                                 <div class="co-type-info">
                                     <p class="co-type-name">{{ $type['name'] }}</p>
                                     <p class="price">{{ $type['price_text'] }}</p>
+                                    {{-- Brief F point 22(c): sold / remaining counts per category. --}}
+                                    <p class="co-hint">{{ \App\Modules\Marketplace\Support\Bangla::count($type['sold']) }} বিক্রি হয়েছে · {{ \App\Modules\Marketplace\Support\Bangla::count($type['remaining']) }} বাকি</p>
                                     @if (! $type['buyable'])
                                         <p class="badge badge--{{ $type['state'] }}">{{ $type['state_label'] }}</p>
                                     @elseif (! $type['pickable'])
                                         <p class="co-hint">এই টিকিটের অনলাইন পেমেন্ট এখন চালু নেই।</p>
+                                    @elseif ($type['max_reason'] === 'stock')
+                                        <p class="co-hint">শুধু {{ \App\Modules\Marketplace\Support\Bangla::count($type['remaining']) }} বাকি, তাই এক অর্ডারে সর্বোচ্চ {{ \App\Modules\Marketplace\Support\Bangla::count($type['max']) }}</p>
+                                    @elseif ($type['max_reason'] === 'order')
+                                        <p class="co-hint">এক অর্ডারে সর্বোচ্চ {{ \App\Modules\Marketplace\Support\Bangla::count($type['max']) }} (এক অর্ডারের সীমা)</p>
                                     @else
-                                        <p class="co-hint">এক অর্ডারে সর্বোচ্চ {{ \App\Modules\Marketplace\Support\Bangla::count($type['max']) }}</p>
+                                        <p class="co-hint">এক অর্ডারে সর্বোচ্চ {{ \App\Modules\Marketplace\Support\Bangla::count($type['max']) }} (এই ক্যাটাগরির সীমা)</p>
                                     @endif
                                 </div>
                                 @if ($type['pickable'])
@@ -85,6 +93,14 @@
                         @endforeach
                     </ul>
 
+                    {{-- Brief F point 22(c): a breakdown, not just a total — one line per picked
+                         category, then the total. The total is the ticket total: nothing is added
+                         on top of it here. --}}
+                    <div class="co-breakdown" id="co-breakdown" aria-live="polite">
+                        <ul class="co-lines" id="co-lines"></ul>
+                        <p class="co-subtotal">টিকিটের দাম <strong id="co-subtotal">৳০</strong></p>
+                        <p class="co-hint">এর বাইরে আর কিছু দিতে হবে না।</p>
+                    </div>
                     <p class="co-total">মোট <strong id="co-total" aria-live="polite">৳০</strong></p>
 
                     @if (count($gateways) > 1)

@@ -16,7 +16,7 @@
     const $ = (id) => document.getElementById(id);
     const meta = (n) => (document.querySelector('meta[name="' + n + '"]') || {}).content || '';
     const API = meta('tickabo-api');
-    const S = { token: null, page: 'dashboard', loaded: {}, ordersPage: 1, ordersLast: 1, eventsPage: 1, eventsLast: 1, organizersPage: 1, organizersLast: 1, usersPage: 1, usersLast: 1, devicesPage: 1, devicesLast: 1, activityPage: 1, activityLast: 1, staffPage: 1, staffLast: 1, connectPage: 1, connectLast: 1, approvalsPage: 1, approvalsLast: 1, analyticsView: 'event', analyticsPage: 1, analyticsLast: 1, pollTimer: null };
+    const S = { token: null, page: 'dashboard', loaded: {}, canResetPassword: false, ordersPage: 1, ordersLast: 1, eventsPage: 1, eventsLast: 1, organizersPage: 1, organizersLast: 1, usersPage: 1, usersLast: 1, devicesPage: 1, devicesLast: 1, activityPage: 1, activityLast: 1, staffPage: 1, staffLast: 1, connectPage: 1, connectLast: 1, approvalsPage: 1, approvalsLast: 1, analyticsView: 'event', analyticsPage: 1, analyticsLast: 1, adminOrderEvents: null, pollTimer: null, balanceOrganizer: null, balanceEvent: null };
 
     function banner(text, kind) {
         const b = $('banner');
@@ -80,6 +80,7 @@
         const r = await api('/admin/users?' + p.toString());
         if (r.status === 403) { $('section-users').hidden = true; return; }
         if (handleError(r)) { body.textContent = ''; return; }
+        S.canResetPassword = r.data.actor_is_super_admin === true;
         body.textContent = '';
         const rows = r.data.data || [];
         S.usersLast = (r.data.meta && r.data.meta.last_page) || 1;
@@ -93,24 +94,55 @@
             cell(tr, u.email);
             cell(tr, u.status);
             cell(tr, rolesText(u.roles));
+            // Brief F point 21: failed/succeeded payment counts per user.
+            cell(tr, String(u.payments_failed ?? 0), 'num');
+            cell(tr, String(u.payments_succeeded ?? 0), 'num');
             cell(tr, u.created_at ? localTime(u.created_at) : '');
             const actions = document.createElement('td');
             const btn = document.createElement('button');
             btn.className = 'btn small';
             btn.type = 'button';
             btn.textContent = 'Change role';
-            btn.addEventListener('click', () => openRoleChange(tr, u));
+            btn.dataset.action = 'change-role';
+            btn.dataset.id = u.id;
+            btn.dataset.name = u.name;
+            btn.dataset.email = u.email;
             actions.appendChild(btn);
+            // Brief F point 12: Super Admin only — the list says so (actor_is_super_admin).
+            if (S.canResetPassword) {
+                const reset = document.createElement('button');
+                reset.className = 'btn small';
+                reset.type = 'button';
+                reset.textContent = 'Send password reset';
+                reset.dataset.action = 'reset-password';
+                reset.dataset.id = u.id;
+                reset.dataset.name = u.name;
+                reset.dataset.email = u.email;
+                actions.appendChild(document.createTextNode(' '));
+                actions.appendChild(reset);
+            }
             tr.appendChild(actions);
         });
     }
 
+    // Brief F point 20: the first page can be server-rendered, so the row buttons are handled by
+    // one delegated listener on the table body — it works for server rows and live rows alike.
+    function usersBodyClick(ev) {
+        const btn = ev.target.closest('button[data-action]');
+        if (!btn || !$('usersBody').contains(btn)) return;
+        const u = { id: btn.dataset.id, name: btn.dataset.name, email: btn.dataset.email };
+        const tr = btn.closest('tr');
+        if (btn.dataset.action === 'change-role') openRoleChange(tr, u);
+        else if (btn.dataset.action === 'reset-password') openPasswordReset(tr, u);
+    }
+
     function openRoleChange(tr, u) {
         closeRoleChange();
+        closePasswordReset();
         const row = document.createElement('tr');
         row.id = 'roleRow';
         const td = document.createElement('td');
-        td.colSpan = 6;
+        td.colSpan = 8;
         td.className = 'decision';
         const label = document.createElement('div');
         label.className = 'muted small';
@@ -150,6 +182,47 @@
     function closeRoleChange() {
         const old = document.getElementById('roleRow');
         if (old) old.remove();
+    }
+
+    // Brief F point 12: Super Admin only — send the standard password-reset email to this user.
+    // The admin never learns or sets the password; the user picks their own from the emailed link.
+    function openPasswordReset(tr, u) {
+        closePasswordReset();
+        closeRoleChange();
+        const row = document.createElement('tr');
+        row.id = 'resetRow';
+        const td = document.createElement('td');
+        td.colSpan = 6;
+        td.className = 'decision';
+        const label = document.createElement('div');
+        label.className = 'muted small';
+        label.textContent = 'Send a password reset email to ' + u.name + ' (' + u.email + ')? They choose their own new password from the link. Their current password keeps working until they use it.';
+        const confirm = document.createElement('button');
+        confirm.className = 'btn primary small';
+        confirm.type = 'button';
+        confirm.textContent = 'Send reset email';
+        const cancel = document.createElement('button');
+        cancel.className = 'btn small';
+        cancel.type = 'button';
+        cancel.textContent = 'Cancel';
+        cancel.addEventListener('click', closePasswordReset);
+        confirm.addEventListener('click', () => sendPasswordReset(u));
+        td.append(label, confirm, ' ', cancel);
+        row.appendChild(td);
+        tr.after(row);
+        confirm.focus();
+    }
+
+    function closePasswordReset() {
+        const old = document.getElementById('resetRow');
+        if (old) old.remove();
+    }
+
+    async function sendPasswordReset(u) {
+        const r = await api('/admin/users/' + u.id + '/password-reset', { method: 'POST' });
+        if (handleError(r)) return;
+        closePasswordReset();
+        banner((r.data && r.data.message) || ('Password reset email sent to ' + u.email + '.'), 'ok');
     }
 
     async function changeRole(u, action, role, organizerId, permsText) {
@@ -472,6 +545,72 @@
         $('feeInput').value = d.event_opening_fee_bdt || 0;
         $('feeInfo').textContent = d.event_opening_fee_bdt ? 'Current fee: ৳' + d.event_opening_fee_bdt + ' per new event.' : 'No fee is set (৳0). Set one when the amount is decided.';
         if (d.platform_fee_percent !== undefined) $('platformFeePercent').textContent = d.platform_fee_percent + '% (read-only)';
+        // Brief F point 16: the per-event discount form lives on this page (Super Admin only, same gate).
+        $('section-event-fee').hidden = false;
+        await loadEventFeeEvents();
+    }
+
+    // ------------------------------------------------------------------ per-event platform-fee discount (Brief F 16)
+    // One event only, never the whole organizer; either a discounted percent or a fixed amount off the fee.
+
+    async function loadEventFeeEvents() {
+        const sel = $('eventFeeSelect');
+        const r = await api('/admin/events?per_page=100');
+        sel.textContent = '';
+        const first = document.createElement('option');
+        first.value = '';
+        if (handleError(r)) return;
+        const rows = (r.data.data || []).filter((e) => e.status !== 'cancelled');
+        first.textContent = rows.length ? 'Choose an event' : 'No events yet';
+        sel.appendChild(first);
+        rows.forEach((e) => { const o = document.createElement('option'); o.value = e.id; o.textContent = e.code + ' · ' + e.title; sel.appendChild(o); });
+        if (rows.length) { sel.value = rows[0].id; await loadEventFee(); }
+    }
+
+    function eventFeeText(d) {
+        if (!d.has_discount) return d.event_code + ' · ' + d.event_title + ': no discount — the platform fee is the default ' + d.default_fee_percent + '%.';
+        if (d.platform_fee_percent_override !== null && d.platform_fee_percent_override !== undefined) {
+            return d.event_code + ' · ' + d.event_title + ': discounted fee ' + d.platform_fee_percent_override + '% (default ' + d.default_fee_percent + '%). Applies to this event only.';
+        }
+        return d.event_code + ' · ' + d.event_title + ': ৳' + (d.platform_fee_discount_amount_minor / 100) + ' off the platform fee (default ' + d.default_fee_percent + '%). Applies to this event only.';
+    }
+
+    async function loadEventFee() {
+        const id = $('eventFeeSelect').value;
+        if (!id) { $('eventFeeInfo').textContent = ''; $('eventFeePercent').value = ''; $('eventFeeAmount').value = ''; return; }
+        const r = await api('/admin/events/' + encodeURIComponent(id) + '/platform-fee');
+        if (handleError(r)) return;
+        const d = r.data.data || {};
+        $('eventFeePercent').value = d.platform_fee_percent_override === null || d.platform_fee_percent_override === undefined ? '' : d.platform_fee_percent_override;
+        $('eventFeeAmount').value = d.platform_fee_discount_amount_minor === null || d.platform_fee_discount_amount_minor === undefined ? '' : (d.platform_fee_discount_amount_minor / 100);
+        $('eventFeeInfo').textContent = eventFeeText(d);
+    }
+
+    async function saveEventFee(ev) {
+        ev.preventDefault();
+        const id = $('eventFeeSelect').value;
+        if (!id) { banner('Choose an event first.', 'warn'); return; }
+        const pct = $('eventFeePercent').value === '' ? null : Number($('eventFeePercent').value);
+        const amt = $('eventFeeAmount').value === '' ? null : Math.round(Number($('eventFeeAmount').value) * 100);
+        if (pct !== null && amt !== null) { banner('Set either a discounted percent or a fixed amount off — not both.', 'warn'); return; }
+        if (pct !== null && !(pct >= 0 && pct <= 10)) { banner('The discounted fee must be between 0% and 10%.', 'warn'); return; }
+        if (amt !== null && !(amt >= 0)) { banner('The fixed amount off must be ৳0 or more.', 'warn'); return; }
+        const r = await api('/admin/events/' + encodeURIComponent(id) + '/platform-fee', { method: 'PUT', body: { platform_fee_percent_override: pct, platform_fee_discount_amount_minor: amt } });
+        if (handleError(r)) return;
+        $('eventFeeInfo').textContent = eventFeeText(r.data.data || {});
+        banner('Per-event fee discount saved.', 'ok');
+    }
+
+    async function clearEventFee(ev) {
+        ev.preventDefault();
+        const id = $('eventFeeSelect').value;
+        if (!id) { banner('Choose an event first.', 'warn'); return; }
+        const r = await api('/admin/events/' + encodeURIComponent(id) + '/platform-fee', { method: 'PUT', body: { platform_fee_percent_override: null, platform_fee_discount_amount_minor: null } });
+        if (handleError(r)) return;
+        $('eventFeePercent').value = '';
+        $('eventFeeAmount').value = '';
+        $('eventFeeInfo').textContent = eventFeeText(r.data.data || {});
+        banner('Discount cleared — the event is back to the default 10%.', 'ok');
     }
 
     async function saveFee(ev) {
@@ -491,12 +630,24 @@
         const body = $('activityBody');
         // Skeleton (audit #1): unhide the section BEFORE the fetch; see loadUsers.
         $('section-activity').hidden = false;
+        $('activityRetryBtn').hidden = true;
         const p = new URLSearchParams();
         p.set('page', String(S.activityPage));
         p.set('per_page', '25');
-        const r = await api('/admin/activity?' + p.toString());
+        // Brief F point 19: the fetch is retried ONCE on a network failure or a 5xx — the log used to
+        // stay blank until a manual refresh. A failed fetch never wipes the server-rendered first page.
+        let r;
+        try { r = await api('/admin/activity?' + p.toString()); } catch (e) { r = { status: 0, ok: false, data: {} }; }
+        if (!r.ok && (r.status === 0 || r.status >= 500)) {
+            await new Promise((resolve) => setTimeout(resolve, 800));
+            try { r = await api('/admin/activity?' + p.toString()); } catch (e) { r = { status: 0, ok: false, data: {} }; }
+        }
         if (r.status === 403) { $('section-activity').hidden = true; return; }
-        if (handleError(r)) { body.textContent = ''; return; }
+        if (!r.ok) {
+            if (r.status !== 401) { $('activityInfo').textContent = 'Activity could not be loaded just now — the entries below are from the page load.'; $('activityRetryBtn').hidden = false; }
+            handleError(r);
+            return;
+        }
         body.textContent = '';
         const rows = r.data.data || [];
         S.activityLast = (r.data.meta && r.data.meta.last_page) || 1;
@@ -506,11 +657,40 @@
         $('activityNextBtn').disabled = S.activityPage >= S.activityLast;
         rows.forEach((a) => {
             const tr = body.insertRow();
+            tr.className = 'activity-row';
+            tr.setAttribute('data-activity', a.id || '');
             cell(tr, a.created_at ? localTime(a.created_at) : '');
             cell(tr, a.action);
             cell(tr, a.result);
             cell(tr, (a.actor && a.actor.name) || '—');
             cell(tr, a.event_code ? (a.resource_type + ' · ' + a.event_code) : (a.resource_type + (a.resource_id ? ' · ' + a.resource_id : '')));
+            // Row detail (Brief F point 19): the reason/metadata — e.g. a callback rejection's reason —
+            // reads here instead of needing a database read.
+            const detail = body.insertRow();
+            detail.className = 'activity-detail';
+            detail.hidden = true;
+            const td = document.createElement('td');
+            td.colSpan = 5;
+            const meta = a.metadata || {};
+            if (meta.reason) {
+                const reason = document.createElement('p');
+                const b = document.createElement('b');
+                b.textContent = 'Reason: ';
+                reason.appendChild(b);
+                reason.appendChild(document.createTextNode(String(meta.reason)));
+                td.appendChild(reason);
+            }
+            if (meta && Object.keys(meta).length) {
+                const pre = document.createElement('pre');
+                pre.className = 'meta-pre';
+                pre.textContent = JSON.stringify(meta, null, 2);
+                td.appendChild(pre);
+            }
+            const idLine = document.createElement('p');
+            idLine.className = 'muted small';
+            idLine.textContent = 'Entry ' + (a.id || '') + (a.created_at ? ' · ' + localTime(a.created_at) : '');
+            td.appendChild(idLine);
+            detail.appendChild(td);
         });
     }
 
@@ -741,7 +921,7 @@
     // One page at a time, picked from the sidebar (#hash). The dashboard loads at sign-in; the list pages load the
     // first time they are opened, and again whenever they are reopened (no stale copy is kept between visits).
 
-    const PAGES = ['dashboard', 'analytics', 'organizers', 'approvals', 'events', 'studio', 'orders', 'fee', 'qr-rules', 'service-charge', 'settings', 'colors', 'users', 'staff', 'activity'];
+    const PAGES = ['dashboard', 'analytics', 'organizers', 'approvals', 'events', 'studio', 'orders', 'balance', 'custom-ticket', 'fee', 'qr-rules', 'service-charge', 'settings', 'colors', 'users', 'staff', 'activity'];
 
     // ------------------------------------------------------------------ theme colours (Brief E §3)
     // GET/PUT/DELETE /api/admin/brand-theme. After a change the page re-links /theme.css with the new version, so
@@ -807,6 +987,8 @@
             if (a.dataset.page === name) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
         });
         if (name === 'orders') loadOrders();
+        else if (name === 'balance') loadBalance();
+        else if (name === 'custom-ticket') loadCustomTicketOptions();
         else if (name === 'analytics') loadAnalytics();
         else if (name === 'events') loadEvents();
         else if (name === 'organizers') loadOrganizers();
@@ -874,10 +1056,38 @@
         sel.value = (totals || []).some((t) => t.organizer.id === current) ? current : '';
     }
 
-    function showOrganizerTotals(totals) {
+    function showOrganizerTotals(totals, summary) {
         const el = $('ordersOrganizerTotals');
-        if (!totals || !totals.length) { el.textContent = ''; return; }
-        el.textContent = totals.map((t) => t.organizer.name + ': ' + t.orders + ' orders · ' + t.orders_paid + ' paid · ' + money(t.gross_minor)).join('  |  ');
+        const parts = [];
+        // Brief F point 13: the summary covers the EXACT rows below it (after every filter), so it
+        // can never disagree with them. The per-organizer lines still describe the wider set the
+        // dropdown offers (status/search filters only, before the organizer filter).
+        if (summary) parts.push(summary.orders + ' orders · ' + summary.orders_paid + ' paid · ' + money(summary.gross_minor || 0) + ' (all matching orders)');
+        if (totals && totals.length) parts.push(totals.map((t) => t.organizer.name + ': ' + t.orders + ' orders · ' + t.orders_paid + ' paid · ' + money(t.gross_minor)).join('  |  '));
+        el.textContent = parts.join(' — ');
+    }
+
+    // Brief F point 13: the event filter's options come from the admin events list (cached after the first load).
+    async function fillOrderEventFilter() {
+        const sel = $('fOrderEvent');
+        if (!S.adminOrderEvents) {
+            const r = await api('/admin/events?per_page=100');
+            if (!r.ok) return;
+            S.adminOrderEvents = r.data.data || [];
+        }
+        const current = sel.value;
+        sel.textContent = '';
+        const all = document.createElement('option');
+        all.value = '';
+        all.textContent = 'All events';
+        sel.appendChild(all);
+        S.adminOrderEvents.forEach((e) => {
+            const o = document.createElement('option');
+            o.value = e.id;
+            o.textContent = e.title + ' (' + e.code + ')';
+            sel.appendChild(o);
+        });
+        sel.value = S.adminOrderEvents.some((e) => e.id === current) ? current : '';
     }
 
     async function loadRecentOrders() {
@@ -894,9 +1104,13 @@
 
     async function loadOrders() {
         const body = $('ordersBody');
+        await fillOrderEventFilter();
         const p = new URLSearchParams();
         if ($('fOrderStatus').value) p.set('status', $('fOrderStatus').value);
         if ($('fOrderOrganizer').value) p.set('organizer_id', $('fOrderOrganizer').value);
+        if ($('fOrderEvent').value) p.set('event_id', $('fOrderEvent').value);
+        if ($('fOrderFrom').value) p.set('from', $('fOrderFrom').value);
+        if ($('fOrderTo').value) p.set('to', $('fOrderTo').value);
         if ($('fOrderQ').value.trim()) p.set('q', $('fOrderQ').value.trim());
         p.set('page', String(S.ordersPage));
         p.set('per_page', '25');
@@ -906,7 +1120,7 @@
         body.textContent = '';
         const rows = r.data.data || [];
         fillOrganizerFilter(r.data.organizer_totals);
-        showOrganizerTotals(r.data.organizer_totals);
+        showOrganizerTotals(r.data.organizer_totals, r.data.summary);
         S.ordersLast = (r.data.meta && r.data.meta.last_page) || 1;
         const total = (r.data.meta && r.data.meta.total) || 0;
         $('ordersInfo').textContent = total ? ('Page ' + S.ordersPage + ' of ' + S.ordersLast + ' · ' + total + ' orders, newest first') : 'No orders match.';
@@ -921,6 +1135,202 @@
         $('fOrderQ').value = $('topSearchInput').value.trim();
         S.ordersPage = 1;
         if (location.hash !== '#orders') location.hash = '#orders'; else loadOrders();
+    }
+
+    // ---- balance (Brief F point 25, Group E): money held on the platform.
+    // Totals (money in + commission to Tickabo) with a date filter — this month,
+    // lifetime, or a custom from–to range — then per organizer; clicking an
+    // organizer drills into their events, clicking an event shows its ticket
+    // breakdown. All figures come from GET /api/admin/balance (paid orders only).
+
+    function balanceParams() {
+        const p = new URLSearchParams();
+        const range = $('fBalanceRange').value || 'lifetime';
+        p.set('range', range);
+        if (range === 'custom') {
+            if ($('fBalanceFrom').value) p.set('from', $('fBalanceFrom').value);
+            if ($('fBalanceTo').value) p.set('to', $('fBalanceTo').value);
+        }
+        if (S.balanceOrganizer) p.set('organizer_id', S.balanceOrganizer);
+        if (S.balanceEvent) p.set('event_id', S.balanceEvent);
+        return p;
+    }
+
+    function showBalanceTotals(t) {
+        $('balGross').textContent = money(t.gross_minor);
+        $('balCommission').textContent = money(t.commission_minor);
+        $('balNet').textContent = money(t.net_minor);
+        $('balHeld').textContent = money(t.balance_minor);
+        $('balPayouts').textContent = money(t.payouts_sent_minor);
+    }
+
+    function categoryText(cats) {
+        if (!cats || !cats.length) return '—';
+        return cats.map((c) => (c.ticket_type ? c.ticket_type.name : '') + ' × ' + c.tickets_sold + ' (' + money(c.gross_minor) + ')').join(' · ');
+    }
+
+    async function loadBalance() {
+        const r = await api('/admin/balance?' + balanceParams().toString());
+        if (r.status === 403) { $('balanceInfo').textContent = 'This account has no platform-wide orders grant.'; return; }
+        if (handleError(r)) return;
+        const d = r.data.data || {};
+        showBalanceTotals(d.totals || {});
+        const range = d.range || 'lifetime';
+        $('balanceInfo').textContent = 'Money held on the platform, after the platform commission. Paid orders only. Range: ' + range + '.';
+        const detail = $('section-balance-detail');
+        const body = $('balanceBody');
+        body.textContent = '';
+        if (S.balanceEvent && d.categories) {
+            // Event drill-down: one row, with the per-category breakdown.
+            $('balanceCrumb').textContent = (d.event ? d.event.title : 'Event') + ' — use “All organizers” to go back.';
+            detail.hidden = false;
+            const db = $('balanceDetailBody');
+            db.textContent = '';
+            const tr = db.insertRow();
+            codeTitle(tr, d.event && d.event.code, d.event && d.event.title);
+            cell(tr, d.totals.orders_paid, 'num');
+            cell(tr, d.totals.tickets_sold, 'num');
+            cell(tr, money(d.totals.gross_minor), 'num');
+            cell(tr, money(d.totals.commission_minor), 'num');
+            cell(tr, money(d.totals.net_minor), 'num');
+            cell(tr, categoryText(d.categories));
+            cell(tr, '');
+            emptyRow(body, 8, 'Showing one event above. Clear the drill-down to see all organizers.');
+            return;
+        }
+        detail.hidden = true;
+        if (S.balanceOrganizer && d.events) {
+            $('balanceCrumb').textContent = (d.organizer ? d.organizer.name : 'Organizer') + ' — ' + d.events.length + ' event(s). Use “All organizers” to go back.';
+            const db = $('balanceDetailBody');
+            db.textContent = '';
+            detail.hidden = false;
+            if (!d.events.length) emptyRow(db, 7, 'No events with paid orders in this range.');
+            d.events.forEach((ev) => {
+                const tr = db.insertRow();
+                codeTitle(tr, ev.event && ev.event.code, ev.event && ev.event.title);
+                cell(tr, ev.orders_paid, 'num');
+                cell(tr, ev.tickets_sold, 'num');
+                cell(tr, money(ev.gross_minor), 'num');
+                cell(tr, money(ev.commission_minor), 'num');
+                cell(tr, money(ev.net_minor), 'num');
+                cell(tr, categoryText(ev.categories));
+                const actions = document.createElement('td');
+                const btn = document.createElement('button');
+                btn.className = 'btn small';
+                btn.type = 'button';
+                btn.textContent = 'Tickets';
+                btn.addEventListener('click', () => { S.balanceEvent = ev.event.id; loadBalance(); });
+                actions.appendChild(btn);
+                tr.appendChild(actions);
+            });
+            emptyRow(body, 8, 'Showing one organizer above. Clear the drill-down to see all organizers.');
+            return;
+        }
+        $('balanceCrumb').textContent = '';
+        const rows = d.organizers || [];
+        if (!rows.length) emptyRow(body, 8, 'No paid orders in this range yet.');
+        rows.forEach((o) => {
+            const tr = body.insertRow();
+            cell(tr, o.organizer ? (o.organizer.name || '') : '—');
+            cell(tr, o.events_count, 'num');
+            cell(tr, o.orders_paid, 'num');
+            cell(tr, o.tickets_sold, 'num');
+            cell(tr, money(o.gross_minor), 'num');
+            cell(tr, money(o.commission_minor), 'num');
+            cell(tr, money(o.balance_minor), 'num');
+            const actions = document.createElement('td');
+            const btn = document.createElement('button');
+            btn.className = 'btn small';
+            btn.type = 'button';
+            btn.textContent = 'Events';
+            btn.addEventListener('click', () => { S.balanceEvent = null; S.balanceOrganizer = o.organizer.id; loadBalance(); });
+            actions.appendChild(btn);
+            tr.appendChild(actions);
+        });
+    }
+
+    // ---- custom ticket (Brief F point 24, Group E): admin-only exceptional tickets.
+    // Cascading selects (organizer → event → category) from
+    // GET /api/admin/complimentary-tickets/options, then POST to generate.
+    // Name / phone / email are all optional; quantity 1–100 per generation.
+
+    function fillSelect(sel, items, label, valueOf) {
+        sel.textContent = '';
+        const first = document.createElement('option');
+        first.value = '';
+        first.textContent = label;
+        sel.appendChild(first);
+        (items || []).forEach((it) => {
+            const o = document.createElement('option');
+            o.value = valueOf(it);
+            o.textContent = it.title ? (it.title + (it.code ? ' (' + it.code + ')' : '')) : (it.name || '');
+            if (it.status && it.status !== 'published' && sel === $('ctEvent')) o.textContent += ' — ' + it.status;
+            if (it.price_minor !== undefined && sel === $('ctType')) o.textContent += ' — ' + money(it.price_minor) + ' · ' + it.available + ' left';
+            sel.appendChild(o);
+        });
+    }
+
+    async function loadCustomTicketOptions() {
+        const r = await api('/admin/complimentary-tickets/options');
+        if (r.status === 403) { $('ctInfo').textContent = 'This account cannot generate custom tickets.'; return; }
+        if (handleError(r)) return;
+        fillSelect($('ctOrganizer'), (r.data.data || {}).organizers, 'Select an organizer', (o) => o.id);
+        $('ctEvent').disabled = true;
+        $('ctType').disabled = true;
+    }
+
+    async function loadCustomTicketEvents() {
+        const orgId = $('ctOrganizer').value;
+        fillSelect($('ctEvent'), [], 'Select an event', (e) => e.id);
+        fillSelect($('ctType'), [], 'Select a category', (t) => t.id);
+        $('ctType').disabled = true;
+        if (!orgId) { $('ctEvent').disabled = true; return; }
+        const r = await api('/admin/complimentary-tickets/options?organizer_id=' + encodeURIComponent(orgId));
+        if (handleError(r)) return;
+        fillSelect($('ctEvent'), (r.data.data || {}).events, 'Select an event', (e) => e.id);
+        $('ctEvent').disabled = false;
+    }
+
+    async function loadCustomTicketTypes() {
+        const eventId = $('ctEvent').value;
+        fillSelect($('ctType'), [], 'Select a category', (t) => t.id);
+        if (!eventId) { $('ctType').disabled = true; return; }
+        const r = await api('/admin/complimentary-tickets/options?event_id=' + encodeURIComponent(eventId));
+        if (handleError(r)) return;
+        fillSelect($('ctType'), (r.data.data || {}).ticket_types, 'Select a category', (t) => t.id);
+        $('ctType').disabled = false;
+    }
+
+    async function generateCustomTicket(ev) {
+        ev.preventDefault();
+        const body = {
+            organizer_id: $('ctOrganizer').value,
+            event_id: $('ctEvent').value,
+            ticket_type_id: $('ctType').value,
+            quantity: Number($('ctQuantity').value) || 1,
+        };
+        if ($('ctName').value.trim()) body.name = $('ctName').value.trim();
+        if ($('ctPhone').value.trim()) body.phone = $('ctPhone').value.trim();
+        if ($('ctEmail').value.trim()) body.email = $('ctEmail').value.trim();
+        const r = await api('/admin/complimentary-tickets', { method: 'POST', body });
+        if (r.status === 422) {
+            const errs = (r.data && r.data.errors) || {};
+            const first = Object.keys(errs).map((k) => errs[k][0])[0];
+            banner(first || (r.data && r.data.message) || 'Check the form.', 'warn');
+            return;
+        }
+        if (handleError(r)) return;
+        const d = r.data.data || {};
+        $('section-custom-ticket').hidden = false;
+        const tb = $('ctResultBody');
+        tb.textContent = '';
+        (d.tickets || []).forEach((t) => {
+            const tr = tb.insertRow();
+            cell(tr, t.code, 'mono');
+            cell(tr, t.status);
+        });
+        $('ctOrderInfo').textContent = 'Order ' + (d.order_code || '') + ' · ' + (d.quantity || 0) + ' ticket(s) · ' + (d.ticket_type ? d.ticket_type.name : '') + ' · ৳0 · no payment. The tickets are fully valid at the gate.';
+        banner((d.quantity || 0) + ' ticket(s) generated for ' + (d.event ? d.event.title : '') + '.', 'ok');
     }
 
     // ---- analytics (Brief E follow-up items 3-4: event view + organizer view, same page, real numbers only)
@@ -1290,7 +1700,8 @@
 
     // The panel's elements arrive with the mount (they are not in the login shell): wire them each time.
     TickaboSession.onMount(() => {
-        $('userSearch').addEventListener('submit', (ev) => { ev.preventDefault(); closeRoleChange(); S.usersPage = 1; loadUsers(); });
+        $('userSearch').addEventListener('submit', (ev) => { ev.preventDefault(); closeRoleChange(); closePasswordReset(); S.usersPage = 1; loadUsers(); });
+        $('usersBody').addEventListener('click', usersBodyClick);
         $('orgCreateForm').addEventListener('submit', createOrganizer);
         $('usersPrevBtn').addEventListener('click', () => { if (S.usersPage > 1) { S.usersPage--; loadUsers(); } });
         $('usersNextBtn').addEventListener('click', () => { if (S.usersPage < S.usersLast) { S.usersPage++; loadUsers(); } });
@@ -1299,6 +1710,15 @@
         $('devicesNextBtn').addEventListener('click', () => { if (S.devicesPage < S.devicesLast) { S.devicesPage++; loadDevices(); } });
         $('activityPrevBtn').addEventListener('click', () => { if (S.activityPage > 1) { S.activityPage--; loadActivity(); } });
         $('activityNextBtn').addEventListener('click', () => { if (S.activityPage < S.activityLast) { S.activityPage++; loadActivity(); } });
+        $('activityRetryBtn').addEventListener('click', () => loadActivity());
+        // Brief F point 19: row detail — clicking a row (server-rendered or fetched) expands its
+        // reason/metadata below it. Delegated on the body, which the mount replaces each time.
+        $('activityBody').addEventListener('click', (ev) => {
+            const tr = ev.target.closest ? ev.target.closest('tr.activity-row') : null;
+            if (!tr) return;
+            const detail = tr.nextElementSibling;
+            if (detail && detail.classList.contains('activity-detail')) detail.hidden = !detail.hidden;
+        });
         $('connectPrevBtn').addEventListener('click', () => { if (S.connectPage > 1) { closeConnectRow(); S.connectPage--; loadConnect(); } });
         $('connectNextBtn').addEventListener('click', () => { if (S.connectPage < S.connectLast) { closeConnectRow(); S.connectPage++; loadConnect(); } });
         $('staffPrevBtn').addEventListener('click', () => { if (S.staffPage > 1) { S.staffPage--; loadStaff(); } });
@@ -1306,12 +1726,21 @@
         $('approvalsPrevBtn').addEventListener('click', () => { if (S.approvalsPage > 1) { closeApprovalDecision(); S.approvalsPage--; loadApprovals(); } });
         $('approvalsNextBtn').addEventListener('click', () => { if (S.approvalsPage < S.approvalsLast) { closeApprovalDecision(); S.approvalsPage++; loadApprovals(); } });
         $('feeForm').addEventListener('submit', saveFee);
+        $('eventFeeForm').addEventListener('submit', saveEventFee);
+        $('eventFeeSelect').addEventListener('change', loadEventFee);
+        $('eventFeeClear').addEventListener('click', clearEventFee);
         // Phase 4 console: sidebar pages, top bar, list pages, settings.
         document.querySelectorAll('[data-goto]').forEach((a) => a.addEventListener('click', (ev) => { ev.preventDefault(); location.hash = '#' + a.dataset.goto; }));
         $('topSearch').addEventListener('submit', topSearch);
         $('bellBtn').addEventListener('click', toggleBell);
         $('consoleSignOut').addEventListener('click', logout);
         $('ordersFilter').addEventListener('submit', (ev) => { ev.preventDefault(); S.ordersPage = 1; loadOrders(); });
+        // Brief F points 24–25 (Group E): balance filter + drill-down reset, custom-ticket form.
+        $('balanceFilter').addEventListener('submit', (ev) => { ev.preventDefault(); loadBalance(); });
+        $('balanceReset').addEventListener('click', () => { S.balanceOrganizer = null; S.balanceEvent = null; loadBalance(); });
+        $('customTicketForm').addEventListener('submit', generateCustomTicket);
+        $('ctOrganizer').addEventListener('change', loadCustomTicketEvents);
+        $('ctEvent').addEventListener('change', loadCustomTicketTypes);
         $('ordersPrevBtn').addEventListener('click', () => { if (S.ordersPage > 1) { S.ordersPage--; loadOrders(); } });
         $('ordersNextBtn').addEventListener('click', () => { if (S.ordersPage < S.ordersLast) { S.ordersPage++; loadOrders(); } });
         $('analyticsEventBtn').addEventListener('click', () => { S.analyticsView = 'event'; S.analyticsPage = 1; loadAnalytics(); });

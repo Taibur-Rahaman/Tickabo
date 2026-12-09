@@ -403,7 +403,9 @@ class OrganizerLandingTest extends TestCase
         $this->assertSame(1, $xp->query('//form')->length);
         // Owner rule (2026-11-30, updated 2026-12-09): the done panel's /organizer-application link is the
         // post-signup next step, not a facility description — it is excluded from this count by ancestor.
-        $this->assertSame(0, $xp->query('//main//a[not(starts-with(@href, "#")) and not(ancestor::*[@data-signup-done])]')->length, 'the facility descriptions carry no links');
+        // Brief F point 10b: the duplicate-email next-step panel (data-signup-existing) links to the same
+        // application page and is excluded the same way.
+        $this->assertSame(0, $xp->query('//main//a[not(starts-with(@href, "#")) and not(ancestor::*[@data-signup-done] or ancestor::*[@data-signup-existing])]')->length, 'the facility descriptions carry no links');
 
         // 2. A visitor who has just signed up is a Customer: the working endpoints refuse them and nothing is written.
         $res = $this->postJson('/api/auth/register', ['name' => 'Rafi Ahmed', 'email' => 'rafi@example.com', 'password' => self::PASSWORD])->assertCreated();

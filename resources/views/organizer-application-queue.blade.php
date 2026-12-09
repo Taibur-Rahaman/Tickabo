@@ -24,7 +24,9 @@
 <div id="banner" class="banner" hidden></div>
 
 <main>
-    <section id="view-login">
+    {{-- Brief F point 10f: hidden until the session script says otherwise, so a signed-in admin
+         never sees the sign-in card flash first and then the queue. --}}
+    <section id="view-login" hidden>
         <h2>Sign-in</h2>
         <p class="muted">Sign in with your admin account to review organizer applications.</p>
         <form id="loginForm" class="stack" autocomplete="on">

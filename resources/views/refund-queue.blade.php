@@ -7,12 +7,19 @@
     <title>Tickabo · Refund requests</title>
     {{-- Refund-request queue (panels audit §5 finding 2, §10 #2). Non-secret runtime config only. --}}
     {{-- All data comes from the authenticated API after sign-in; the page itself holds nothing. --}}
+    {{-- Brief F point 14: $console renders the queue inside the admin console (same 20-item grouped
+         sidebar + top bar as the dashboard) at /admin/refund-requests. Without it the shared
+         organizer/admin page at /refund-requests keeps its old shell. --}}
     <meta name="tickabo-api" content="{{ $apiBase }}">
     @include('panel.session')
+    @if($console ?? false)
+    <link rel="stylesheet" href="/panel-assets/console.css">
+    @else
     <link rel="stylesheet" href="/history-assets/history.css">
-    <link rel="stylesheet" href="/refund-assets/refund-queue.css">
     <link rel="stylesheet" href="/panel-assets/nav.css">
     <script src="/panel-assets/nav.js" defer></script>
+    @endif
+    <link rel="stylesheet" href="/refund-assets/refund-queue.css">
     <script src="/refund-assets/refund-queue.js" defer></script>
     @include('partials.theme')
 </head>
@@ -23,18 +30,20 @@
     <button id="logoutBtn" class="btn" type="button" hidden>Sign out</button>
 </header>
 
+@if(!($console ?? false))
 {{-- Phase 3.6 (OD-037): this page serves two roles, so its nav is role-aware. Empty for visitors; the server
      fills it with the signed-in user's OWN area only: admin links for an admin, organizer links for an
-     organizer, never both ($navArea is one value). nav.js asks for it with the bearer token after sign-in. --}}
+     organizer, never both ($navArea is one value). nav.js asks for it with the bearer <redacted> after sign-in. --}}
 <div id="panelNav" data-panel-part class="panel-nav-slot" data-nav-source="server" {{ in_array($navArea, ['admin', 'organizer'], true) ? '' : 'hidden' }}>@if($signedIn)
     @includeWhen($navArea === 'admin', 'nav.admin')
     @includeWhen($navArea === 'organizer', 'nav.organizer')
 @endif
 </div>
+@endif
 
 <div id="banner" class="banner" hidden></div>
 
-<main>
+<main class="{{ ($console ?? false) ? 'shell-main' : '' }}">
     <section id="view-login">
         <h2>Sign-in</h2>
         <p class="muted">Sign in with your organizer or admin account to see and decide refund requests.</p>
@@ -47,6 +56,18 @@
     </section>
 
     <section id="view-queue" data-panel-part hidden>@if($signedIn)
+        {{-- The console sidebar is the admin's own nav: it renders only for an admin ($navArea).
+             Anyone else signed in (a customer, an organizer on the admin URL) gets the queue
+             markup plain, as the old shell did — never the admin sidebar. --}}
+        @if(($console ?? false) && ($navArea ?? null) === 'admin')
+    <div class="console">
+        @include('panel.admin-sidebar', ['active' => 'refund-requests'])
+
+        <div class="console-main">
+            @include('panel.admin-topbar')
+
+            <div class="pages">
+        @endif
         <form id="filters" class="filters" autocomplete="off">
             <label>Status
                 <select id="fStatus">
@@ -80,6 +101,11 @@
             <button id="prevBtn" class="btn" type="button">Newer</button>
             <button id="nextBtn" class="btn" type="button">Older</button>
         </div>
+        @if(($console ?? false) && ($navArea ?? null) === 'admin')
+            </div>
+        </div>
+    </div>
+        @endif
     @endif
     </section>
 </main>

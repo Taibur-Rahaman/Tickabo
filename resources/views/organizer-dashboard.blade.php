@@ -68,66 +68,22 @@
             <button class="btn primary" type="submit">Sign in</button>
         </form>
         <p class="muted small">You stay signed in on this browser until you sign out (or the sign-in expires).</p>
+        {{-- Brief F point 8: the organizer sign-up entry, shown when a signed-in account is refused
+             the organizer panel (or has a pending application) — the way forward, not a dead end. --}}
+        <div id="becomeOrganizer" class="card" hidden>
+            <h2>Not an organizer yet?</h2>
+            <p id="becomeOrganizerText" class="muted small">This account is not an organizer account yet. Apply to become an organizer — send your ID proof and the Tickabo team will check it.</p>
+            <p><a class="btn small" href="/organizer-application">Become an organizer</a></p>
+        </div>
     </section>
 
     {{-- ---------------------------------------------------------------- the console (sidebar + top bar + pages) --}}
     <section id="view-console" data-panel-part hidden>@if($signedIn)
     <div class="console">
-        <aside class="sidebar" aria-label="Organizer">
-            <div class="side-brand">
-                <a class="logo" href="/" aria-label="Tickabo — {{ __('panel.home') }}">T</a>
-                <div><b>Tickabo</b><span class="sub">{{ __('panel.tagline') }}</span></div>
-                <span class="tag-bn">আপনার পরবর্তী অভিজ্ঞতা শুরু হোক এখানেই।</span>
-            </div>
-            <nav class="side-nav" aria-label="Organizer">
-                <div class="side-group">{{ __('panel.g_overview') }}</div>
-                <a class="side-link" href="/organizer#dashboard" data-page="dashboard">@include('panel.icon', ['name' => 'grid']){{ __('panel.dashboard') }}</a>
-                <a class="side-link" href="/organizer#analytics" data-page="analytics">@include('panel.icon', ['name' => 'chart']){{ __('panel.analytics') }}</a>
-
-                <div class="side-group">{{ __('panel.g_event_management') }}</div>
-                <a class="side-link" href="/organizer#events" data-page="events">@include('panel.icon', ['name' => 'calendar']){{ __('panel.my_events') }}</a>
-                <a class="side-link" href="/organizer#create" data-page="create">@include('panel.icon', ['name' => 'plus']){{ __('panel.create_event') }}</a>
-                <a class="side-link" href="/organizer#types" data-page="types">@include('panel.icon', ['name' => 'ticket']){{ __('panel.ticket_types') }}</a>
-                <a class="side-link" href="/organizer#studio" data-page="studio">@include('panel.icon', ['name' => 'palette']){{ __('panel.ticket_studio') }}</a>
-                <a class="side-link" href="/organizer#seating" data-page="seating">@include('panel.icon', ['name' => 'seat']){{ __('panel.seating') }}<span class="soon">{{ __('panel.coming_soon') }}</span></a>
-
-                <div class="side-group">{{ __('panel.g_sales_ops') }}</div>
-                <a class="side-link" href="/organizer#orders" data-page="orders">@include('panel.icon', ['name' => 'receipt']){{ __('panel.orders') }}<span id="navOrders" class="count" hidden></span></a>
-                <a class="side-link" href="/organizer#attendees" data-page="attendees">@include('panel.icon', ['name' => 'users']){{ __('panel.attendees') }}</a>
-                <a class="side-link" href="/organizer#checkin" data-page="checkin">@include('panel.icon', ['name' => 'qr']){{ __('panel.qr_checkin') }}</a>
-                <a class="side-link" href="/organizer#coupons" data-page="coupons">@include('panel.icon', ['name' => 'star']){{ __('panel.coupons') }}<span class="soon">{{ __('panel.coming_soon') }}</span></a>
-                <a class="side-link" href="/organizer#promotions" data-page="promotions">@include('panel.icon', ['name' => 'megaphone']){{ __('panel.promotions') }}<span class="soon">{{ __('panel.coming_soon') }}</span></a>
-
-                <div class="side-group">{{ __('panel.g_finance_settings') }}</div>
-                <a class="side-link" href="/organizer#revenue" data-page="revenue">@include('panel.icon', ['name' => 'wallet']){{ __('panel.revenue_payouts') }}</a>
-                <a class="side-link" href="/organizer#team" data-page="team">@include('panel.icon', ['name' => 'user-plus']){{ __('panel.team') }}<span id="navInbox" class="count" hidden></span></a>
-                <a class="side-link" href="/organizer#settings" data-page="settings">@include('panel.icon', ['name' => 'gear']){{ __('panel.settings') }}</a>
-            </nav>
-            <div class="side-foot">
-                <span id="sideAvatar" class="avatar" aria-hidden="true"></span>
-                <div><b id="sideName"></b><span class="muted small">{{ __('panel.organizer_account') }}</span></div>
-                <div class="actions">
-                    <a class="btn small" href="/">@include('panel.icon', ['name' => 'home']){{ __('panel.home') }}</a>
-                    <a class="btn small" href="/organizer/history">History</a>
-                    <button id="consoleSignOut" class="btn small" type="button">{{ __('panel.sign_out') }}</button>
-                </div>
-            </div>
-        </aside>
+        @include('panel.organizer-sidebar')
 
         <div class="console-main">
-            <header class="topbar">
-                <form id="topSearch" role="search" autocomplete="off">
-                    @include('panel.icon', ['name' => 'search'])
-                    <input id="topSearchInput" class="input" type="search" maxlength="20" placeholder="{{ __('panel.search_organizer') }}" aria-label="{{ __('panel.search_organizer') }}">
-                </form>
-                <span class="spacer"></span>
-                <span class="bell-wrap">
-                    <button id="bellBtn" class="icon-btn" type="button" aria-expanded="false" aria-controls="bellPanel" aria-label="{{ __('panel.notifications') }}">@include('panel.icon', ['name' => 'bell'])</button>
-                    <div id="bellPanel" class="popover" role="dialog" aria-label="{{ __('panel.notifications') }}" hidden><b>{{ __('panel.no_notifications') }}</b><p class="muted small">{{ __('panel.notifications_soon') }}</p></div>
-                </span>
-                <div class="who-block"><div><b id="topName"></b><span class="muted small">{{ __('panel.organizer_account') }}</span></div><span id="topAvatar" class="avatar" aria-hidden="true"></span></div>
-                <a class="btn primary" href="/organizer#create" data-goto="create">@include('panel.icon', ['name' => 'plus']){{ __('panel.create_event') }}</a>
-            </header>
+            @include('panel.organizer-topbar')
 
             <div class="pages">
     {{-- ---------------------------------------------------------------- dashboard pages --}}
@@ -179,19 +135,43 @@
             </div>
         </div>
 
-        {{-- ============ Analytics: composed from existing endpoints, every series named with its source --}}
+        {{-- ============ Analytics: event-wise AND day-wise, with a bar chart. Every number is real —
+             paid orders only, from the same read model as the admin console. No traffic or conversion
+             data exists, so none is invented. (Brief F point 1: replaces the plain "What your numbers
+             are made of" table, whose rows cited raw API endpoint names.) --}}
         <div class="page" data-page="analytics" hidden>
             <div class="page-head"><h1>{{ __('panel.analytics') }}</h1></div>
+            <div class="kpis" aria-label="Overview">
+                <div class="kpi"><div class="kpi-top">Paid orders</div><b class="kpi-num" id="anOrders">—</b><span class="muted small">Orders with status paid</span></div>
+                <div class="kpi"><div class="kpi-top">Gross revenue</div><b class="kpi-num" id="anRevenue">—</b><span class="muted small">Sum of paid orders</span></div>
+                <div class="kpi"><div class="kpi-top">Tickets sold</div><b class="kpi-num" id="anSold">—</b><span class="muted small">Ticket-type sold quantities</span></div>
+                <div class="kpi"><div class="kpi-top">Tickets checked in</div><b class="kpi-num" id="anAdmitted">—</b><span class="muted small">Distinct tickets admitted once at a gate</span></div>
+                <div class="kpi"><div class="kpi-top">Events (published · draft · total)</div><b class="kpi-num" id="anEvents">—</b><span class="muted small">Your events</span></div>
+                <div class="kpi"><div class="kpi-top">Last 30 days</div><b class="kpi-num" id="anThirty">—</b><span class="muted small">Paid orders by paid date (Dhaka time)</span></div>
+            </div>
             <div class="card">
-                <h2>What your numbers are made of</h2>
-                <table class="table"><tbody>
-                    <tr><td>Paid orders</td><td class="num"><b id="anOrders">—</b></td><td class="muted small">GET /api/organizer/stats · orders with status paid</td></tr>
-                    <tr><td>Gross revenue</td><td class="num"><b id="anRevenue">—</b></td><td class="muted small">sum of paid orders</td></tr>
-                    <tr><td>Tickets sold</td><td class="num"><b id="anSold">—</b></td><td class="muted small">ticket-type sold quantities</td></tr>
-                    <tr><td>Tickets checked in</td><td class="num"><b id="anAdmitted">—</b></td><td class="muted small">distinct tickets admitted once at a gate</td></tr>
-                    <tr><td>Events (published · draft · total)</td><td class="num"><b id="anEvents">—</b></td><td class="muted small">your events</td></tr>
-                    <tr><td>Last 30 days</td><td class="num"><b id="anThirty">—</b></td><td class="muted small">GET /api/organizer/sales · paid orders by paid date (Dhaka time)</td></tr>
-                </tbody></table>
+                <div class="row card-head">
+                    <h2 id="anChartTitle">Sales by day</h2>
+                    <span class="actions">
+                        <button id="anViewDayBtn" class="btn primary" type="button">Day-wise</button>
+                        <button id="anViewEventBtn" class="btn" type="button">Event-wise</button>
+                    </span>
+                </div>
+                <form id="anFilter" class="filters" autocomplete="off">
+                    <label>Event <select id="anEvent" class="input" aria-label="Event for analytics"></select></label>
+                    <label id="anDaysRow">Days <select id="anDays" class="input" aria-label="Day range">
+                        <option value="7">Last 7 days</option>
+                        <option value="30" selected>Last 30 days</option>
+                        <option value="90">Last 90 days</option>
+                    </select></label>
+                </form>
+                <div class="chart" aria-hidden="true">
+                    <div class="chart-axis"><span id="anChartMax">৳0</span><span id="anChartMid"></span><span>৳0</span></div>
+                    <div class="chart-bars" id="anChartBars"></div>
+                    <div class="chart-labels"><span id="anChartFrom"></span><span id="anChartTo"></span></div>
+                </div>
+                <p class="muted small" id="anChartInfo" role="status">Daily gross from paid orders.</p>
+                <div class="scroll"><table class="table"><thead><tr id="anTableHead"><th>Date</th><th class="num">Orders</th><th class="num">Tickets</th><th class="num">Gross</th></tr></thead><tbody id="anTableBody"></tbody></table></div>
                 <p class="muted small">No other series is shown: Tickabo has no traffic or conversion data, so none is invented.</p>
             </div>
         </div>
@@ -199,6 +179,19 @@
         {{-- ============ My events --}}
         <div class="page" data-page="events" hidden>
             <div class="page-head"><div><h1>{{ __('panel.my_events') }}</h1><p id="eventsInfo" class="lead muted"></p></div><a class="btn primary" href="/organizer#create" data-goto="create">{{ __('panel.create_event') }}</a></div>
+            {{-- Brief F point 4: type filter (Published / Draft) + date filter beside it, at the top of the Events list. --}}
+            <form class="filters" id="eventsFilter" autocomplete="off">
+                <label>Type
+                    <select id="eventsStatusFilter" class="input" aria-label="Filter events by type">
+                        <option value="all">All types</option>
+                        <option value="published">Published</option>
+                        <option value="draft">Draft</option>
+                    </select>
+                </label>
+                <label>Date
+                    <input id="eventsDateFilter" class="input" type="date" aria-label="Filter events by start date">
+                </label>
+            </form>
             {{-- Skeleton placeholders (audit #1): loadEvents clears this list when real events arrive. --}}
             <ul id="eventList" class="event-list" aria-label="Your events">
                 <li class="skel-event" aria-hidden="true"><div class="skel skel-line skel-w40"></div><div class="skel skel-line skel-w80"></div></li>
@@ -268,6 +261,12 @@
         <div class="page" data-page="orders" hidden>
             <div class="page-head"><div><h1>{{ __('panel.orders') }}</h1><p id="allOrdersInfo" class="muted"></p></div></div>
             <form id="allOrdersFilter" class="filters" autocomplete="off">
+                {{-- Brief F point 6b: event dropdown — All shows all orders, one event shows only its orders. --}}
+                <label>Event
+                    <select id="allOrdersEvent" class="input">
+                        <option value="">All events</option>
+                    </select>
+                </label>
                 <label>Status
                     <select id="allOrdersStatus" class="input">
                         <option value="">All</option><option value="paid">Paid</option><option value="pending_payment">Awaiting payment</option><option value="payment_review">In review</option><option value="payment_failed">Payment failed</option><option value="expired">Expired</option><option value="cancelled">Cancelled</option><option value="refunded">Refunded</option>
@@ -290,6 +289,13 @@
             <div class="card table-card scroll"><table class="table"><thead><tr><th>When</th><th>Ticket</th><th>Event · gate</th><th>Mode</th><th>Result</th></tr></thead><tbody id="checkinBody"></tbody></table></div>
             <div class="section-head"><h2>Per event</h2></div>
             <div class="card table-card scroll"><table class="table"><thead><tr><th>Event</th><th>Status</th><th>Dates</th><th></th></tr></thead><tbody id="checkinEventsBody"></tbody></table></div>
+            {{-- Brief F point 8: the organizer sign-up entry kept in the check-in section — a signed-in
+                 user who is not an organizer yet applies here instead of hitting a dead end. --}}
+            <div class="card">
+                <h2>Become an organizer</h2>
+                <p class="muted small">Want to list your own events? Apply to become an organizer — send your ID proof and the Tickabo team will check it.</p>
+                <p><a class="btn small" href="/organizer-application">Become an organizer</a></p>
+            </div>
         </div>
 
         <div class="page" data-page="coupons" hidden>
@@ -330,6 +336,17 @@
                     </ul>
                     <p id="payoutsEmpty" class="empty" hidden>No payout requests yet.</p>
                 </div>
+            </div>
+            {{-- Brief F point 25 (Group E): Balance — total after Tickabo's share + per-event breakdown. --}}
+            <div class="card" id="balanceCard">
+                <h2>Balance</h2>
+                <p class="kpi-num" id="balTotal">—</p>
+                <p class="muted small">Your total after Tickabo's share is taken — the money that goes to you. Gross <span id="balGross2">—</span> · Tickabo's share <span id="balShare2">—</span> · payouts already sent <span id="balPayouts2">—</span>.</p>
+                <div class="card table-card scroll">
+                    <table class="table"><thead><tr><th>Event</th><th class="num">Tickets sold</th><th class="num">Money in</th><th class="num">Tickabo's share</th><th class="num">Yours</th><th>Tickets sold</th></tr></thead>
+                        <tbody id="balEventsBody"></tbody></table>
+                </div>
+                <p id="balInfo" class="muted small">Paid orders only, your events only.</p>
             </div>
         </div>
 
@@ -475,6 +492,7 @@
             </div>
             <form id="typeEditForm" class="card grid" autocomplete="off" hidden>
                 <h3 id="typeEditTitle" class="span"></h3>
+                <label>Name <input id="typeEditName" class="input" type="text" maxlength="100" required></label>
                 <label>Price (৳) <input id="typeEditPrice" class="input" type="number" min="0" step="0.01" required></label>
                 <label>Total quantity <input id="typeEditTotal" class="input" type="number" min="0" step="1" required></label>
                 <label>Max per order <input id="typeEditMax" class="input" type="number" min="1" step="1" required></label>

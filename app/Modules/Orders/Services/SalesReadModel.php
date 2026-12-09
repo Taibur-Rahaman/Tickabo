@@ -50,6 +50,9 @@ final class SalesReadModel
             'events_draft' => (clone $events)->where('status', Event::STATUS_DRAFT)->count(),
             'events_cancelled' => (clone $events)->where('status', Event::STATUS_CANCELLED)->count(),
             'events_upcoming' => (clone $events)->where('status', Event::STATUS_PUBLISHED)->where('starts_at', '>', now())->count(),
+            // Brief F point 6c: the sidebar Orders badge must match the page header count (ALL orders),
+            // not the paid count — so the total lives here next to orders_paid.
+            'orders_total' => DB::table('orders')->whereIn('event_id', $eventIds)->count(),
             'orders_paid' => (clone $paid)->count(),
             'revenue_paid_minor' => (int) (clone $paid)->sum('total_minor'),
             'tickets_sold' => (int) DB::table('ticket_types')->whereIn('event_id', $eventIds)->sum('sold_quantity'),
@@ -79,8 +82,11 @@ final class SalesReadModel
             // Task 28 (OD-035): a guest order has no users row. LEFT JOIN so it still lists, with the buyer's name and
             // email in the same two fields an account order shows (the phone is not exposed here).
             ->leftJoin('users as u', 'u.id', '=', 'o.user_id')
-            ->select(['o.id', 'o.public_code', 'o.status', 'o.total_minor', 'o.currency', 'o.created_at', 'o.paid_at',
+            ->select(['o.id', 'o.public_code', 'o.status', 'o.total_minor', 'o.platform_fee_minor', 'o.currency', 'o.created_at', 'o.paid_at',
                 'e.id as event_id', 'e.public_code as event_code', 'e.title as event_title',
+                // Brief F point 16: the event's discount columns, so an order placed before the fee snapshot
+                // existed can still show its fee (computed live through the resolver, never invented).
+                'e.platform_fee_percent_override', 'e.platform_fee_discount_amount_minor',
                 'e.organizer_id as organizer_id', 'org.name as organizer_name',
                 DB::raw('COALESCE(u.name, o.buyer_name) as customer_name'), DB::raw('COALESCE(u.email, o.buyer_email) as customer_email')])
             ->selectSub($tickets, 'ticket_count')
@@ -91,13 +97,50 @@ final class SalesReadModel
     /** One order row as both panels present it. Never a QR credential, never the buyer's phone. */
     public static function presentOrder(object $r): array
     {
+        // Brief F point 16: the platform fee is the snapshot taken at placement; orders placed before the
+        // snapshot existed fall back to the resolver's live computation for their event (same rule, same
+        // numbers — the discount can only have been set after the snapshot existed).
+        $fee = $r->platform_fee_minor ?? null;
+        if ($fee === null) {
+            $fee = app(PlatformFeeResolver::class)->feeFor([
+                'platform_fee_percent_override' => $r->platform_fee_percent_override ?? null,
+                'platform_fee_discount_amount_minor' => $r->platform_fee_discount_amount_minor ?? null,
+            ], (int) $r->total_minor);
+        }
+
         return [
             'code' => $r->public_code, 'status' => $r->status, 'total_minor' => (int) $r->total_minor, 'currency' => $r->currency,
+            'platform_fee_minor' => (int) $fee,
             'tickets' => (int) ($r->ticket_count ?? 0),
             'event' => ['id' => $r->event_id, 'code' => $r->event_code, 'title' => $r->event_title],
             'organizer' => ['id' => $r->organizer_id, 'name' => $r->organizer_name],
             'customer' => ['name' => $r->customer_name, 'email' => $r->customer_email],
             'created_at' => self::iso($r->created_at), 'paid_at' => self::iso($r->paid_at),
+        ];
+    }
+
+    /**
+     * Brief F point 13: one summary over the EXACT row set a list call returns — the same filtered query,
+     * after every filter (status, search, organizer, event, date) and before pagination. The per-organizer
+     * totals are deliberately computed before the organizer filter (they feed the dropdown), so they can
+     * describe a wider set than the rows; this summary never can.
+     *
+     * @return array{orders: int, orders_paid: int, gross_minor: int, tickets: int}
+     */
+    public function ordersSummary(Builder $filteredOrdersQuery): array
+    {
+        $row = DB::query()->fromSub($filteredOrdersQuery, 'o')
+            ->selectRaw('COUNT(*) as orders_count')
+            ->selectRaw("SUM(CASE WHEN o.status = ? THEN 1 ELSE 0 END) as orders_paid", [Order::STATUS_PAID])
+            ->selectRaw("SUM(CASE WHEN o.status = ? THEN o.total_minor ELSE 0 END) as gross_minor", [Order::STATUS_PAID])
+            ->selectRaw('COALESCE(SUM(o.ticket_count), 0) as tickets')
+            ->first();
+
+        return [
+            'orders' => (int) ($row->orders_count ?? 0),
+            'orders_paid' => (int) ($row->orders_paid ?? 0),
+            'gross_minor' => (int) ($row->gross_minor ?? 0),
+            'tickets' => (int) ($row->tickets ?? 0),
         ];
     }
 
@@ -223,10 +266,12 @@ final class SalesReadModel
      * Gross from paid orders per day for the last $days days (Asia/Dhaka calendar days, oldest first). Every day of
      * the window is present, so a day with no sales reads 0 rather than being left out.
      *
+     * Brief F point 1: an optional event narrows the series to that one event (day-wise view for one event).
+     *
      * @param  list<string>|null  $scope
      * @return list<array{date: string, gross_minor: int, orders: int, tickets: int}>
      */
-    public function dailyGross(?array $scope, int $days): array
+    public function dailyGross(?array $scope, int $days, ?string $eventId = null): array
     {
         $days = max(1, min(90, $days));
         $today = CarbonImmutable::now(self::ZONE)->startOfDay();
@@ -237,6 +282,7 @@ final class SalesReadModel
         }
 
         $rows = $this->ordersQuery($scope)
+            ->when($eventId !== null, fn ($q) => $q->where('o.event_id', $eventId))
             ->where('o.status', Order::STATUS_PAID)
             ->whereRaw('COALESCE(o.paid_at, o.created_at) >= ?', [$from->utc()->format('Y-m-d H:i:s')])
             ->get();
@@ -256,15 +302,17 @@ final class SalesReadModel
 
     /**
      * Ticket categories (ticket types) with their capacity and sales, per event, newest event first.
+     * Brief F point 1: an optional event narrows the list to that one event.
      *
      * @param  list<string>|null  $scope
      * @return list<array<string, mixed>>
      */
-    public function categories(?array $scope, int $limit = 50): array
+    public function categories(?array $scope, int $limit = 50, ?string $eventId = null): array
     {
         return DB::table('ticket_types as tt')
             ->join('events as e', 'e.id', '=', 'tt.event_id')
             ->when($scope !== null, fn ($q) => $q->whereIn('e.organizer_id', $scope))
+            ->when($eventId !== null, fn ($q) => $q->where('e.id', $eventId))
             ->where('e.status', '!=', Event::STATUS_CANCELLED)
             ->orderByDesc('e.starts_at')->orderBy('tt.name')
             ->limit($limit)

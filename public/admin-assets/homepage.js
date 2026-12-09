@@ -91,10 +91,15 @@
     // ------------------------------------------------------------------ texts
     function dirtyCount() { return Object.keys(S.dirty).length; }
 
+    // Brief F point 18 (c): the save bar is always visible, so how texts save is never a mystery.
+    // Nothing dirty: it says so and the button is disabled. Something dirty: it says how many
+    // texts are waiting and the button saves them. A successful save puts the banner up ("N texts
+    // saved. They are on the home page now.") and the bar back to "All texts saved".
     function renderSavebar() {
         const n = dirtyCount();
-        $('textSavebar').hidden = n === 0;
-        $('textDirty').textContent = n + (n === 1 ? ' text' : ' texts') + ' changed, not saved yet';
+        $('textSavebar').hidden = false;
+        $('textDirty').textContent = n === 0 ? 'All texts saved' : n + (n === 1 ? ' text' : ' texts') + ' changed, not saved yet';
+        $('textSave').disabled = n === 0;
     }
 
     function fieldState(f, box) {
@@ -398,12 +403,19 @@
         if (!r.ok) { banner(firstError(r) || 'Nothing was saved.', 'warn'); return; }
         S.data = r.data.data;
         renderSections();
+        renderFeatured(); // the slider may have moved: the "no event picked" warning follows it
         banner('Sections saved.', 'ok');
     }
 
     function renderFeatured() {
         const f = S.data.featured || { max: 8 };
         $('featuredNote').textContent = 'Pick up to ' + f.max + ' events, in the order they should slide. With none picked, the Featured section shows nothing. Only a published event that has not started yet is shown; the others wait in the list.';
+        // Brief F point 18 (b): the slider is ON but nothing is picked, so the public Featured section
+        // shows nothing. Say so as a warning — do not auto-pick an event.
+        const featuredOn = (S.data.sections || []).some((s) => s.name === 'featured' && s.on);
+        const warn = $('featuredWarning');
+        warn.hidden = !(featuredOn && !S.featured.length);
+        warn.textContent = 'No event picked — the Featured section shows nothing on the home page, even though the Featured events slider is on.';
         const root = $('featuredList');
         root.textContent = '';
         if (!S.featured.length) root.appendChild(el('li', { class: 'muted small', text: 'No event picked: the Featured section shows nothing.' }));
@@ -466,6 +478,7 @@
 
     function signedOut(msg) {
         S.token = null; S.data = null; S.dirty = {}; S.errors = {}; S.event = null; S.featured = [];
+        document.body.classList.remove('console-on');
         $('view-login').hidden = false;
         $('view-editor').hidden = true;
         $('logoutBtn').hidden = true;
@@ -502,6 +515,8 @@
             banner('');
             if (!(await load())) return;
             $('who').textContent = (me.data.data && me.data.data.name) || '';
+            showWho(me.data.data || {});
+            if ($('topSearch')) document.body.classList.add('console-on'); // only when the console sidebar rendered (an account outside this area gets the plain markup, never the sidebar)
             $('view-login').hidden = true;
             $('view-editor').hidden = false;
             $('logoutBtn').hidden = false;
@@ -511,8 +526,36 @@
         }
     }
 
+    // Brief F point 18 (a): the console top bar + sidebar identity (same as the admin dashboard).
+    function showWho(me) {
+        const name = (me && (me.name || me.email)) || '';
+        const roles = ((me && me.roles) || []).map((a) => a.role);
+        const role = roles.indexOf('super_admin') >= 0 ? 'Super Admin' : 'Admin';
+        const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || 'A';
+        ['topName', 'sideName'].forEach((id) => { const n = $(id); if (n) n.textContent = name; });
+        ['topRole', 'sideRole'].forEach((id) => { const n = $(id); if (n) n.textContent = role; });
+        ['topAvatar', 'sideAvatar'].forEach((id) => { const n = $(id); if (n) n.textContent = initials; });
+    }
+
+    function toggleBell() {
+        const open = $('bellPanel').hidden;
+        $('bellPanel').hidden = !open;
+        $('bellBtn').setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+
+    // The console search is orders-scoped on the dashboard; from this page it takes the admin to
+    // the dashboard's Orders page. The typed query does not travel with it (the dashboard reads
+    // its own search box, not the URL).
+    function topSearch(ev) {
+        ev.preventDefault();
+        window.location.href = '/admin#orders';
+    }
+
     // The panel's elements arrive with the mount (they are not in the login shell): wire them each time.
     TickaboSession.onMount(() => {
+        const signOut = $('consoleSignOut'); if (signOut) signOut.addEventListener('click', logout);
+        const bell = $('bellBtn'); if (bell) bell.addEventListener('click', toggleBell);
+        const search = $('topSearch'); if (search) search.addEventListener('submit', topSearch);
         document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => showTab(t.dataset.tab)));
         $('previewBtn').addEventListener('click', () => { window.open('/', '_blank', 'noopener'); });
         $('textFilter').addEventListener('input', applyFilter);

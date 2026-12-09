@@ -3,17 +3,14 @@
 namespace App\Modules\Identity\Http\Controllers;
 
 use App\Modules\Audit\Services\AuditLogger;
-use App\Modules\Identity\Mail\PasswordResetMail;
 use App\Modules\Identity\Models\User;
+use App\Modules\Identity\Services\PasswordResetLinkSender;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Password as PasswordBroker;
 use Illuminate\Validation\Rules\Password;
 use RuntimeException;
-use Throwable;
 
 /**
  * Uses Laravel's password broker: token = HMAC-SHA256 of 40 random chars, stored only as a bcrypt hash
@@ -34,7 +31,7 @@ final class PasswordResetController
     private const FORGOT_RESPONSE = 'If an account exists for that email, a password reset link has been sent.';
     private const RESET_FAILED = 'This password reset link is invalid or has expired.';
 
-    public function __construct(private readonly AuditLogger $audit) {}
+    public function __construct(private readonly AuditLogger $audit, private readonly PasswordResetLinkSender $sender) {}
 
     public function forgot(Request $request): JsonResponse
     {
@@ -48,11 +45,7 @@ final class PasswordResetController
                 return;
             }
             $this->audit->record('auth.password_reset_requested', 'info', $user->id, 'user', $user->id);
-            $link = $this->link($user->email, $token);
-            if (app()->environment(['local', 'testing'])) {
-                Log::info('Password reset link (local/testing only): '.$link);
-            }
-            $this->emailAfterResponse($user, $link);
+            $this->sender->send($user, $this->sender->link($user->email, $token));
         });
 
         // Same body and status whether the email exists, is suspended, or was throttled.
@@ -93,67 +86,5 @@ final class PasswordResetController
         }
 
         return response()->json(['message' => 'Password has been reset. Please sign in.']);
-    }
-
-    private function link(string $email, string $token): string
-    {
-        $base = config('tickabo.auth.password_reset_url') ?: rtrim((string) config('app.url'), '/').'/reset-password';
-
-        return $base.'?'.http_build_query(['token' => $token, 'email' => $email]);
-    }
-
-    /**
-     * Runs once the response has been sent (Symfony's Response::send() calls fastcgi_finish_request /
-     * litespeed_finish_request, then the kernel terminates). The guard keeps it to one send even if the
-     * terminate callbacks run more than once in the same process (they do in feature tests).
-     */
-    private function emailAfterResponse(User $user, string $link): void
-    {
-        $address = (string) $user->email;
-        $userId = (string) $user->id;
-        $done = false;
-        app()->terminating(function () use (&$done, $address, $userId, $link) {
-            if ($done) {
-                return;
-            }
-            $done = true;
-            $this->sendEmail($address, $userId, $link);
-        });
-    }
-
-    /** Never throws. */
-    private function sendEmail(string $address, string $userId, string $link): void
-    {
-        try {
-            Mail::to($address)->send(new PasswordResetMail($link, $this->expiresInMinutes()));
-        } catch (Throwable $e) {
-            $this->logMailFailure($userId, $e);
-        }
-    }
-
-    private function expiresInMinutes(): int
-    {
-        $broker = (string) config('auth.defaults.passwords', 'users');
-
-        return (int) config("auth.passwords.{$broker}.expire", 60);
-    }
-
-    /**
-     * Exception class + a scrubbed message: email addresses (plain or URL-encoded), reset query parameters and
-     * anything token-shaped are removed, so an SMTP error that echoes the recipient or the link leaks neither.
-     */
-    private function logMailFailure(string $userId, Throwable $e): void
-    {
-        try {
-            $detail = $e->getMessage();
-            $detail = preg_replace('/\b(token|email)=[^&\s"\'<>]*/i', '$1=[redacted]', $detail) ?? '';
-            $detail = preg_replace('/[^\s<>"\'(),;:]+(?:@|%40)[^\s<>"\'(),;:]+/i', '[address]', $detail) ?? '';
-            $detail = preg_replace('/[A-Za-z0-9_-]{40,}/', '[redacted]', $detail) ?? '';
-            Log::warning('Password reset email could not be sent.', [
-                'user_id' => $userId, 'error' => $e::class, 'detail' => mb_substr($detail, 0, 300),
-            ]);
-        } catch (Throwable) {
-            // Logging must not become the thing that breaks the reset flow.
-        }
     }
 }

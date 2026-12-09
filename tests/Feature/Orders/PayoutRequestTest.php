@@ -288,10 +288,11 @@ class PayoutRequestTest extends TestCase
         }
         $this->assertSame(['pending', 500000], [$payout->fresh()->status, $payout->fresh()->amount_minor]);
 
-        // The whole surface: two organizer routes, four admin routes, one page. No reject, cancel, edit or delete.
+        // The whole surface: two organizer routes, four admin routes, two pages. No reject, cancel, edit or delete.
         $routes = collect(Route::getRoutes())->filter(fn ($r) => str_contains($r->uri(), 'payout-requests'))
             ->map(fn ($r) => implode('|', array_diff($r->methods(), ['HEAD'])).' '.$r->uri())->sort()->values()->all();
         $this->assertSame([
+            'GET admin/payout-requests', // Brief F point 14: the list inside /admin, in the console shell
             'GET api/admin/payout-requests',
             'GET api/admin/payout-requests/{payoutRequest}',
             'GET api/organizer/payout-requests',

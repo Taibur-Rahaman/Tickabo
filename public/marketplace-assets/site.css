@@ -358,6 +358,16 @@ a { color: inherit; }
 .page-event .bar { border-bottom: 1px solid var(--rule); }
 
 .ev { padding: var(--s-7) 0 var(--s-8); outline: none; }
+/* Brief F point 22(a): the hero is the event's image, full width above the details — never a
+   solid purple block. With no image anywhere, a neutral placeholder tile, not a colour. */
+.ev-hero { margin: 0 var(--s-4) var(--s-6); border-radius: var(--r-card); overflow: hidden; }
+.ev-hero img { display: block; width: 100%; max-height: 420px; object-fit: cover; object-position: center; }
+.ev-hero--none { min-height: 120px; background: linear-gradient(135deg, #e8e6f0, #cfcbd9); }
+/* Brief F point 22(b): the redesign's "১০ ডিসেম্বর" date does not use a distinct webfont — the
+   file's only other font is the system stack (-apple-system, BlinkMacSystemFont, sans-serif),
+   so the event and checkout pages use that stack first. Hind Siliguri stays as the fallback
+   for Bengali glyphs on systems with no Bengali system font. No font CDN was added. */
+.page-event, .page-checkout { --f-text: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans", "Hind Siliguri", sans-serif; --f-display: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans", "Hind Siliguri", sans-serif; }
 /* Same side padding as the bar and footer at every width, so the headline lines up with the wordmark. */
 .ev-grid { display: grid; gap: var(--s-6); }
 .page-event .ev-grid { padding: 0 var(--s-4); }
@@ -376,6 +386,8 @@ a { color: inherit; }
 .ev-type-name { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
 .ev-type-price { margin-left: auto; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ev-type--off .ev-type-name, .ev-type--off .ev-type-price { color: var(--text-muted); }
+/* Brief F point 22(c): sold / remaining counts sit under each category row. */
+.ev-type-counts { flex-basis: 100%; font-size: var(--t-sm); color: var(--text-muted); }
 .ev-cta { width: 100%; min-height: 52px; }
 .ev-cta:hover { background: #2B2B2B; }
 .ev-note { font-size: var(--t-sm); color: var(--text-muted); }

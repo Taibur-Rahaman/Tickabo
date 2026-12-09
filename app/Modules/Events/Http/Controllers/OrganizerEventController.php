@@ -9,6 +9,7 @@ use App\Modules\Events\Services\EventAdminCreated;
 use App\Modules\Events\Services\EventApprovalFiling;
 use App\Modules\Identity\Models\Role;
 use App\Modules\Identity\Services\AccessControl;
+use App\Modules\Marketplace\Artwork\ArtworkStore;
 use App\Support\Utc;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -23,7 +24,7 @@ final class OrganizerEventController
     public function index(Request $request): JsonResponse
     {
         $scope = $this->access->organizerScope($request->user(), 'events.view');
-        $query = Event::query()->with('approvalRequests')->latest();
+        $query = Event::query()->with(['approvalRequests', 'ticketTypes'])->latest();
         if ($scope !== null) {
             $query->whereIn('organizer_id', $scope); // empty scope => empty result, never "all"
         }
@@ -99,6 +100,15 @@ final class OrganizerEventController
             'validation_cutoff_at' => $e->validationCutoff()?->toIso8601String(),
             'category' => $e->category,
             'status' => $e->status,
+            // Brief F point 2: the card cover — the event's own header artwork, but only once
+            // the event is published: the public artwork URL 404s for drafts, so a draft
+            // always gets the placeholder tile. (Organizer-uploaded, inside the event.)
+            'artwork_header_url' => $e->isPublished() && $e->artwork_header_path
+                ? ArtworkStore::url($e->public_code, 'header', $e->artwork_header_path)
+                : null,
+            // Brief F point 2: ticket info on every card — price range, ticket types,
+            // capacity, tickets sold — all already in the database, no new endpoint.
+            'ticket_summary' => $this->ticketSummary($e),
             // MISMATCH-047: the dashboard decides which publish control to show from this —
             // the open request when one exists, else the most recent one, else null. No new
             // endpoint: the organizer reads it from the event list they already load.
@@ -106,6 +116,21 @@ final class OrganizerEventController
             // offer Publish for admin-created drafts, which never file a request.
             'approval_request' => $this->approvalRequest($e),
             'admin_created' => $this->adminCreated->isAdminCreated($e),
+        ];
+    }
+
+    /** Price range, type names, capacity and tickets sold for one event's card. */
+    private function ticketSummary(Event $e): array
+    {
+        $types = $e->ticketTypes ?? collect();
+        $prices = $types->pluck('price_minor');
+
+        return [
+            'types' => $types->pluck('name')->all(),
+            'price_min_minor' => $prices->isEmpty() ? null : (int) $prices->min(),
+            'price_max_minor' => $prices->isEmpty() ? null : (int) $prices->max(),
+            'capacity' => (int) $types->sum('total_quantity'),
+            'sold' => (int) $types->sum('sold_quantity'),
         ];
     }
 

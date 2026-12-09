@@ -172,6 +172,12 @@ final class TicketEmailDelivery
      */
     private function recipient(Order $order): array
     {
+        // Brief F point 24: an admin-generated complimentary ticket is owned
+        // by the generating admin, but the ticket belongs to the guest named
+        // on the order — email it to them, not to the admin.
+        if ($order->admin_complimentary && is_string($order->issued_for_email) && $order->issued_for_email !== '') {
+            return [$order->issued_for_email, $order->issued_for_name];
+        }
         if ($order->user_id === null) {
             if (! is_string($order->buyer_email) || $order->buyer_email === '') {
                 throw new \RuntimeException('Guest order has no buyer email address.');

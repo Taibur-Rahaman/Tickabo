@@ -95,6 +95,9 @@
                     <div class="stats">
                         <div class="stat"><b data-stat="orders">{{ $profile['orders_count'] }}</b><span>{{ $profile['orders_count'] === 1 ? 'Order' : 'Orders' }}</span></div>
                         <div class="stat"><b data-stat="tickets">{{ $profile['tickets_count'] }}</b><span>{{ $profile['tickets_count'] === 1 ? 'Ticket' : 'Tickets' }}</span></div>
+                        {{-- Brief F point 21: the customer's own failed/succeeded payment counts. --}}
+                        <div class="stat"><b data-stat="payments-succeeded">{{ $profile['payments_succeeded'] }}</b><span>Payments succeeded</span></div>
+                        <div class="stat"><b data-stat="payments-failed">{{ $profile['payments_failed'] }}</b><span>Payments failed</span></div>
                     </div>
                 </section>
 

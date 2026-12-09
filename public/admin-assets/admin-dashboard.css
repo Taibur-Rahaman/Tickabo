@@ -7,3 +7,10 @@
 #approvalsTable td:nth-child(4) { text-align: right; }
 .decision select.input { width: auto; }
 #section-queues .grid2 { grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }
+
+/* Brief F point 19: activity-log row detail — the expanded row reads as a detail panel, and the
+   metadata renders as readable preformatted text instead of one long line. */
+.activity-row { cursor: pointer; }
+.activity-row:hover td { background: var(--bg); }
+.activity-detail td { background: var(--bg); font-size: .875rem; }
+.meta-pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .8rem; margin: 6px 0; }

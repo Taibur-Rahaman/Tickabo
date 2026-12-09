@@ -173,6 +173,14 @@ final class GatewaySettings
         return $this->credentials($name, PaymentGatewaySetting::MODE_SANDBOX, $this->row($name), $env);
     }
 
+    /** Live credentials for the live connection test (never the sandbox pair). */
+    public function liveCredentials(string $name): array
+    {
+        $env = $this->envBlock($name);
+
+        return $this->credentials($name, PaymentGatewaySetting::MODE_LIVE, $this->row($name), $env);
+    }
+
     /**
      * Booleans only, for the admin API. Never a password, an encrypted blob or a full credential value.
      *
@@ -249,7 +257,35 @@ final class GatewaySettings
             // Last four characters only: enough to recognise which account passed, not a credential.
             'sandbox_tested_merchant_id_hint' => $row?->sandbox_tested_merchant_id ? '…'.substr($row->sandbox_tested_merchant_id, -4) : null,
             'registered' => $effective !== null,
+            // Brief F point 17(a): why a save that typed live credentials did NOT flip the mode to live.
+            // null = ready to go live (live credentials present + a passing sandbox test); otherwise the
+            // reason the flip is blocked, so the panel can say so instead of silently staying sandbox.
+            'live_ready' => $driver && $this->liveReady($name, $row, $env),
+            'live_blocked_reason' => $driver ? $this->liveBlockedReason($name, $row, $env) : GatewaySettingRefused::SLOT_NOT_AVAILABLE,
+            // Brief F point 17(b): the last passing live test (read-only merchant validation, never a charge).
+            'live_test_passed_at' => $row?->live_test_passed_at?->toIso8601ZuluString(),
+            'live_tested_merchant_id_hint' => $row?->live_tested_merchant_id ? '…'.substr($row->live_tested_merchant_id, -4) : null,
         ];
+    }
+
+    /** Live mode is reachable: live merchant id + live password (decryptable) + a passing sandbox test. */
+    private function liveReady(string $name, ?PaymentGatewaySetting $row, ?array $env): bool
+    {
+        return $this->liveBlockedReason($name, $row, $env) === null;
+    }
+
+    /** @return string|null null when live is ready, else the machine-readable reason it is blocked. */
+    private function liveBlockedReason(string $name, ?PaymentGatewaySetting $row, ?array $env): ?string
+    {
+        $live = $this->credentials($name, PaymentGatewaySetting::MODE_LIVE, $row, $env);
+        if ($live['decrypt_failed'] || $live['merchant_id'] === null || $live['password'] === null) {
+            return GatewaySettingRefused::LIVE_CREDENTIALS_MISSING;
+        }
+        if (! $row?->sandbox_test_passed_at) {
+            return GatewaySettingRefused::LIVE_NEEDS_SANDBOX_TEST;
+        }
+
+        return null;
     }
 
     /** sandbox | live for the given row/env pair. */

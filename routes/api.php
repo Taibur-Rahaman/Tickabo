@@ -3,6 +3,7 @@
 use App\Modules\Audit\Http\Controllers\ActivityController;
 use App\Modules\Audit\Http\Controllers\HistoryController;
 use App\Modules\Events\Http\Controllers\Admin\EventApprovalQueueController;
+use App\Modules\Events\Http\Controllers\Admin\EventPlatformFeeAdminController;
 use App\Modules\Events\Http\Controllers\Admin\PlatformSettingAdminController;
 use App\Modules\Events\Http\Controllers\EventApprovalRequestController;
 use App\Modules\Events\Http\Controllers\EventLifecycleController;
@@ -26,11 +27,14 @@ use App\Modules\Identity\Http\Controllers\OrganizerApplicationController;
 use App\Modules\Identity\Http\Controllers\PasswordResetController;
 use App\Modules\Inventory\Http\Controllers\OrganizerTicketTypeController;
 use App\Modules\Inventory\Http\Controllers\TicketTypeController;
+use App\Modules\Orders\Http\Controllers\Admin\AdminBalanceController;
+use App\Modules\Orders\Http\Controllers\Admin\AdminComplimentaryTicketController;
 use App\Modules\Orders\Http\Controllers\Admin\AdminSalesController;
 use App\Modules\Orders\Http\Controllers\Admin\PaymentGatewayAdminController;
 use App\Modules\Orders\Http\Controllers\EventPaymentGatewayController;
 use App\Modules\Orders\Http\Controllers\GuestOrderController;
 use App\Modules\Orders\Http\Controllers\OrderController;
+use App\Modules\Orders\Http\Controllers\OrganizerBalanceController;
 use App\Modules\Orders\Http\Controllers\OrganizerOrderController;
 use App\Modules\Orders\Http\Controllers\OrganizerSalesController;
 use App\Modules\Orders\Http\Controllers\PaymentCallbackController;
@@ -124,6 +128,10 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         // Phase 4 wholesale admin panel (Brief B §3A): platform-wide read lists on the shared SalesReadModel
         // (the organizer dashboard reads the same model). Read-only; each needs its own platform-wide grant.
         Route::get('orders', [AdminSalesController::class, 'orders'])->name('admin.orders.index');
+        // Brief F points 24–25 (Group E): admin balance dashboard + admin-only complimentary tickets.
+        Route::get('balance', [AdminBalanceController::class, 'show'])->name('admin.balance.show');
+        Route::get('complimentary-tickets/options', [AdminComplimentaryTicketController::class, 'options'])->name('admin.complimentary-tickets.options');
+        Route::post('complimentary-tickets', [AdminComplimentaryTicketController::class, 'store'])->name('admin.complimentary-tickets.store');
         // Brief E follow-up items 3-4: event view + organizer view analytics, same page.
         Route::get('analytics', [AdminSalesController::class, 'analytics'])->name('admin.analytics.index');
         Route::get('events', [AdminSalesController::class, 'events'])->name('admin.events.index');
@@ -133,6 +141,8 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         // Brief E follow-up item 7: open a new organizer account (name, email, password).
         Route::post('organizers', [UserAdminController::class, 'createOrganizer'])->name('admin.organizers.store');
         Route::post('users/{user}/roles', [UserAdminController::class, 'changeRole'])->name('admin.users.roles');
+        // Brief F point 12: Super Admin only — send the standard password-reset email to a user.
+        Route::post('users/{user}/password-reset', [UserAdminController::class, 'resetPassword'])->name('admin.users.password-reset');
         Route::patch('devices/{device}', [DeviceAdminController::class, 'update'])->name('admin.devices.update');
         Route::post('devices/{device}/approve', [DeviceAdminController::class, 'approve'])->name('admin.devices.approve');
         Route::post('devices/{device}/revoke', [DeviceAdminController::class, 'revoke'])->name('admin.devices.revoke');
@@ -172,6 +182,10 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         // Each test reaches the provider's sandbox: admin throttle plus its own tighter limit.
         Route::post('payment-gateways/{gateway}/test-connection', [PaymentGatewayAdminController::class, 'testConnection'])->where('gateway', '[a-z][a-z0-9_-]{0,29}')
             ->middleware('throttle:gateway-test')->name('admin.payment-gateways.test');
+        // Brief F point 17(b): the live test — the same read-only transaction-status call, against the live
+        // host with the live merchant id. It never charges anything and never checks the password.
+        Route::post('payment-gateways/{gateway}/test-connection-live', [PaymentGatewayAdminController::class, 'testLiveConnection'])->where('gateway', '[a-z][a-z0-9_-]{0,29}')
+            ->middleware('throttle:gateway-test')->name('admin.payment-gateways.test-live');
         Route::put('events/{event}/payment-gateways', [PaymentGatewayAdminController::class, 'eventGateways'])->name('admin.events.payment-gateways');
         // OD-042 (Fix 2): admin override of an event's ticket theme (same body as the organizer route).
         // Super Admin, or Admin with a platform-wide events.theme grant.
@@ -211,6 +225,9 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         // Phase 3.1 (OD-037): the event-opening fee setting. Super Admin only (403 + audit otherwise).
         Route::get('platform-settings', [PlatformSettingAdminController::class, 'index'])->name('admin.platform-settings.index');
         Route::put('platform-settings', [PlatformSettingAdminController::class, 'update'])->name('admin.platform-settings.update');
+        // Brief F point 16: per-event platform-fee discount (admin only, never public). Super Admin only.
+        Route::get('events/{event}/platform-fee', [EventPlatformFeeAdminController::class, 'show'])->name('admin.events.platform-fee.show');
+        Route::put('events/{event}/platform-fee', [EventPlatformFeeAdminController::class, 'update'])->name('admin.events.platform-fee.update');
 
         // Phase 3.1 (OD-037): event-approval queue — Super Admin / Admin with events.approval grant.
         Route::get('event-approval-requests', [EventApprovalQueueController::class, 'adminIndex'])->name('admin.event-approval-requests.index');
@@ -245,6 +262,10 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         // Phase 4 wholesale organizer dashboard (Brief B §3B): 30-day sales + categories, latest gate scans.
         // Own events only; same SalesReadModel as the admin panel.
         Route::get('sales', [OrganizerSalesController::class, 'sales'])->name('organizer.sales.show');
+        // Brief F point 1: event-wise analytics for the organizer's own events.
+        Route::get('analytics', [OrganizerSalesController::class, 'analytics'])->name('organizer.analytics.show');
+        // Brief F point 25 (Group E): the organizer's balance — total after commission + per-event breakdown.
+        Route::get('balance', [OrganizerBalanceController::class, 'show'])->name('organizer.balance.show');
         Route::get('recent-scans', [OrganizerSalesController::class, 'recentScans'])->name('organizer.recent-scans.index');
         Route::post('events', [OrganizerEventController::class, 'store'])->name('organizer.events.store');
         Route::get('events/{event}', [OrganizerEventController::class, 'show'])->name('organizer.events.show');

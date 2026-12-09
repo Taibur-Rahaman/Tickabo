@@ -441,8 +441,9 @@ class HomepageAdminTest extends TestCase
         }
         $this->assertStringNotContainsString('গোপন নয়', $signedIn, 'the editor markup carries no page content: the data comes from the API');
         // Signed in as an admin, the same URL also carries the admin nav, with this page marked.
+        // Brief F point 18: the old nav strip is gone — the console sidebar marks it instead.
         $nav = $this->get('/admin/homepage', ['Authorization' => 'Bearer '.$this->super->createToken('t')->plainTextToken])->assertOk()->getContent();
-        $this->assertStringContainsString('<a class="panel-nav__link" href="/admin/homepage" aria-current="page"', $nav);
+        $this->assertStringContainsString('<a class="side-link" href="/admin/homepage" aria-current="page">', $nav);
         // The admin dashboard links to it; no public page does.
         $this->app['auth']->forgetGuards();
         // PATCH-13: that link is dashboard markup, so it comes with the admin's bearer token, not to a visitor.

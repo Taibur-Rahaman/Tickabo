@@ -72,8 +72,11 @@ final class LayeredTicketStudioTest extends TestCase
         $this->assertMatchesRegularExpression('#<input[^>]*id="glassOpacity"[^>]*min="0"[^>]*max="40"[^>]*value="10"#', $page);
         // The old Brief D panel is gone — one design only, no dead controls left behind. (The theme
         // preset grid keeps its id="themeGrid" container, restored on the layered rebuild.)
+        // The console sidebar (shared with the dashboards) still marks Seating / Coupons /
+        // Promotions as Coming Soon, so the check runs on the Studio content only, sidebar stripped.
+        $studio = (string) preg_replace('#<aside class="sidebar".*?</aside>#s', '', $page);
         foreach (['studio-top', 'id="displayForm"', 'id="backgroundUpload"', 'id="headerUpload"', 'Coming Soon'] as $gone) {
-            $this->assertStringNotContainsString($gone, $page, $gone.' was replaced by the layered rebuild');
+            $this->assertStringNotContainsString($gone, $studio, $gone.' was replaced by the layered rebuild');
         }
         $js = file_get_contents(public_path('organizer-assets/event-theme.js'));
         $this->assertStringNotContainsString('localStorage', $js);

@@ -41,7 +41,20 @@
     @else
     <section id="view-error">
         <h2>This reset link is incomplete</h2>
-        <p class="muted">The link is missing its token or email address. Use the full link from your reset email, or ask for a new one.</p>
+        <p class="muted">The link is missing its token or email address. Use the full link from your reset email, or ask for a new one below.</p>
+        {{-- Brief F point 11: a bare /reset-password used to be a dead end. It now offers the
+             working path forward — the standard forgot-password flow — instead. --}}
+        <form id="forgotForm" class="stack" autocomplete="on">
+            <label>Email
+                <input id="forgotEmail" class="input" type="email" autocomplete="email" aria-label="Email" required>
+            </label>
+            <button class="btn primary" type="submit">Send a new reset link</button>
+        </form>
+        <div id="banner" class="banner" hidden></div>
+    </section>
+    <section id="view-done" hidden>
+        <h2>Password reset</h2>
+        <p id="doneText"></p>
     </section>
     @endif
 </main>

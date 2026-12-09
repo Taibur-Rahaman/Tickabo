@@ -24,6 +24,7 @@ use Illuminate\Validation\ValidationException;
  * Task 13 (Phase 4, minimal): payout requests (OD-029), modelled on the refund-request queue.
  *
  *  GET  /payout-requests                              admin page shell (same pattern as /refund-requests)
+ *  GET  /admin/payout-requests                        Brief F point 14: the same list inside the admin console
  *  POST /api/organizer/payout-requests                the organizer asks for an amount (permission payouts.request)
  *  GET  /api/organizer/payout-requests                the caller's own organizer(s) only, newest first
  *  GET  /api/admin/payout-requests                    Super Admin, or Admin with a platform-wide payouts.manage grant
@@ -59,6 +60,17 @@ final class PayoutRequestController
 
     public function page(Request $request): Response
     {
+        return $this->render($request, false);
+    }
+
+    /** Brief F point 14: the same list inside the admin console (/admin/payout-requests). */
+    public function adminPage(Request $request): Response
+    {
+        return $this->render($request, true);
+    }
+
+    private function render(Request $request, bool $console): Response
+    {
         // Portal QA #14: this page had no nav at all, so the admin nav could never link here.
         // Same pattern as the refund queue: the nav follows the signed-in user's own area (admin
         // only — the page script calls the admin list), and stays hidden for everyone else.
@@ -67,6 +79,7 @@ final class PayoutRequestController
         return response()->view('payout-requests', [
             'apiBase' => rtrim(url('/api'), '/'),
             'navArea' => $navArea,
+            'console' => $console,
         ])->withHeaders([
             'Content-Security-Policy' => self::CSP,
             'X-Content-Type-Options' => 'nosniff',

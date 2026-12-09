@@ -64,7 +64,7 @@ final class CustomerAccount
      * returns (the same ProfilePresenter). An account has no phone of its own: OD-043 puts the phone on each order
      * (orders.contact_phone), so the phone shown is the one given at the customer's newest checkout that has one.
      *
-     * @return array{name: string, email: string, initial: string, verified: bool, member_since: ?string, phone: ?string, orders_count: int, tickets_count: int}
+     * @return array{name: string, email: string, initial: string, verified: bool, member_since: ?string, phone: ?string, orders_count: int, tickets_count: int, payments_failed: int, payments_succeeded: int}
      */
     public function profile(User $user): array
     {
@@ -82,6 +82,9 @@ final class CustomerAccount
             'phone' => is_string($phone) && $phone !== '' ? $phone : null,
             'orders_count' => Order::query()->where('user_id', $user->id)->count(),
             'tickets_count' => Ticket::query()->where('holder_user_id', $user->id)->count(),
+            // Brief F point 21: the customer's own failed/succeeded payment counts (from /api/auth/me's profile).
+            'payments_failed' => (int) ($me['payments']['failed'] ?? 0),
+            'payments_succeeded' => (int) ($me['payments']['succeeded'] ?? 0),
         ];
     }
 

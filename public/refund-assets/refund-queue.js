@@ -240,6 +240,7 @@
 
     function signedOut(msg) {
         S.token = null;
+        document.body.classList.remove('console-on');
         stopSyncPoll();
         S.listPath = null;
         $('view-login').hidden = false;
@@ -279,6 +280,16 @@
             const portal = me.ok ? me.data.data.portal : null;
             const isAdmin = portal ? portal === 'admin' : roles.some((a) => a.role === 'super_admin' || (a.role === 'admin' && a.scope_type === null));
             S.listPath = isAdmin ? '/admin/refund-requests' : '/organizer/refund-requests';
+            S.isAdmin = isAdmin;
+            // Brief F point 14: an admin belongs inside /admin. This shared page is the organizer's
+            // entry point too, so the move happens here, after sign-in, once the role is known —
+            // the anonymous first load cannot know the role, so there is no server-side redirect.
+            if (isAdmin && window.location.pathname === '/refund-requests') {
+                window.location.replace('/admin/refund-requests');
+                return;
+            }
+            showWho(me.ok ? me.data.data : {}, isAdmin);
+            if ($('topSearch')) document.body.classList.add('console-on'); // only when the console sidebar rendered (an account outside this area gets the plain markup, never the sidebar)
             $('view-login').hidden = true;
             $('view-queue').hidden = false;
             $('logoutBtn').hidden = false;
@@ -289,6 +300,32 @@
             await loadQueue();
             startSyncPoll();
         } catch (e) { banner('No connection.', 'warn'); }
+    }
+
+    // Brief F point 14: the console top bar + sidebar identity (same as the admin dashboard).
+    // On the old shared shell these elements do not exist; every set is guarded.
+    function showWho(me, isAdmin) {
+        const name = (me && (me.name || me.email)) || '';
+        const roles = ((me && me.roles) || []).map((a) => a.role);
+        const role = isAdmin ? (roles.indexOf('super_admin') >= 0 ? 'Super Admin' : 'Admin') : 'Organizer account';
+        const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || 'A';
+        ['topName', 'sideName'].forEach((id) => { const n = $(id); if (n) n.textContent = name; });
+        ['topRole', 'sideRole'].forEach((id) => { const n = $(id); if (n) n.textContent = role; });
+        ['topAvatar', 'sideAvatar'].forEach((id) => { const n = $(id); if (n) n.textContent = initials; });
+    }
+
+    function toggleBell() {
+        const open = $('bellPanel').hidden;
+        $('bellPanel').hidden = !open;
+        $('bellBtn').setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+
+    // The console search is orders-scoped on the dashboards; from this page it takes the user to
+    // their dashboard's Orders page. The typed query does not travel with it (the dashboard reads
+    // its own search box, not the URL).
+    function topSearch(ev) {
+        ev.preventDefault();
+        window.location.href = S.isAdmin ? '/admin#orders' : '/organizer#orders';
     }
 
     async function logout() {
@@ -302,6 +339,9 @@
         $('filters').addEventListener('submit', (ev) => { ev.preventDefault(); closeDecision(); S.page = 1; loadQueue(); });
         $('prevBtn').addEventListener('click', () => { if (S.page > 1) { S.page--; loadQueue(); } });
         $('nextBtn').addEventListener('click', () => { if (S.page < S.lastPage) { S.page++; loadQueue(); } });
+        const signOut = $('consoleSignOut'); if (signOut) signOut.addEventListener('click', logout);
+        const bell = $('bellBtn'); if (bell) bell.addEventListener('click', toggleBell);
+        const search = $('topSearch'); if (search) search.addEventListener('submit', topSearch);
     });
 
     document.addEventListener('DOMContentLoaded', () => {

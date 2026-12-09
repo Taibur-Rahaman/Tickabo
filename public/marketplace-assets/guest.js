@@ -87,6 +87,7 @@
         var api = form.getAttribute('data-api');
         var rows = Array.prototype.slice.call(form.querySelectorAll('[data-type]'));
         var totalEl = document.getElementById('co-total'), submit = document.getElementById('co-submit');
+        var subtotalEl = document.getElementById('co-subtotal'), linesEl = document.getElementById('co-lines');
         var alertBox = document.getElementById('co-alert'), done = document.getElementById('co-done');
         var key = null, keyFor = null, busy = false;
 
@@ -94,6 +95,30 @@
         function lines() {
             return rows.map(function (row) { return { ticket_type_id: row.getAttribute('data-type'), quantity: count(row) }; })
                 .filter(function (l) { return l.quantity > 0; });
+        }
+        // Brief F point 22(c): the breakdown — one line per picked category (name × qty = line
+        // total), then the subtotal. The total is the ticket total; nothing is added on top.
+        function renderBreakdown() {
+            if (!linesEl) return;
+            var total = 0;
+            linesEl.textContent = '';
+            rows.forEach(function (row) {
+                var n = count(row);
+                if (n <= 0) return;
+                var price = parseInt(row.getAttribute('data-price'), 10) || 0;
+                var name = (row.querySelector('.co-type-name') || {}).textContent || '';
+                total += n * price;
+                var li = document.createElement('li');
+                li.className = 'co-line';
+                var label = document.createElement('span');
+                label.textContent = name + ' × ' + bn(n);
+                var amount = document.createElement('strong');
+                amount.textContent = taka(n * price);
+                li.appendChild(label); li.appendChild(amount);
+                linesEl.appendChild(li);
+            });
+            if (subtotalEl) subtotalEl.textContent = taka(total);
+            return total;
         }
         function refresh() {
             var total = 0, any = false;
@@ -107,6 +132,7 @@
                 total += n * (parseInt(row.getAttribute('data-price'), 10) || 0);
                 any = any || n > 0;
             });
+            renderBreakdown();
             totalEl.textContent = taka(total);
             submit.disabled = busy || !any;
         }

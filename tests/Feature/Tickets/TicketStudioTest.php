@@ -244,14 +244,22 @@ final class TicketStudioTest extends TestCase
             $this->assertStringContainsString('id="'.$id.'"', $page);
         }
         $js = file_get_contents(public_path('organizer-assets/event-theme.js'));
-        // Every button on the page is wired to a handler.
+        // Every button on the page is wired to a handler — directly, or through the null-safe on()
+        // helper (one missing element must not drop the rest of the wiring).
         foreach (['editBtn', 'exitEditBtn', 'fullPreviewBtn', 'printBtn', 'saveDesignBtn', 'copyCfgBtn', 'addClassBtn', 'termsSaveBtn', 'termsStandardBtn', 'printNowBtn', 'printCloseBtn'] as $id) {
-            $this->assertStringContainsString("\$('{$id}').addEventListener", $js, $id.' is wired');
+            $this->assertTrue(
+                str_contains($js, "\$('{$id}').addEventListener") || str_contains($js, "on('{$id}',"),
+                $id.' is wired'
+            );
         }
         foreach (["'/ticket-studio/events'", "'/ticket-studio/sample-preview?class='", "'/background/preset'", "'/ticket-terms'", 'Sample Fest'] as $needle) {
             $this->assertStringContainsString($needle, $js);
         }
-        $this->assertStringNotContainsString('Coming Soon', $page.$js);
+        // The console sidebar (shared with the dashboards) marks Seating / Coupons / Promotions as
+        // Coming Soon; the Studio itself ships no Coming Soon placeholder.
+        $studio = (string) preg_replace('#<aside class="sidebar".*?</aside>#s', '', $page);
+        $this->assertStringNotContainsString('Coming Soon', $studio);
+        $this->assertStringNotContainsString('Coming Soon', $js);
         $this->assertStringNotContainsString('localStorage', $js);
         // The five theme thumbnails exist and map 1:1 to the five themes.
         foreach (array_keys(TicketThemes::builtIn()) as $key) {

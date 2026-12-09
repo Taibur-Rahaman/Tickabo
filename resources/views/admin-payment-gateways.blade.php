@@ -63,16 +63,16 @@
         <form id="editForm" class="grid" autocomplete="off">
             <fieldset>
                 <legend>Sandbox credentials <span id="sandboxHost" class="muted small"></span></legend>
-                <label><span id="lblSandboxId">Merchant ID</span> <span id="sandboxIdState" class="muted small"></span>
+                <label><span class="cred-label"><span id="lblSandboxId">Merchant ID</span> <span id="sandboxIdState" class="muted small"></span></span>
                     <input id="sandboxMerchant" class="input" type="text" autocomplete="off" spellcheck="false" placeholder="unchanged"></label>
-                <label><span id="lblSandboxPw">Password</span> <span id="sandboxPwState" class="pw muted small"></span>
+                <label><span class="cred-label"><span id="lblSandboxPw">Password</span> <span id="sandboxPwState" class="pw muted small"></span></span>
                     <input id="sandboxPassword" class="input" type="password" autocomplete="new-password" placeholder="re-enter to change"></label>
             </fieldset>
             <fieldset>
                 <legend>Live credentials <span id="liveHost" class="muted small"></span></legend>
-                <label><span id="lblLiveId">Merchant ID</span> <span id="liveIdState" class="muted small"></span>
+                <label><span class="cred-label"><span id="lblLiveId">Merchant ID</span> <span id="liveIdState" class="muted small"></span></span>
                     <input id="liveMerchant" class="input" type="text" autocomplete="off" spellcheck="false" placeholder="unchanged"></label>
-                <label><span id="lblLivePw">Password</span> <span id="livePwState" class="pw muted small"></span>
+                <label><span class="cred-label"><span id="lblLivePw">Password</span> <span id="livePwState" class="pw muted small"></span></span>
                     <input id="livePassword" class="input" type="password" autocomplete="new-password" placeholder="required to go live"></label>
             </fieldset>
             <fieldset>
@@ -88,9 +88,11 @@
             <div class="actions">
                 <button class="btn primary" type="submit">Save</button>
                 <button id="testBtn" class="btn" type="button">Test connection (sandbox)</button>
+                <button id="testLiveBtn" class="btn" type="button">Test connection (live)</button>
                 <button id="backBtn" class="btn" type="button">Back</button>
             </div>
             <p id="testResult" class="muted small"></p>
+            <p id="liveTestResult" class="muted small"></p>
         </form>
     @endif
     </section>

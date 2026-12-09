@@ -259,7 +259,7 @@ class ComplimentaryTicketTest extends TestCase
             ->assertJsonPath('data.0.price_minor', 0)->assertJsonPath('data.0.is_complimentary', true);
     }
 
-    public function test_creation_and_zero_total_issuance_appear_in_the_organizers_activity(): void
+    public function test_creation_appears_in_the_organizers_activity_but_issuance_rows_are_not_kept(): void
     {
         [$res, $customer] = $this->buyFree(1);
         $order = Order::query()->where('public_code', $res->json('data.public_code'))->firstOrFail();
@@ -269,14 +269,10 @@ class ComplimentaryTicketTest extends TestCase
         $this->assertNotNull($created);
         $this->assertSame([0, true, $this->host->id], [$created['metadata']['price_minor'], $created['metadata']['is_complimentary'], $created['actor']['id']]);
 
-        $issued = $rows->firstWhere(fn ($r) => $r['action'] === 'tickets.issued' && $r['resource_id'] === $order->id);
-        $this->assertNotNull($issued);
-        $this->assertSame([true, 'none', $customer->id], [$issued['metadata']['complimentary'], $issued['metadata']['payment'], $issued['actor']['id']]);
-        $this->assertCount(1, $issued['metadata']['ticket_ids']);
-        $this->assertSame($this->event->id, $issued['event_id']);
-
-        $placed = $rows->firstWhere(fn ($r) => $r['action'] === 'order.created' && $r['resource_id'] === $order->id);
-        $this->assertSame([0, true], [$placed['metadata']['total_minor'], $placed['metadata']['complimentary']]);
+        // Brief F point 21: the per-ticket issuance row and the order-created row are no longer kept
+        // in the log (the complimentary ticket itself still issues and scans exactly as before).
+        $this->assertNull($rows->firstWhere(fn ($r) => $r['action'] === 'tickets.issued' && $r['resource_id'] === $order->id));
+        $this->assertNull($rows->firstWhere(fn ($r) => $r['action'] === 'order.created' && $r['resource_id'] === $order->id));
     }
 
     public function test_refunds_behave_like_paid_refunds(): void

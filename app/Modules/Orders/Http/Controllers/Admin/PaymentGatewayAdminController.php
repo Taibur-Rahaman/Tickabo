@@ -28,6 +28,7 @@ use Illuminate\Validation\Rule;
  *  GET  /api/admin/payment-gateways/{gateway}               one gateway, with per-mode flags
  *  PUT  /api/admin/payment-gateways/{gateway}               save settings; passwords write-only; live guard
  *  POST /api/admin/payment-gateways/{gateway}/test-connection  sandbox-only, non-charging check
+ *  POST /api/admin/payment-gateways/{gateway}/test-connection-live  live-only, non-charging check (Brief F 17b)
  *  PUT  /api/admin/events/{event}/payment-gateways          set any event's offered gateways
  *  GET  /admin/payment-gateways                             the page shell (no data, signs in via the API)
  */
@@ -125,6 +126,30 @@ final class PaymentGatewayAdminController
         }
         if (! $result['passed']) {
             return response()->json(['message' => 'Connection test failed.', 'reason' => 'test_failed', 'data' => $result], 422);
+        }
+
+        return response()->json(['data' => $result + ['gateway' => $this->settings->describe($gateway)]]);
+    }
+
+    /**
+     * Brief F point 17(b): the LIVE connection test. Same Super Admin gate and rate limit as the sandbox
+     * test. Read-only merchant validation against the live host; it never charges anything, never checks
+     * the password, and never flips the mode.
+     */
+    public function testLiveConnection(Request $request, string $gateway): JsonResponse
+    {
+        if ($denied = $this->deny($request, 'test')) {
+            return $denied;
+        }
+        abort_unless(in_array($gateway, $this->known(), true), 404);
+
+        try {
+            $result = $this->service->testLiveConnection($gateway, $request->user());
+        } catch (GatewaySettingRefused $e) {
+            return $this->refused($e);
+        }
+        if (! $result['passed']) {
+            return response()->json(['message' => 'Live connection test failed.', 'reason' => 'test_failed', 'data' => $result], 422);
         }
 
         return response()->json(['data' => $result + ['gateway' => $this->settings->describe($gateway)]]);

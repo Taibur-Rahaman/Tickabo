@@ -17,7 +17,39 @@
     }
 
     const form = $('resetForm');
-    if (!form) return; // error state: no form on the page
+    // Brief F point 11: the bare-link state has its own form — email + "send a new reset link"
+    // (the standard forgot-password flow) — so the page is never a dead end.
+    const forgot = $('forgotForm');
+    if (forgot) {
+        forgot.addEventListener('submit', async (e) => {
+            e.preventDefault();
+            banner('');
+            const email = $('forgotEmail').value.trim();
+            let res;
+            try {
+                res = await fetch(API + '/auth/password/forgot', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                    body: JSON.stringify({ email: email }),
+                    credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
+                });
+            } catch (err) {
+                banner('Could not reach Tickabo. Check your connection and try again.', 'bad');
+                return;
+            }
+            let data = {};
+            try { data = await res.json(); } catch (err) { /* empty */ }
+            if (res.ok) {
+                $('view-error').hidden = true;
+                $('doneText').textContent = (data && data.message) || 'If an account exists for that email, a password reset link has been sent.';
+                $('view-done').hidden = false;
+                return;
+            }
+            banner((data && data.message) || 'Could not send a reset link. Check the email and try again.', 'bad');
+        });
+        return;
+    }
+    if (!form) return; // neither state: nothing to wire
     form.addEventListener('submit', async (e) => {
         e.preventDefault();
         banner('');
