@@ -14,7 +14,7 @@
     const meta = (n) => (document.querySelector('meta[name="' + n + '"]') || {}).content || '';
     const API = meta('tickabo-api');
     const S = { token: null, page: 1, lastPage: 1 };
-    const TYPE_LABELS = { nid: 'National ID (NID)', trade_licence: 'Trade licence', other: 'Other document' };
+    const TYPE_LABELS = { nid: 'National ID (NID)', trade_licence: 'Trade licence', other: 'Other document', not_submitted: 'ID proof not submitted yet' };
 
     function banner(text, kind) {
         const b = $('banner');
@@ -89,12 +89,15 @@
             statusTd.className = 'status-' + app.status;
             cell(tr, app.review_reason || '');
             const actions = document.createElement('td');
-            const dl = document.createElement('button');
-            dl.className = 'btn small';
-            dl.type = 'button';
-            dl.textContent = 'Download ID proof';
-            dl.addEventListener('click', () => downloadDocument(app));
-            actions.appendChild(dl);
+            // A signup-filed application has no ID file yet: there is nothing to download.
+            if (app.document_type !== 'not_submitted') {
+                const dl = document.createElement('button');
+                dl.className = 'btn small';
+                dl.type = 'button';
+                dl.textContent = 'Download ID proof';
+                dl.addEventListener('click', () => downloadDocument(app));
+                actions.appendChild(dl);
+            }
             if (app.status === 'pending') {
                 const ap = document.createElement('button');
                 ap.className = 'btn small approve';

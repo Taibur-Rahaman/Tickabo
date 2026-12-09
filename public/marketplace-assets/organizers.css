@@ -2,12 +2,50 @@
    Notes: design-system/pages/organizers.md. Plain CSS, no build step, no external requests, no inline styles
    in the page (it is served with style-src 'self'). */
 
+/* Tokens this page needs that site.css does not define, mapped to the unified theme (Brief E: --tk-*
+   colours from /theme.css, admin-customizable via Theme colours, defaults shown). Without these, every
+   var() below was undefined and the rule fell back to nothing: the sample ticket, the step circles, the
+   status pill, the stage sections and the verdict colours all rendered transparent — the page did not
+   look like the theme at all. */
+:root {
+    --accent: var(--tk-accent, #6941C6);
+    --on-accent: var(--tk-on-accent, #FFFFFF);
+    --brand: var(--tk-primary, #101828);
+    --rule: #E4E7EC;
+    --danger: #B42318;
+    --on-danger: #FFFFFF;
+    /* The stage is the home page hero's light lavender gradient (home.css .hero), not a dark stage: the
+       copy on it is dark, so the on-stage colours are dark too. */
+    --stage: linear-gradient(180deg, var(--tk-accent-soft-2, #F9F5FF), var(--tk-accent-wash, #F4F0FF));
+    --on-stage: var(--tk-primary, #101828);
+    --on-stage-muted: #344054;
+    /* The sample ticket in the theme accent (its old marigold was an undefined token: transparent).
+       The QR drawing sits on the white stub, so it stays dark ink; the ticket's own text is white. */
+    --c-gada: var(--tk-accent, #6941C6);
+    --c-ink: var(--tk-primary, #101828);
+    --c-stock: #FFFFFF;
+    --c-sindoor: #B42318;
+    --c-teal-tint: var(--tk-accent-soft, #F4F3FF);
+    --c-rickshaw-teal: var(--tk-accent, #6941C6);
+    --t-lg: 1.1875rem;
+    --t-xl: 1.5rem;
+    --r-poster: 16px;
+    --ease-reveal: cubic-bezier(.16, 1, .3, 1);
+    --ease-spring: cubic-bezier(.34, 1.56, .64, 1);
+    --ease-out: cubic-bezier(.2, .7, .2, 1);
+    --lift: 0 1px 2px rgba(16, 24, 40, .06), 0 1px 3px rgba(16, 24, 40, .1);
+}
+
 /* Hero entrance order. The home page sets --l inline; this page may not, so it is set here. */
 .o-l0 { --l: 0; } .o-l1 { --l: 1; } .o-l2 { --l: 2; } .o-l3 { --l: 3; } .o-l4 { --l: 4; }
 
 .omain { outline: none; }
 
 /* ---- Hero: copy beside the gate demo ---- */
+/* The home page hero's stage (same lavender gradient, same hairline). This page's canvas has no shader
+   script — the gradient is the static fallback, so the empty canvas is hidden (it left a 150px gap). */
+.ohero { background: var(--stage); border-bottom: 1px solid var(--rule); }
+.hero-stage { display: none; }
 /* Two short lines that each stay whole beside the demo, so the size steps down from the home page's. */
 .ohero h1 { max-width: none; font-size: clamp(2.125rem, 4.6vw, 3.625rem); }
 .ohero-note { margin-top: var(--s-4); max-width: 44ch; font-size: var(--t-sm); color: var(--on-stage-muted);
@@ -19,7 +57,7 @@
 .demo-lead { font-weight: 600; color: var(--on-stage); }
 
 .demo-ticket { --stub: 96px; --notch: 9px; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) var(--stub); min-height: 132px;
-    border-radius: var(--r-poster); background: var(--c-gada); color: var(--c-ink); transform: rotate(-1.5deg); transform-origin: 30% 50%;
+    border-radius: var(--r-poster); background: var(--c-gada); color: var(--on-accent); transform: rotate(-1.5deg); transform-origin: 30% 50%;
     transition: transform .6s var(--ease-spring), filter .4s var(--ease-out);
     /* Two notches where the stub tears off: each mask layer covers half the height and cuts one of them. */
     -webkit-mask: radial-gradient(circle var(--notch) at calc(100% - var(--stub)) 0, transparent 98%, #000 100%) top / 100% 51% no-repeat,
@@ -27,9 +65,9 @@
     mask: radial-gradient(circle var(--notch) at calc(100% - var(--stub)) 0, transparent 98%, #000 100%) top / 100% 51% no-repeat,
           radial-gradient(circle var(--notch) at calc(100% - var(--stub)) 100%, transparent 98%, #000 100%) bottom / 100% 51% no-repeat; }
 .demo-ticket-main { display: grid; align-content: space-between; justify-items: start; gap: var(--s-2); padding: 16px 18px 18px;
-    /* the home page's marigold cover: halftone dots */
+    /* halftone dots over the ticket colour */
     background: radial-gradient(circle at 50% 50%, rgb(23 32 29 / .14) 22%, transparent 24%) 0 0 / 14px 14px; }
-.demo-ticket-main .sample-tag { background: var(--c-ink); color: var(--c-gada); }
+.demo-ticket-main .sample-tag { background: var(--c-stock); color: var(--accent); }
 .demo-ticket-name { font-size: 1.75rem; font-weight: 700; line-height: 1.15; }
 .demo-ticket-meta { font-size: var(--t-sm); font-weight: 600; }
 .demo-ticket-stub { display: grid; place-items: center; background: var(--c-stock); border-left: 2px dashed rgb(23 32 29 / .35); }
@@ -47,7 +85,7 @@
 .demo-ticket.is-used { transform: rotate(0deg); }
 /* A used ticket goes grey, like a sold-out cover on the home page; the stamp says it in words. */
 .demo-ticket.is-used { background: #8A948F; color: var(--c-stock); }
-.demo-ticket.is-used .sample-tag { color: var(--c-stock); }
+.demo-ticket.is-used .sample-tag { background: var(--c-ink); color: var(--c-stock); }
 .demo-ticket.is-used .demo-ticket-stub { background: #DDE2DF; }
 .demo-ticket.is-used .demo-qr { opacity: .45; }
 .demo-ticket.is-used .demo-stamp { opacity: 1; transform: translate(-50%, -50%) rotate(-9deg) scale(1);
@@ -75,7 +113,7 @@
 .demo-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .demo-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-4); }
 .demo-note { flex: 1 1 26ch; font-size: var(--t-xs); line-height: 1.6; color: var(--on-stage-muted); }
-.demo-reset { min-height: 44px; padding: 0 16px; border-radius: var(--r-btn); border: 2px solid rgb(241 244 239 / .55); background: none;
+.demo-reset { min-height: 44px; padding: 0 16px; border-radius: var(--r-btn); border: 2px solid var(--rule); background: none;
     color: var(--on-stage); font: 700 var(--t-sm)/1 var(--f-text); cursor: pointer; transition: transform .45s var(--ease-spring), border-color .2s; }
 .demo-reset:hover { border-color: var(--on-stage); }
 .demo-reset:active { transform: scale(.95); transition-duration: .08s; }
@@ -116,9 +154,16 @@
     border-radius: 50%; background: var(--accent); color: var(--on-accent); font-weight: 700; font-size: 1.25rem; line-height: 1; }
 
 .join-panel { align-self: start; }
-.join-form, .join-done { color: var(--text); }
+/* The form is a white card on the stage, like the home page's organizer card (.org-signup): it had no
+   background or border, and its inputs had no rule at all, so they rendered as browser defaults. */
+.join-form, .join-done { color: var(--text); background: var(--surface); border: 1px solid var(--rule);
+    border-radius: var(--r-panel); padding: var(--s-5); }
 .join-form label { margin-top: var(--s-1); }
 .join-form label + input { margin-top: -6px; }
+.join-form input { width: 100%; min-height: 48px; padding: 0 14px; border: 1px solid var(--rule); border-radius: var(--r-btn);
+    font: 400 var(--t-md) var(--f-text); color: var(--text); background: var(--surface); }
+.join-form input:hover { border-color: var(--text-muted); }
+.join-form input:focus { outline: none; border-color: var(--text-strong); }
 .join-form input[aria-invalid="true"] { border-color: var(--danger); }
 .join-hint { margin-top: -4px; font-size: var(--t-xs); line-height: 1.6; color: var(--text-muted); }
 .join-field-error { margin-top: -4px; font-size: var(--t-sm); font-weight: 600; color: var(--danger); }

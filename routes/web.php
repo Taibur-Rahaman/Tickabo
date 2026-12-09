@@ -72,7 +72,8 @@ Route::get('/tickets/lookup', [GuestCheckoutPageController::class, 'lookup'])->w
     ->middleware('throttle:public-read')->name('guest.lookup.page');
 
 // Task 25 (OD-039): public organizer landing page with sign-up. A static shell like the home page: no session, cookie
-// or CSRF. Its form posts to the existing POST /api/auth/register (Customer only); the organizer role stays admin-granted.
+// or CSRF. Its form posts name/email/password plus the organizer-signup flag to the existing POST /api/auth/register,
+// which creates a Customer and files a pending organizer application for the admin queue; the organizer role stays admin-granted.
 Route::get('/organizers', OrganizerLandingController::class)->withoutMiddleware('web')->name('organizers.landing');
 
 // Task 23: the page the password-reset email links to (GET /reset-password?token=…&email=…).

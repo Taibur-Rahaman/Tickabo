@@ -1,7 +1,8 @@
 /* Tickabo organizer landing page (GET /organizers). Plain JS, no libraries, no build step.
    1. Gate demo: a sample ticket scanned at two sample gates. Runs entirely in the page; it calls nothing.
    2. Sign-up: sends name, email and password to the registration API named on the form, which always creates
-      a Customer account. No role is sent, and nothing here can grant one: an admin approves the organizer role.
+      a Customer account and files a pending organizer application for it, so the admin queue sees the
+      request. No role is sent, and nothing here can grant one: an admin approves the organizer role.
    Every word the visitor reads lives in the page markup (data attributes); this file holds behaviour only.
    Nothing is kept in Web Storage, in a cookie or in a URL. */
 (function () {
@@ -127,9 +128,11 @@
             done.focus();
         }
 
-        // Exactly the three fields the registration API reads. No role, organizer or status field exists here.
+        // Name, email and password, plus the organizer-signup flag: the registration API files a pending
+        // organizer application for this account, so the admin queue sees the request. No role is sent,
+        // and nothing here can grant one: an admin approves the organizer role.
         function payload() {
-            return { name: inputs.name.value.trim(), email: inputs.email.value.trim(), password: inputs.password.value };
+            return { name: inputs.name.value.trim(), email: inputs.email.value.trim(), password: inputs.password.value, organizer_signup: true };
         }
         function localProblems(data) {
             var problems = [];
@@ -171,8 +174,9 @@
                 });
             }).then(function (reply) {
                 setBusy(false);
-                // 201: the account exists, as a Customer. The reply also carries an API token; this page has no
-                // signed-in state, so the token is never read, kept or sent anywhere.
+                // 201: the account exists, as a Customer, and its organizer application is pending with
+                // the admin. The reply also carries an API token; this page has no signed-in state, so
+                // the token is never read, kept or sent anywhere.
                 if (reply.status === 201) {
                     succeed((reply.json.data && reply.json.data.email) || data.email);
                     return;

@@ -100,6 +100,8 @@ a { color: inherit; }
     border: 1px solid transparent; font: 600 var(--t-sm)/1 var(--f-text); text-decoration: none; cursor: pointer; white-space: nowrap;
     transition: background-color var(--hover-duration) var(--hover-ease), border-color var(--hover-duration) var(--hover-ease); }
 .btn--black, .btn--buy { background: var(--cta); color: var(--on-cta); }
+.btn--primary { background: var(--cta); color: var(--on-cta); }
+.btn--primary:hover { background: var(--tk-accent-dark, #53389E); }
 .btn--black:hover, .btn--buy:hover { background: var(--tk-accent-dark, #53389E); }
 .btn--black:disabled { background: var(--c-hair); color: var(--text-muted); cursor: not-allowed; }
 .btn--buy[aria-disabled="true"] { background: var(--wash); color: var(--text-muted); cursor: not-allowed; }

@@ -2,7 +2,8 @@
 
 {{-- Task 25 (OD-039): public organizer landing page + sign-up. Design notes: design-system/pages/organizers.md.
      Owner rules, test-enforced: no organizer pricing terms anywhere on this page or in its assets; the page describes
-     what an organizer gets but links to no working page; sign-up creates a Customer and an admin approves the role.
+     what an organizer gets but links to no working page; sign-up creates a Customer, files a pending organizer
+     application for the admin queue, and an admin approves the role.
      No inline script or style here: the page is served with script-src 'self'; style-src 'self'. --}}
 
 @section('title', 'Tickabo: ইভেন্ট আয়োজকদের জন্য')
@@ -184,8 +185,9 @@
     </div>
 </section>
 
-{{-- SIGN-UP: name, email and password go to the existing registration API, which always creates a Customer.
-     There is no role field here and none is sent; the organizer role is granted by an admin afterwards. --}}
+{{-- SIGN-UP: name, email and password go to the existing registration API, which always creates a Customer and
+     files a pending organizer application for the admin queue. There is no role field here and none is sent;
+     the organizer role is granted by an admin afterwards. --}}
 <section class="join" id="signup" aria-labelledby="join-title">
     <div class="wrap join-grid">
         <div class="join-copy">
@@ -194,7 +196,7 @@
 
             <h3>সাইন আপের পর যা হবে</h3>
             <ol class="join-steps">
-                <li>আপনার অ্যাকাউন্ট তৈরি হবে সাধারণ ক্রেতা (কাস্টমার) অ্যাকাউন্ট হিসেবে।</li>
+                <li>আপনার আয়োজকের আবেদন জমা হবে — অ্যাডমিনের অনুমোদনের অপেক্ষায় থাকবে।</li>
                 <li>একজন অ্যাডমিন অ্যাকাউন্টটা দেখে আয়োজকের ভূমিকা অনুমোদন করবেন।</li>
                 <li>অনুমোদনের পর আয়োজকের কাজের পাতাগুলো খুলবে। তার আগে আয়োজকের কোনো সুবিধা চালু থাকে না।</li>
             </ol>
@@ -233,21 +235,22 @@
 
                 <button class="btn btn--primary" type="submit">সাইন আপ করুন</button>
                 <p class="org-note" data-needs-js>সাইন আপের জন্য ব্রাউজারে JavaScript চালু থাকতে হবে। পাতাটা পুরো খোলার পরে আবার চেষ্টা করুন।</p>
-                <p class="org-note">এই অ্যাকাউন্ট সাধারণ ক্রেতা (কাস্টমার) অ্যাকাউন্ট হিসেবে তৈরি হবে।</p>
+                <p class="org-note">সাইন আপ করলেই আপনার আয়োজকের আবেদন অ্যাডমিনের কাছে যাবে।</p>
             </form>
 
             {{-- Shown by organizers.js only after POST /api/auth/register answers 201. --}}
             <div class="org-form join-done" data-signup-done tabindex="-1" hidden aria-labelledby="join-done-title">
-                <h3 id="join-done-title">অ্যাকাউন্ট তৈরি হয়েছে</h3>
-                <p><strong class="join-done-email" data-signup-email></strong> ইমেইলে আপনার অ্যাকাউন্ট তৈরি হয়েছে, সাধারণ ক্রেতা (কাস্টমার) অ্যাকাউন্ট হিসেবে।</p>
+                <h3 id="join-done-title">আবেদন জমা হয়েছে</h3>
+                <p><strong class="join-done-email" data-signup-email></strong> ইমেইলে আপনার আয়োজকের আবেদন জমা হয়েছে।</p>
                 <p class="join-status">অ্যাডমিনের অনুমোদনের অপেক্ষায়</p>
                 <p>একজন অ্যাডমিন আয়োজকের ভূমিকা অনুমোদন করবেন। অনুমোদন না হওয়া পর্যন্ত আয়োজকের কোনো সুবিধা চালু থাকবে না।</p>
                 <p>অনুমোদনের পর এই ইমেইল আর পাসওয়ার্ড দিয়েই সাইন ইন করবেন। আবার সাইন আপ করার দরকার নেই।</p>
-                {{-- Owner rule (2026-11-30): after sign-up a new page opens and the dashboard lives
-                     on that new page — never embedded mid-sign-up-page. The dashboard is the account
-                     page: this link opens it (sign in there with the new credentials). --}}
-                <p>ড্যাশবোর্ড আপনার অ্যাকাউন্টের পাতায় থাকবে — ওই পাতায় গিয়ে এই ইমেইল আর পাসওয়ার্ড দিয়ে সাইন ইন করবেন।</p>
-                <p><a class="btn btn--primary" href="/account">আমার অ্যাকাউন্টে যান</a></p>
+                {{-- Owner rule (2026-11-30, updated 2026-12-09): after sign-up a new page opens and the next step
+                     lives on that new page — never embedded mid-sign-up-page. Signup files an organizer
+                     application, so the next page is the applicant's own application page (status + ID proof),
+                     not the customer account page: this link opens it (sign in there with the new credentials). --}}
+                <p>আপনার আবেদনের অবস্থা দেখতে আর ID proof জমা দিতে আবেদনের পাতায় যান — ওই পাতায় গিয়ে এই ইমেইল আর পাসওয়ার্ড দিয়ে সাইন ইন করবেন।</p>
+                <p><a class="btn btn--primary" href="/organizer-application">আমার আবেদন দেখুন</a></p>
             </div>
         </div>
     </div>

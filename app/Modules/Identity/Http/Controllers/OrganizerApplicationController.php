@@ -15,7 +15,9 @@ use Illuminate\Validation\Rule;
  * Phase 3.2 (OD-037): organizer applicant flow. A signed-in user submits ID proof; an admin
  * reviews it through the admin queue. Registration still creates CUSTOMER only — approval must
  * NEVER create a self-serve organizer role (the role is granted by the admin queue, same path
- * UserAdminController uses). No email is sent; the admin contacts the applicant manually.
+ * UserAdminController uses). Organizer signup files the pending application with no ID proof yet
+ * (DOCUMENT_TYPE_NOT_SUBMITTED); the applicant attaches the proof here afterwards. No email is
+ * sent; the admin contacts the applicant manually.
  */
 final class OrganizerApplicationController
 {
@@ -40,6 +42,9 @@ final class OrganizerApplicationController
     /**
      * Submit ID proof. One open application per user — a second pending one is 409. The file is
      * stored on the local disk under an unguessable hash name; it is never reachable by a public URL.
+     * Exception: an open application filed by organizer signup has no proof yet
+     * (DOCUMENT_TYPE_NOT_SUBMITTED) — submitting here attaches the proof to that same
+     * application instead of a 409, so the applicant can complete the request they already filed.
      */
     public function store(Request $request): JsonResponse
     {
@@ -50,8 +55,8 @@ final class OrganizerApplicationController
         ]);
 
         $open = OrganizerApplication::query()
-            ->where('user_id', $user->id)->where('status', OrganizerApplication::STATUS_PENDING)->exists();
-        if ($open) {
+            ->where('user_id', $user->id)->where('status', OrganizerApplication::STATUS_PENDING)->first();
+        if ($open && $open->document_path !== null) {
             return response()->json(['message' => 'You already have a pending application.'], 409);
         }
 
@@ -61,6 +66,18 @@ final class OrganizerApplicationController
             $request->file('document'),
             Str::uuid()->toString().'.'.$request->file('document')->getClientOriginalExtension()
         );
+        if ($open) {
+            $open->forceFill([
+                'document_type' => $data['document_type'],
+                'document_path' => $path,
+            ])->save();
+            $app = $open->fresh();
+            $this->audit->record('organizer.application.submitted', 'success', $user->id, 'organizer_application', $app->id, [
+                'document_type' => $data['document_type'],
+            ]);
+
+            return response()->json(['data' => $this->row($app)], 200);
+        }
         $app = OrganizerApplication::create([
             'user_id' => $user->id,
             'document_type' => $data['document_type'],
