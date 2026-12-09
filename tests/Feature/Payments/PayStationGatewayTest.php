@@ -234,6 +234,62 @@ class PayStationGatewayTest extends TestCase
         $this->assertSame(0, Ticket::query()->count());
     }
 
+    /**
+     * Live PayStation status values (2026-12-09, order OR-X8BT5UDZMD): /transaction-status
+     * reports a paid transaction as "successful" and a cancelled one as "cancelled". The
+     * driver used to accept only "success", so every real successful payment was rejected
+     * with "transaction is not final (successful)" and the order stayed pending; a
+     * cancelled payment stayed pending until expiry instead of failing the order.
+     */
+    public function test_live_trx_status_values_are_mapped_correctly(): void
+    {
+        [, , $type] = $this->publishedEvent(capacity: 10);
+
+        // "successful" completes the order and issues the ticket.
+        [$paid] = $this->buy($type);
+        $trx = $this->settle($paid, 'successful');
+        $this->browserReturn(['status' => 'Successful', 'invoice_number' => $paid->public_code, 'trx_id' => $trx])
+            ->assertOk()->assertJson(['outcome' => 'paid']);
+        $this->assertSame(Order::STATUS_PAID, $paid->fresh()->status);
+        $this->assertSame(1, Ticket::query()->where('order_id', $paid->id)->count());
+
+        // "success" still works.
+        [$alsoPaid] = $this->buy($type);
+        $trx2 = $this->settle($alsoPaid, 'success');
+        $this->browserReturn(['invoice_number' => $alsoPaid->public_code, 'trx_id' => $trx2])->assertJson(['outcome' => 'paid']);
+
+        // Whitespace and case do not matter (" Successful " is the same success).
+        [$trimmed] = $this->buy($type);
+        $trx3 = $this->settle($trimmed, ' Successful ');
+        $this->browserReturn(['invoice_number' => $trimmed->public_code, 'trx_id' => $trx3])->assertJson(['outcome' => 'paid']);
+
+        // "failed" fails the order and releases the stock.
+        [$failed] = $this->buy($type, 2);
+        $this->ledger[$failed->public_code]['trx_status'] = 'failed';
+        $this->browserReturn(['invoice_number' => $failed->public_code])->assertOk()->assertJson(['outcome' => 'failed']);
+        $this->assertSame(Order::STATUS_PAYMENT_FAILED, $failed->fresh()->status);
+        $this->assertSame(0, Ticket::query()->where('order_id', $failed->id)->count());
+
+        // "cancelled" (live spelling) is final too: the order fails instead of staying pending.
+        [$cancelled] = $this->buy($type);
+        $this->ledger[$cancelled->public_code]['trx_status'] = 'cancelled';
+        $this->browserReturn(['invoice_number' => $cancelled->public_code])->assertOk()->assertJson(['outcome' => 'failed']);
+        $this->assertSame(Order::STATUS_PAYMENT_FAILED, $cancelled->fresh()->status);
+
+        // "canceled" (demo-driver spelling) behaves the same.
+        [$canceled] = $this->buy($type);
+        $this->ledger[$canceled->public_code]['trx_status'] = 'canceled';
+        $this->browserReturn(['invoice_number' => $canceled->public_code])->assertOk()->assertJson(['outcome' => 'failed']);
+        $this->assertSame(Order::STATUS_PAYMENT_FAILED, $canceled->fresh()->status);
+
+        // "processing" is not final: refused, the order stays pending, no tickets.
+        [$pending] = $this->buy($type);
+        $this->ledger[$pending->public_code]['trx_status'] = 'processing';
+        $this->browserReturn(['invoice_number' => $pending->public_code])->assertStatus(400);
+        $this->assertSame(Order::STATUS_PENDING_PAYMENT, $pending->fresh()->status);
+        $this->assertSame(0, Ticket::query()->where('order_id', $pending->id)->count());
+    }
+
     public function test_tampered_or_mismatched_callbacks_are_refused(): void
     {
         [, , $type] = $this->publishedEvent();
