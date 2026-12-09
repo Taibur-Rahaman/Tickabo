@@ -28,11 +28,13 @@ class Order extends Model
 
     // Task 28 (OD-035): buyer_* are set only on a guest order (user_id NULL); an account order leaves them NULL.
     // OD-043: an account order carries its own per-order phone in contact_phone instead.
-    protected $fillable = ['user_id', 'buyer_name', 'buyer_email', 'buyer_phone', 'contact_phone', 'event_id', 'status', 'currency', 'total_minor'];
+    protected $fillable = ['user_id', 'buyer_name', 'buyer_email', 'buyer_phone', 'contact_phone', 'event_id', 'status', 'currency', 'total_minor',
+        // Brief F point 16: platform-fee snapshot (minor units) taken at placement through PlatformFeeResolver.
+        'platform_fee_minor', 'admin_complimentary', 'issued_for_name', 'issued_for_phone', 'issued_for_email'];
 
     protected function casts(): array
     {
-        return ['total_minor' => 'integer', 'paid_at' => 'datetime'];
+        return ['total_minor' => 'integer', 'platform_fee_minor' => 'integer', 'paid_at' => 'datetime', 'admin_complimentary' => 'boolean'];
     }
 
     protected static function booted(): void

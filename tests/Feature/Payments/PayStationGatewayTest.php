@@ -345,11 +345,16 @@ class PayStationGatewayTest extends TestCase
         $this->browserReturn(['invoice_number' => $big->public_code, 'trx_id' => $trx2])->assertJson(['outcome' => 'paid']);
         $this->assertSame(Order::STATUS_PAID, $big->fresh()->status);
 
-        // The confirmed (charged) totals are in the audit trail; the orders settle for their own totals.
-        $confirmed = DB::table('audit_logs')->where('action', 'payment.succeeded')->get()
-            ->map(fn ($row) => json_decode($row->metadata, true)['confirmed_minor'] ?? null)->all();
-        $this->assertContains(111, $confirmed);
-        $this->assertContains(55500, $confirmed);
+        // The confirmed (charged) totals are on the payment rows; the orders settle for their own totals.
+        // Combine note: PR #68 first read them from payment.succeeded audit rows, but Brief F point 21
+        // removed payment rows from the Activity log, so the confirmed total now lives on payments
+        // (confirmed_amount_minor) instead. The orders themselves are unchanged by the charge.
+        $this->assertSame(100, $order->fresh()->total_minor);
+        $this->assertSame(50000, $big->fresh()->total_minor);
+        $confirmed = Payment::query()->whereIn('order_id', [$order->id, $big->id])
+            ->pluck('confirmed_amount_minor', 'order_id')->all();
+        $this->assertSame(111, $confirmed[$order->id]);
+        $this->assertSame(55500, $confirmed[$big->id]);
 
         // The same charged total arriving as a JSON number (float), not a string, also completes.
         [, , $floatType] = $this->publishedEvent(priceMinor: 100);

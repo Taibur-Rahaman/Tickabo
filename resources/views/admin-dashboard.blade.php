@@ -58,72 +58,11 @@
     <section id="view-dashboard" data-panel-part hidden>@if($signedIn)
     <div class="console">
         {{-- ============================================================ sidebar (sample v2 order) --}}
-        <aside class="sidebar" aria-label="{{ __('panel.admin_console') }}">
-            <div class="side-brand">
-                <a class="logo" href="/" aria-label="Tickabo — {{ __('panel.home') }}">T</a>
-                <div><b>Tickabo</b><span class="sub">{{ __('panel.admin_console') }}</span></div>
-            </div>
-            <nav class="side-nav" aria-label="{{ __('panel.admin_console') }}">
-                <div class="side-group">{{ __('panel.g_overview') }}</div>
-                <a class="side-link" href="#dashboard" data-page="dashboard">@include('panel.icon', ['name' => 'grid']){{ __('panel.dashboard') }}</a>
-                <a class="side-link" href="#analytics" data-page="analytics">@include('panel.icon', ['name' => 'chart']){{ __('panel.analytics') }}</a>
-
-                <div class="side-group">{{ __('panel.g_organizers') }}</div>
-                <a class="side-link" href="/admin/organizer-applications">@include('panel.icon', ['name' => 'user-plus']){{ __('panel.organizer_applications') }}<span id="navApplicants" class="count" hidden></span></a>
-                <a class="side-link" href="#organizers" data-page="organizers">@include('panel.icon', ['name' => 'users']){{ __('panel.all_organizers') }}</a>
-
-                <div class="side-group">{{ __('panel.g_events') }}</div>
-                <a class="side-link" href="#approvals" data-page="approvals">@include('panel.icon', ['name' => 'check']){{ __('panel.event_approvals') }}<span id="navApprovals" class="count" hidden></span></a>
-                <a class="side-link" href="#events" data-page="events">@include('panel.icon', ['name' => 'calendar']){{ __('panel.all_events') }}</a>
-                <a class="side-link" href="#studio" data-page="studio">@include('panel.icon', ['name' => 'palette']){{ __('panel.ticket_studio') }}</a>
-
-                <div class="side-group">{{ __('panel.g_sales') }}</div>
-                <a class="side-link" href="#orders" data-page="orders">@include('panel.icon', ['name' => 'cart']){{ __('panel.orders') }}</a>
-                <a class="side-link" href="/refund-requests">@include('panel.icon', ['name' => 'refund']){{ __('panel.refund_requests') }}</a>
-                <a class="side-link" href="/payout-requests">@include('panel.icon', ['name' => 'wallet']){{ __('panel.payout_requests') }}</a>
-                <a class="side-link" href="#fee" data-page="fee">@include('panel.icon', ['name' => 'percent']){{ __('panel.platform_fee') }}</a>
-
-                <div class="side-group">{{ __('panel.g_system') }}</div>
-                <a class="side-link" href="/admin/payment-gateways">@include('panel.icon', ['name' => 'card']){{ __('panel.payment_gateways') }}</a>
-                <a class="side-link" href="#qr-rules" data-page="qr-rules">@include('panel.icon', ['name' => 'qr']){{ __('panel.qr_rules') }}<span class="soon">{{ __('panel.coming_soon') }}</span></a>
-                <a class="side-link" href="/admin/homepage">@include('panel.icon', ['name' => 'layout']){{ __('panel.homepage_layout') }}</a>
-                <a class="side-link" href="#service-charge" data-page="service-charge">@include('panel.icon', ['name' => 'bag']){{ __('panel.service_charge') }}</a>
-                <a class="side-link" href="#settings" data-page="settings">@include('panel.icon', ['name' => 'gear']){{ __('panel.settings') }}</a>
-                {{-- Brief E §3: the site colours (every page follows them). --}}
-                <a class="side-link" href="#colors" data-page="colors">@include('panel.icon', ['name' => 'palette'])Theme colours</a>
-
-                {{-- Keep-list (Brief B §3A): working admin tools the sample's sidebar has no slot for. They stay,
-                     grouped here, so nothing the old panel did silently disappears. --}}
-                <div class="side-group">{{ __('panel.g_access') }}</div>
-                <a class="side-link" href="#users" data-page="users">@include('panel.icon', ['name' => 'phone']){{ __('panel.users_devices') }}</a>
-                <a class="side-link" href="#staff" data-page="staff">@include('panel.icon', ['name' => 'shield']){{ __('panel.staff_scanners') }}<span id="navConnect" class="count" hidden></span></a>
-                <a class="side-link" href="#activity" data-page="activity">@include('panel.icon', ['name' => 'activity']){{ __('panel.activity_log') }}</a>
-            </nav>
-            <div class="side-foot">
-                <span id="sideAvatar" class="avatar" aria-hidden="true"></span>
-                <div><b id="sideName"></b><span id="sideRole" class="muted small"></span></div>
-                <div class="actions">
-                    <a class="btn small" href="/">@include('panel.icon', ['name' => 'home']){{ __('panel.home') }}</a>
-                    <button id="consoleSignOut" class="btn small" type="button">{{ __('panel.sign_out') }}</button>
-                </div>
-            </div>
-        </aside>
+        @include('panel.admin-sidebar')
 
         <div class="console-main">
             {{-- ============================================================ top bar --}}
-            <header class="topbar">
-                <form id="topSearch" role="search" autocomplete="off">
-                    @include('panel.icon', ['name' => 'search'])
-                    <input id="topSearchInput" class="input" type="search" maxlength="20" placeholder="{{ __('panel.search_admin') }}" aria-label="{{ __('panel.search_admin') }}">
-                </form>
-                <span class="spacer"></span>
-                {{-- No notifications system exists: the bell opens an honest note, never a fake count. --}}
-                <span class="bell-wrap">
-                    <button id="bellBtn" class="icon-btn" type="button" aria-expanded="false" aria-controls="bellPanel" aria-label="{{ __('panel.notifications') }}">@include('panel.icon', ['name' => 'bell'])</button>
-                    <div id="bellPanel" class="popover" role="dialog" aria-label="{{ __('panel.notifications') }}" hidden><b>{{ __('panel.no_notifications') }}</b><p class="muted small">{{ __('panel.notifications_soon') }}</p></div>
-                </span>
-                <div class="who-block"><div><b id="topName"></b><span id="topRole" class="muted small"></span></div><span id="topAvatar" class="avatar" aria-hidden="true"></span></div>
-            </header>
+            @include('panel.admin-topbar')
 
             <div class="pages">
             {{-- ============================================================ Dashboard --}}
@@ -156,11 +95,11 @@
                         </div>
                         <div id="queuePayoutsLive" class="queue-card" hidden>
                             <div class="q-head"><b>@include('panel.icon', ['name' => 'wallet'])Payout requests</b><span class="badge" id="payoutsCount">—</span></div>
-                            <p class="muted small">Organizers ask from their dashboard; the money is sent by hand, then marked processing → sent. <a href="/payout-requests">Open the queue</a></p>
+                            <p class="muted small">Organizers ask from their dashboard; the money is sent by hand, then marked processing → sent. <a href="/admin/payout-requests">Open the queue</a></p>
                         </div>
                         <div id="queueRefundsLive" class="queue-card" hidden>
                             <div class="q-head"><b>@include('panel.icon', ['name' => 'refund'])Refund requests</b><span class="badge" id="refundsCount">—</span></div>
-                            <p class="muted small">Buyers' refund requests. Approving refunds the paid order. <a href="/refund-requests">Open the queue</a></p>
+                            <p class="muted small">Buyers' refund requests. Approving refunds the paid order. <a href="/admin/refund-requests">Open the queue</a></p>
                         </div>
                         <div id="queueApprovalsSkel" class="skel-card" aria-hidden="true" hidden><div class="skel skel-line skel-w60"></div><div class="skel skel-line skel-w80"></div></div>
                         <div id="queueApplicantsSkel" class="skel-card" aria-hidden="true" hidden><div class="skel skel-line skel-w60"></div><div class="skel skel-line skel-w80"></div></div>
@@ -319,6 +258,10 @@
                 <form id="ordersFilter" class="filters" autocomplete="off">
                     <label>Status <select id="fOrderStatus"><option value="">All</option><option value="paid">Paid</option><option value="pending_payment">Awaiting payment</option><option value="payment_review">In review</option><option value="payment_failed">Payment failed</option><option value="expired">Expired</option><option value="cancelled">Cancelled</option><option value="refunded">Refunded</option></select></label>
                     <label>Organizer <select id="fOrderOrganizer"><option value="">All</option></select></label>
+                    {{-- Brief F point 13: event filter + date filter, matching the other admin pages. --}}
+                    <label>Event <select id="fOrderEvent"><option value="">All events</option></select></label>
+                    <label>From <input id="fOrderFrom" class="input" type="date" aria-label="Orders from date"></label>
+                    <label>To <input id="fOrderTo" class="input" type="date" aria-label="Orders to date"></label>
                     <label>Order or ticket code <input id="fOrderQ" class="input mono" type="text" maxlength="20" placeholder="OR-… or TK-…"></label>
                     <div class="actions"><button class="btn primary" type="submit">Show</button></div>
                 </form>
@@ -328,6 +271,53 @@
                         <tbody id="ordersBody"></tbody></table>
                 </div>
                 <div class="pager"><button id="ordersPrevBtn" class="btn" type="button">Newer</button><button id="ordersNextBtn" class="btn" type="button">Older</button></div>
+            </div>
+
+            {{-- ============================================================ Balance (Brief F point 25, Group E) --}}
+            <div class="page" data-page="balance" hidden>
+                <div class="page-head"><div><h1>Balance</h1><p id="balanceInfo" class="muted">Money held on the platform, after the platform commission. Paid orders only.</p></div></div>
+                <form id="balanceFilter" class="filters" autocomplete="off">
+                    <label>Range <select id="fBalanceRange"><option value="lifetime">Lifetime</option><option value="this_month">This month</option><option value="custom">Custom range</option></select></label>
+                    <label>From <input id="fBalanceFrom" class="input" type="date"></label>
+                    <label>To <input id="fBalanceTo" class="input" type="date"></label>
+                    <div class="actions"><button class="btn primary" type="submit">Show</button><button id="balanceReset" class="btn" type="button">All organizers</button></div>
+                </form>
+                <div class="grid2" id="balanceTotals">
+                    <div class="card"><h2>Money in (platform account)</h2><p class="kpi-num" id="balGross">—</p><p class="muted small">Total from paid orders in this range.</p></div>
+                    <div class="card"><h2>Commission to Tickabo</h2><p class="kpi-num" id="balCommission">—</p><p class="muted small">Platform fee cut from those sales (per-event fee where discounted).</p></div>
+                    <div class="card"><h2>After commission</h2><p class="kpi-num" id="balNet">—</p><p class="muted small">Money in minus commission.</p></div>
+                    <div class="card"><h2>Balance held</h2><p class="kpi-num" id="balHeld">—</p><p class="muted small">After commission, minus payouts already sent (<span id="balPayouts">—</span> sent).</p></div>
+                </div>
+                <p id="balanceCrumb" class="muted small"></p>
+                <div class="card table-card scroll" id="section-balance">
+                    <table class="table"><thead><tr><th>Organizer</th><th class="num">Events</th><th class="num">Paid orders</th><th class="num">Tickets</th><th class="num">Money in</th><th class="num">Commission</th><th class="num">Balance</th><th></th></tr></thead>
+                        <tbody id="balanceBody"></tbody></table>
+                </div>
+                <div class="card table-card scroll" id="section-balance-detail" hidden>
+                    <table class="table"><thead><tr><th>Event</th><th class="num">Paid orders</th><th class="num">Tickets</th><th class="num">Money in</th><th class="num">Commission</th><th class="num">After commission</th><th>Tickets sold</th><th></th></tr></thead>
+                        <tbody id="balanceDetailBody"></tbody></table>
+                </div>
+            </div>
+
+            {{-- ============================================================ Custom Ticket (Brief F point 24, Group E) --}}
+            <div class="page" data-page="custom-ticket" hidden>
+                <div class="page-head"><div><h1>Custom Ticket</h1><p class="muted">Generate exceptional tickets for any organizer — fully valid, QR included, same ticket design, price zero, no payment. Admin only; organizers never see this.</p></div></div>
+                <form id="customTicketForm" class="filters" autocomplete="off">
+                    <label>Organizer <select id="ctOrganizer" required><option value="">Select an organizer</option></select></label>
+                    <label>Event <select id="ctEvent" required disabled><option value="">Select an event</option></select></label>
+                    <label>Ticket category <select id="ctType" required disabled><option value="">Select a category</option></select></label>
+                    <label>Guest name (optional) <input id="ctName" class="input" type="text" maxlength="100" placeholder="Leave blank if unknown"></label>
+                    <label>Phone (optional) <input id="ctPhone" class="input" type="text" maxlength="20" placeholder="Leave blank if unknown"></label>
+                    <label>Email (optional) <input id="ctEmail" class="input" type="email" maxlength="255" placeholder="Leave blank if unknown — no ticket email is sent"></label>
+                    <label>Quantity <input id="ctQuantity" class="input" type="number" min="1" max="100" value="1" required></label>
+                    <div class="actions"><button class="btn primary" type="submit">Generate tickets</button></div>
+                </form>
+                <p id="ctInfo" class="muted small"></p>
+                <div class="card table-card scroll" id="section-custom-ticket" hidden>
+                    <table class="table"><thead><tr><th>Ticket code</th><th>Status</th></tr></thead>
+                        <tbody id="ctResultBody"></tbody></table>
+                    <p id="ctOrderInfo" class="muted small"></p>
+                </div>
             </div>
 
             {{-- ============================================================ Platform fee settings --}}
@@ -351,6 +341,29 @@
                     <h3>Platform fee</h3>
                     <p><span class="kpi-num" id="platformFeePercent">—</span></p>
                     <p class="muted small">Taken first from each ticket sale, then the gateway charge; the rest is the organizer's. Read-only: it is set in the server configuration, not here. Shown to admins only — never on a public page.</p>
+                </section>
+                {{-- Brief F point 16: per-event platform-fee discount (Super Admin only, same gate as the
+                     event-opening fee above — the section stays hidden until loadSettings succeeds). One event
+                     only, never the whole organizer; either a lower percent or a fixed amount off the fee. --}}
+                <section id="section-event-fee" class="panel" hidden>
+                    <h3>Per-event platform-fee discount</h3>
+                    <p class="muted small">The default platform fee is 10%. For one specific event only — never the whole organizer — the fee can be discounted: either a lower percent, or a fixed amount off the fee. Set only one of the two. Leave both empty to clear the discount back to 10%. Admin-only: the discount never appears on any public page.</p>
+                    <form id="eventFeeForm" class="filters" autocomplete="off">
+                        <label>Event
+                            <select id="eventFeeSelect" class="input" aria-label="Event"></select>
+                        </label>
+                        <label>Discounted fee (%)
+                            <input id="eventFeePercent" class="input" type="number" min="0" max="10" step="0.01" aria-label="Discounted platform fee percent">
+                        </label>
+                        <label>Fixed amount off the fee (৳)
+                            <input id="eventFeeAmount" class="input" type="number" min="0" step="1" aria-label="Fixed amount off the fee in taka">
+                        </label>
+                        <div class="actions">
+                            <button class="btn primary" type="submit">Save discount</button>
+                            <button id="eventFeeClear" class="btn" type="button">Clear discount</button>
+                        </div>
+                    </form>
+                    <p id="eventFeeInfo" class="muted small"></p>
                 </section>
             </div>
 
@@ -412,7 +425,10 @@
             {{-- ============================================================ Users, roles & devices --}}
             <div class="page" data-page="users" hidden>
                 <div class="page-head"><h1>{{ __('panel.users_devices') }}</h1></div>
-                <section id="section-users" class="panel" hidden>
+                {{-- Brief F point 20: when the server rendered the first page (signed-in admin), the
+                     section is visible with real rows from the first paint — no blank flash while the
+                     live list loads. The script still re-reads the list and replaces these rows. --}}
+                <section id="section-users" class="panel" @if($usersFirstPage === null) hidden @endif>
                     <h3>Users &amp; roles</h3>
                     {{-- Brief E follow-up item 7: open a new organizer account. A separate account with the
                          organizer role only — it signs in on the Organizer side, never the Admin side, and
@@ -431,13 +447,34 @@
                         </label>
                         <div class="actions"><button class="btn primary" type="submit">Search</button></div>
                     </form>
-                    <p id="usersInfo" class="muted small"></p>
+                    <p id="usersInfo" class="muted small">@if($usersFirstPage !== null){{ $usersTotal ? 'Page 1 of '.(int) ceil($usersTotal / 25).' · '.$usersTotal.' users, oldest first' : 'No users match this search.' }}@endif</p>
                     <div class="scroll">
                         <table class="table" id="usersTable">
-                            <thead><tr><th>Name</th><th>Email</th><th>Status</th><th>Roles</th><th>Joined</th><th>Change role</th></tr></thead>
+                            {{-- Brief F point 21: failed/succeeded payment counts per user. --}}
+                            <thead><tr><th>Name</th><th>Email</th><th>Status</th><th>Roles</th><th class="num">Payments failed</th><th class="num">Payments succeeded</th><th>Joined</th><th>Change role</th></tr></thead>
                             <tbody id="usersBody">
-                                <tr class="skel-row" aria-hidden="true"><td colspan="6"><div class="skel skel-line"></div></td></tr>
-                                <tr class="skel-row" aria-hidden="true"><td colspan="6"><div class="skel skel-line"></div></td></tr>
+                            @if($usersFirstPage !== null)
+                                @foreach($usersFirstPage as $u)
+                                <tr>
+                                    <td>{{ $u['name'] }}</td>
+                                    <td>{{ $u['email'] }}</td>
+                                    <td>{{ $u['status'] }}</td>
+                                    <td>{{ implode(', ', $u['roles']) }}</td>
+                                    <td class="num">{{ $u['payments_failed'] ?? 0 }}</td>
+                                    <td class="num">{{ $u['payments_succeeded'] ?? 0 }}</td>
+                                    <td>{{ $u['created_at'] ?? '' }}</td>
+                                    <td>
+                                        <button class="btn small" type="button" data-action="change-role" data-id="{{ $u['id'] }}" data-name="{{ $u['name'] }}" data-email="{{ $u['email'] }}">Change role</button>
+                                        @if($actorIsSuperAdmin)
+                                        <button class="btn small" type="button" data-action="reset-password" data-id="{{ $u['id'] }}" data-name="{{ $u['name'] }}" data-email="{{ $u['email'] }}">Send password reset</button>
+                                        @endif
+                                    </td>
+                                </tr>
+                                @endforeach
+                            @else
+                                <tr class="skel-row" aria-hidden="true"><td colspan="8"><div class="skel skel-line"></div></td></tr>
+                                <tr class="skel-row" aria-hidden="true"><td colspan="8"><div class="skel skel-line"></div></td></tr>
+                            @endif
                             </tbody>
                         </table>
                     </div>
@@ -522,18 +559,40 @@
             <div class="page" data-page="activity" hidden>
                 <div class="page-head"><h1>{{ __('panel.activity_log') }}</h1></div>
                 <section id="section-activity" class="panel" hidden>
-                    <p id="activityInfo" class="muted small"></p>
+                    {{-- Brief F point 19: the first page is server-rendered (AdminDashboardController), so the
+                         log never sits blank while the first fetch is in flight; the script replaces these rows
+                         once its own fetch lands, and keeps them if that fetch fails (with one retry). --}}
+                    <p id="activityInfo" class="muted small">@if(!empty($activityMeta))Page 1 of {{ $activityMeta['last_page'] }} · {{ $activityMeta['total'] }} {{ $activityMeta['total'] === 1 ? 'entry' : 'entries' }}, newest first
+                    @endif</p>
                     <div class="scroll">
                         <table class="table" id="activityTable">
                             <thead><tr><th>When</th><th>Action</th><th>Result</th><th>Actor</th><th>Resource</th></tr></thead>
                             <tbody id="activityBody">
-                                <tr class="skel-row" aria-hidden="true"><td colspan="5"><div class="skel skel-line"></div></td></tr>
+                                @if(!empty($activityRows))
+                                    @foreach($activityRows as $row)
+                                        <tr class="activity-row" data-activity="{{ $row['id'] }}">
+                                            <td>{{ $row['created_at'] }}</td>
+                                            <td>{{ $row['action'] }}</td>
+                                            <td>{{ $row['result'] }}</td>
+                                            <td>{{ $row['actor']['name'] ?? '—' }}</td>
+                                            <td>{{ $row['event_code'] ? ($row['resource_type'].' · '.$row['event_code']) : ($row['resource_type'].($row['resource_id'] ? ' · '.$row['resource_id'] : '')) }}</td>
+                                        </tr>
+                                        <tr class="activity-detail" hidden><td colspan="5">
+                                            @if(!empty($row['metadata']['reason']))<p><b>Reason:</b> {{ $row['metadata']['reason'] }}</p>@endif
+                                            @if(!empty($row['metadata']))<pre class="meta-pre">{{ json_encode($row['metadata'], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) }}</pre>@endif
+                                            <p class="muted small">Entry {{ $row['id'] }} · {{ $row['created_at'] }}</p>
+                                        </td></tr>
+                                    @endforeach
+                                @else
+                                    <tr class="skel-row" aria-hidden="true"><td colspan="5"><div class="skel skel-line"></div></td></tr>
+                                @endif
                             </tbody>
                         </table>
                     </div>
                     <div class="pager">
                         <button id="activityPrevBtn" class="btn" type="button">Newer</button>
                         <button id="activityNextBtn" class="btn" type="button">Older</button>
+                        <button id="activityRetryBtn" class="btn" type="button" hidden>Retry</button>
                     </div>
                 </section>
             </div>

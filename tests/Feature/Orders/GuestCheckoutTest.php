@@ -137,7 +137,8 @@ class GuestCheckoutTest extends TestCase
         $this->assertSame(['Rahim Uddin', self::EMAIL, self::PHONE], [$order->buyer_name, $order->buyer_email, $order->buyer_phone]);
         $this->assertSame([2, 0], [$type->fresh()->reserved_quantity, $type->fresh()->sold_quantity]);
         $this->assertSame(0, User::query()->count(), 'no account is created for a guest');
-        $this->assertDatabaseHas('audit_logs', ['action' => 'order.created', 'actor_user_id' => null, 'resource_id' => $order->id]);
+        // Brief F point 21: order-created is no longer written to the audit log at all.
+        $this->assertDatabaseMissing('audit_logs', ['action' => 'order.created', 'actor_user_id' => null, 'resource_id' => $order->id]);
 
         // Same body as POST /api/orders: the account endpoint answers with exactly these keys.
         $account = $this->actingAs($this->user(Role::CUSTOMER), 'sanctum')

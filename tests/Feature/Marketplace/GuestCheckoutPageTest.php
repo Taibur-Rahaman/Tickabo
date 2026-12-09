@@ -139,7 +139,7 @@ class GuestCheckoutPageTest extends TestCase
 
         $later = $this->event([['name' => 'General', 'price_minor' => 50000, 'sale_starts_at' => now()->addDay()]]);
         $this->get('/events/'.$later->public_code.'/checkout')->assertOk()
-            ->assertSee('বিক্রি শুরু')->assertDontSee('id="co-form"', false);
+            ->assertSee('এখন কেনার মতো টিকিট নেই')->assertDontSee('General')->assertDontSee('id="co-form"', false);
 
         // One type sold out, one on sale: the form is there and only the on-sale type can be picked.
         $mixed = $this->event([['name' => 'Early bird', 'price_minor' => 30000, 'sold_out' => true], ['name' => 'General', 'price_minor' => 50000]]);

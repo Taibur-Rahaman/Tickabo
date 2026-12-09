@@ -132,9 +132,18 @@
         $('phoneFallback').value = g.customer_phone_fallback || '';
         $('customerPaysCharge').checked = !!g.customer_pays_charge;
         $('testBtn').disabled = !g.test_available;
+        $('testLiveBtn').disabled = !g.test_available || !(g.modes.live && g.modes.live.password_configured && g.modes.live.merchant_id_configured);
         $('testResult').textContent = g.sandbox_test_passed_at
             ? 'Sandbox test passed ' + new Date(g.sandbox_test_passed_at).toLocaleString() + ' (reachability + merchant id; the password is not checked by this call).'
             : (g.test_available ? 'No passing sandbox test yet. Live mode stays locked until one passes.' : 'No verified sandbox test for this gateway.');
+        // Brief F 17(b): the live test is the same read-only check, against the live host. It never charges.
+        $('liveTestResult').textContent = g.live_test_passed_at
+            ? 'Live test passed ' + new Date(g.live_test_passed_at).toLocaleString() + ' (reachability + live merchant id; the password is not checked by this call).'
+            : (g.test_available ? 'No passing live test yet. Run it before going live — it checks the live merchant id without charging anything.' : 'No verified live test for this gateway.');
+        // Brief F 17(a): the placeholder used to say "required to go live" even when a live password was
+        // already stored ("•••••••• (db)"). It now says that only while no live password is stored.
+        $('livePassword').placeholder = g.modes.live.password_configured ? 're-enter to change' : 'required to go live';
+        $('sandboxPassword').placeholder = g.modes.sandbox.password_configured ? 're-enter to change' : 'enter the sandbox password';
     }
 
     async function openGateway(key) {
@@ -163,6 +172,7 @@
             const v = $(id).value.trim();
             if (v) body[k] = v;
         });
+        const typedLivePassword = !!$('livePassword').value;
         [['sandboxPassword', 'sandbox_password'], ['livePassword', 'live_password']].forEach(([id, k]) => {
             const v = $(id).value;
             if (v) body[k] = v;
@@ -172,6 +182,17 @@
             const r = await api('/admin/payment-gateways/' + encodeURIComponent(g.key), { method: 'PUT', body });
             if (handleError(r)) return;
             fill(r.data.data);
+            // Brief F 17(a): saving live credentials flips the mode to Live when the sandbox test has passed.
+            // When it stays Sandbox, say why instead of a bare "Saved." — the reason comes from the API.
+            if (typedLivePassword && r.data.data.mode === 'sandbox' && r.data.data.live_blocked_reason) {
+                const why = {
+                    live_requires_sandbox_test: 'Live credentials saved, but the mode stays Sandbox: run Test connection (sandbox) first — live mode needs a passing sandbox test.',
+                    live_credentials_missing: 'Live credentials saved, but the mode stays Sandbox: the live merchant id and live password must both be set.',
+                }[r.data.data.live_blocked_reason] || 'Live credentials saved, but the mode stays Sandbox.';
+                banner(why, 'warn');
+                return;
+            }
+            if (typedLivePassword && r.data.data.mode === 'live') { banner('Saved. Live credentials accepted — the gateway is now in Live mode.', ''); return; }
             banner('Saved.', '');
         } catch (e) { banner('No connection.', 'warn'); }
     }
@@ -188,6 +209,22 @@
             }
             if (handleError(r)) { $('testResult').textContent = ''; return; }
             $('testResult').textContent = 'Test passed (provider code ' + r.data.data.provider_code + '). Reachability and merchant id confirmed; the password is not checked by this call.';
+            await openGateway(g.key);
+        } catch (e) { banner('No connection.', 'warn'); }
+    }
+
+    async function testLive() {
+        const g = S.current;
+        if (!g) return;
+        $('liveTestResult').textContent = 'Testing against the live host…';
+        try {
+            const r = await api('/admin/payment-gateways/' + encodeURIComponent(g.key) + '/test-connection-live', { method: 'POST' });
+            if (r.status === 422 && r.data && r.data.data) {
+                $('liveTestResult').textContent = 'Live test failed: provider code ' + r.data.data.provider_code + (r.data.data.provider_message ? ' (' + r.data.data.provider_message + ')' : '') + '.';
+                return;
+            }
+            if (handleError(r)) { $('liveTestResult').textContent = ''; return; }
+            $('liveTestResult').textContent = 'Live test passed (provider code ' + r.data.data.provider_code + '). Reachability and live merchant id confirmed; the password is not checked by this call, and nothing was charged.';
             await openGateway(g.key);
         } catch (e) { banner('No connection.', 'warn'); }
     }
@@ -249,6 +286,7 @@
     TickaboSession.onMount(() => {
         $('editForm').addEventListener('submit', save);
         $('testBtn').addEventListener('click', test);
+        $('testLiveBtn').addEventListener('click', testLive);
         $('backBtn').addEventListener('click', () => { banner(''); loadList(); });
     });
 

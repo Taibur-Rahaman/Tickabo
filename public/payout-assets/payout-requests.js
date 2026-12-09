@@ -227,6 +227,7 @@
     function signedOut(msg) {
         stopSyncPoll();
         S.token = null;
+        document.body.classList.remove('console-on');
         $('view-login').hidden = false;
         $('view-queue').hidden = true;
         $('logoutBtn').hidden = true;
@@ -253,9 +254,18 @@
 
     async function enter(token) {
         S.token = token;
+        // Brief F point 14: this list belongs inside /admin. The old top-level page is kept for
+        // bookmarks, and an admin who lands on it is moved to /admin/payout-requests once signed
+        // in — the anonymous first load cannot know the role, so there is no server-side redirect.
+        if (window.location.pathname === '/payout-requests') {
+            window.location.replace('/admin/payout-requests');
+            return;
+        }
         try {
             const me = await api('/auth/me');
             $('who').textContent = me.ok ? (me.data.data.name || '') : '';
+            showWho(me.ok ? me.data.data : {});
+            if ($('topSearch')) document.body.classList.add('console-on'); // only when the console sidebar rendered (an account outside this area gets the plain markup, never the sidebar)
             $('view-login').hidden = true;
             $('view-queue').hidden = false;
             $('logoutBtn').hidden = false;
@@ -264,6 +274,31 @@
             await loadList();
             startSyncPoll();
         } catch (e) { banner('No connection.', 'warn'); }
+    }
+
+    // Brief F point 14: the console top bar + sidebar identity (same as the admin dashboard).
+    function showWho(me) {
+        const name = (me && (me.name || me.email)) || '';
+        const roles = ((me && me.roles) || []).map((a) => a.role);
+        const role = roles.indexOf('super_admin') >= 0 ? 'Super Admin' : 'Admin';
+        const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || 'A';
+        ['topName', 'sideName'].forEach((id) => { const n = $(id); if (n) n.textContent = name; });
+        ['topRole', 'sideRole'].forEach((id) => { const n = $(id); if (n) n.textContent = role; });
+        ['topAvatar', 'sideAvatar'].forEach((id) => { const n = $(id); if (n) n.textContent = initials; });
+    }
+
+    function toggleBell() {
+        const open = $('bellPanel').hidden;
+        $('bellPanel').hidden = !open;
+        $('bellBtn').setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+
+    // The console search is orders-scoped on the dashboard; from this page it takes the admin to
+    // the dashboard's Orders page. The typed query does not travel with it (the dashboard reads
+    // its own search box, not the URL).
+    function topSearch(ev) {
+        ev.preventDefault();
+        window.location.href = '/admin#orders';
     }
 
     async function logout() {
@@ -277,6 +312,9 @@
         $('filters').addEventListener('submit', (ev) => { ev.preventDefault(); closeStep(); S.page = 1; loadList(); });
         $('prevBtn').addEventListener('click', () => { if (S.page > 1) { S.page--; loadList(); } });
         $('nextBtn').addEventListener('click', () => { if (S.page < S.lastPage) { S.page++; loadList(); } });
+        const signOut = $('consoleSignOut'); if (signOut) signOut.addEventListener('click', logout);
+        const bell = $('bellBtn'); if (bell) bell.addEventListener('click', toggleBell);
+        const search = $('topSearch'); if (search) search.addEventListener('submit', topSearch);
     });
 
     document.addEventListener('DOMContentLoaded', () => {

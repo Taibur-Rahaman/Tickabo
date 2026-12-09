@@ -211,7 +211,7 @@
                   data-msg-password="পাসওয়ার্ডে কমপক্ষে ১২ অক্ষর লাগবে, তার মধ্যে ইংরেজি বড় হাতের অক্ষর, ছোট হাতের অক্ষর আর অন্তত একটা সংখ্যা।"
                   data-msg-password-leaked="এই পাসওয়ার্ড ফাঁস হওয়া পাসওয়ার্ডের তালিকায় আছে। অন্য একটা পাসওয়ার্ড দিন।"
                   data-msg-fields="নিচে চিহ্নিত ঘরগুলো ঠিক করে আবার চেষ্টা করুন।"
-                  data-msg-refused="সাইন আপ সম্পন্ন করা যায়নি। এই ইমেইলে আগে থেকে অ্যাকাউন্ট থাকলে নতুন করে সাইন আপের দরকার নেই।"
+                  data-msg-refused="সাইন আপ সম্পন্ন করা যায়নি। এই ইমেইলে আগে থেকে অ্যাকাউন্ট থাকলে নতুন করে সাইন আপের দরকার নেই — নিচে আবেদনের অবস্থা দেখার উপায় দেওয়া আছে।"
                   data-msg-throttled="অল্প সময়ে অনেকবার চেষ্টা হয়েছে। {n} সেকেন্ড পরে আবার চেষ্টা করুন।"
                   data-msg-network="সার্ভারে পৌঁছানো যায়নি। নেট সংযোগ দেখে আবার চেষ্টা করুন; আপনার লেখা তথ্য মুছে যায়নি।"
                   data-msg-server="সাইন আপ এই মুহূর্তে করা যাচ্ছে না। একটু পরে আবার চেষ্টা করুন।">
@@ -237,6 +237,16 @@
                 <p class="org-note" data-needs-js>সাইন আপের জন্য ব্রাউজারে JavaScript চালু থাকতে হবে। পাতাটা পুরো খোলার পরে আবার চেষ্টা করুন।</p>
                 <p class="org-note">সাইন আপ করলেই আপনার আয়োজকের আবেদন অ্যাডমিনের কাছে যাবে।</p>
             </form>
+
+            {{-- Brief F point 10b: a duplicate-email sign-up used to dead-end at the refusal above.
+                 The next step is shown instead: sign in with the existing account and check the
+                 application status / attach ID proof on the application page (its sign-in also
+                 carries the "Forgot your password?" link). Shown by organizers.js on a 422 refusal. --}}
+            <div class="org-form join-existing" data-signup-existing tabindex="-1" hidden>
+                <h3>এই ইমেইলে অ্যাকাউন্ট আছে?</h3>
+                <p>এই ইমেইলে আগে থেকে অ্যাকাউন্ট থাকলে নতুন করে সাইন আপের দরকার নেই। ওই অ্যাকাউন্ট দিয়ে সাইন ইন করে আপনার আবেদনের অবস্থা দেখুন আর ID proof জমা দিন। পাসওয়ার্ড মনে না থাকলে আবেদনের পাতার সাইন-ইন থেকে পাসওয়ার্ড রিসেট করুন।</p>
+                <p><a class="btn btn--primary" href="/organizer-application">আমার আবেদন দেখুন</a></p>
+            </div>
 
             {{-- Shown by organizers.js only after POST /api/auth/register answers 201. --}}
             <div class="org-form join-done" data-signup-done tabindex="-1" hidden aria-labelledby="join-done-title">

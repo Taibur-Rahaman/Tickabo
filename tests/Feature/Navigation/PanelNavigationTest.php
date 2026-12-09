@@ -151,11 +151,32 @@ class PanelNavigationTest extends TestCase
         return preg_match_all('#<nav class="panel-nav" data-panel-nav="([a-z]+)"#', $html, $m) === 1 ? $m[1][0] : null;
     }
 
+    // Brief F point 7: the console pages (history, the admin queues, the home page editor) carry
+    // their nav in the sidebar, not the old strip. Same questions, same answers.
+    /** @return list<string> every side-link href in the console sidebar, in order */
+    private function consoleLinks(string $html): array
+    {
+        preg_match_all('#<a class="side-link" href="([^"]*)"[^>]*>#', $html, $m);
+
+        return $m[1];
+    }
+
+    private function consoleArea(string $html): ?string
+    {
+        return preg_match('#<aside class="sidebar" aria-label="([^"]+)">#', $html, $m) === 1 ? $m[1] : null;
+    }
+
     private function assertNoNav(string $html, string $why): void
     {
         $this->assertStringNotContainsString('data-panel-nav', $html, $why);
         $this->assertStringNotContainsString('panel-nav__link', $html, $why);
-        $this->assertMatchesRegularExpression('#<div id="panelNav"[^>]*\shidden>\s*</div>#', $html, "{$why}: the nav slot is empty and hidden");
+        // The old strip, where a page still has one, is empty and hidden; the console pages
+        // (Brief F) have no strip at all, which is also "no nav". (The console sidebar itself is
+        // checked separately, per page — the dashboards still render theirs for any signed-in
+        // account, a pre-existing gap outside this group.)
+        if (str_contains($html, 'id="panelNav"')) {
+            $this->assertMatchesRegularExpression('#<div id="panelNav"[^>]*\shidden>\s*</div>#', $html, "{$why}: the nav slot is empty and hidden");
+        }
     }
 
     private function assertNoLinksInto(array $prefixes, string $html, string $why): void
@@ -174,16 +195,14 @@ class PanelNavigationTest extends TestCase
         $res = $this->page(self::HISTORY, $this->organizer)->assertOk();
         $html = $res->getContent();
 
-        $this->assertSame('organizer', $this->navArea($html));
-        // Rebase note: the original said the organizer dashboard (/organizer) "is not in this base" — it
-        // merged just before panel-navigation in the serial (Phase 3.3 dashboard), so its link now renders.
-        // Owner rule (2026-11-30, PATCH-14): Home ('/') is in every panel nav — it takes the user back
-        // to the main website. '/' is the public site, not another role's area, so it is not a
-        // "customer link" here: the ban below is on /account, /admin and /scanner only.
-        $this->assertSame(['Dashboard' => '/organizer', 'Home' => '/', 'History' => '/organizer/history', 'Refund requests' => '/refund-requests'], $this->navLinks($html));
-        $this->assertStringContainsString('<a class="panel-nav__link" href="/organizer/history" aria-current="page"', $html, 'the current page is marked');
+        // Brief F point 7: the history page lives in the organizer console now — its nav is the
+        // dashboard's sidebar (15 links, 4 groups) plus the History button in the side foot, not
+        // the old 4-link strip. The sidebar links are hash pages of the organizer dashboard.
+        $this->assertSame('Organizer', $this->consoleArea($html));
+        $this->assertSame(['/organizer#dashboard', '/organizer#analytics', '/organizer#events', '/organizer#create', '/organizer#types', '/organizer#studio', '/organizer#seating', '/organizer#orders', '/organizer#attendees', '/organizer#checkin', '/organizer#coupons', '/organizer#promotions', '/organizer#revenue', '/organizer#team', '/organizer#settings'], $this->consoleLinks($html));
+        $this->assertStringContainsString('<a class="btn small" href="/organizer/history" aria-current="page">History</a>', $html, 'the current page is marked');
         $this->assertSame(1, substr_count($html, 'aria-current="page"'));
-        $this->assertSame(1, substr_count($html, 'data-nav-signout'), 'one sign-out control in the nav');
+        $this->assertSame(1, substr_count($html, 'id="consoleSignOut"'), 'one sign-out control in the console');
 
         $this->assertNoLinksInto(['/admin', '/account', '/scanner'], $html, 'organizer on the history page');
 
@@ -205,7 +224,7 @@ class PanelNavigationTest extends TestCase
             // (OD-037) registered the review-queue page, and config already listed it.
             // Owner rule (2026-11-30, PATCH-14): Home ('/') is in every panel nav — back to the main
             // website. '/' is the public site, not another role's area.
-            $this->assertSame(['Dashboard' => '/admin', 'Home' => '/', 'Payment gateways' => '/admin/payment-gateways', 'Event approvals' => '/admin/event-approvals', 'Organizer applications' => '/admin/organizer-applications', 'Home page' => '/admin/homepage', 'Refund requests' => '/refund-requests', 'Payout requests' => '/payout-requests'], $this->navLinks($html), $label);
+            $this->assertSame(['Dashboard' => '/admin', 'Home' => '/', 'Payment gateways' => '/admin/payment-gateways', 'Event approvals' => '/admin/event-approvals', 'Organizer applications' => '/admin/organizer-applications', 'Home page' => '/admin/homepage', 'Refund requests' => '/admin/refund-requests', 'Payout requests' => '/admin/payout-requests'], $this->navLinks($html), $label);
             $this->assertStringContainsString('<a class="panel-nav__link" href="/admin/payment-gateways" aria-current="page"', $html);
             $this->assertNoLinksInto(['/organizer', '/account', '/scanner'], $html, "{$label} on the gateways page");
         }
@@ -216,7 +235,7 @@ class PanelNavigationTest extends TestCase
         // Rebase note (9pm batch): + 'Payout requests' => '/payout-requests' — P2-05 added the payout
         // queue to the admin nav after P4-3 was written against cdc38e46; the tree's admin nav
         // (config/tickabo.php) renders it, so the dashboard's nav carries it too.
-        $adminLinks = ['Dashboard' => '/admin', 'Home' => '/', 'Payment gateways' => '/admin/payment-gateways', 'Event approvals' => '/admin/event-approvals', 'Organizer applications' => '/admin/organizer-applications', 'Home page' => '/admin/homepage', 'Refund requests' => '/refund-requests', 'Payout requests' => '/payout-requests'];
+        $adminLinks = ['Dashboard' => '/admin', 'Home' => '/', 'Payment gateways' => '/admin/payment-gateways', 'Event approvals' => '/admin/event-approvals', 'Organizer applications' => '/admin/organizer-applications', 'Home page' => '/admin/homepage', 'Refund requests' => '/admin/refund-requests', 'Payout requests' => '/admin/payout-requests'];
         $organizerLinks = ['Dashboard' => '/organizer', 'Home' => '/', 'History' => '/organizer/history', 'Refund requests' => '/refund-requests'];
 
         foreach (['Super Admin' => $this->superAdmin, 'Admin' => $this->admin] as $label => $user) {
@@ -251,7 +270,7 @@ class PanelNavigationTest extends TestCase
         // Rebase note: + 'Dashboard' => '/admin' — the admin dashboard (Phase 3.4) merged after
         // panel-navigation, so the admin nav now links it first (same pattern as the organizer note below).
         // Owner rule (2026-11-30, PATCH-14): + 'Home' => '/' in both navs — back to the main website.
-        $adminLinks = ['Dashboard' => '/admin', 'Home' => '/', 'Payment gateways' => '/admin/payment-gateways', 'Event approvals' => '/admin/event-approvals', 'Organizer applications' => '/admin/organizer-applications', 'Home page' => '/admin/homepage', 'Refund requests' => '/refund-requests', 'Payout requests' => '/payout-requests'];
+        $adminLinks = ['Dashboard' => '/admin', 'Home' => '/', 'Payment gateways' => '/admin/payment-gateways', 'Event approvals' => '/admin/event-approvals', 'Organizer applications' => '/admin/organizer-applications', 'Home page' => '/admin/homepage', 'Refund requests' => '/admin/refund-requests', 'Payout requests' => '/admin/payout-requests'];
         // Rebase note: + 'Dashboard' => '/organizer' — the dashboard merged just before panel-navigation
         // in the serial, so the organizer nav now links it (same as the history-page test above).
         $organizerLinks = ['Dashboard' => '/organizer', 'Home' => '/', 'History' => '/organizer/history', 'Refund requests' => '/refund-requests'];
@@ -325,6 +344,12 @@ class PanelNavigationTest extends TestCase
         $this->assertNoNav($this->page(self::GATEWAYS, $this->organizer)->assertOk()->getContent(), 'organizer on the admin gateways page');
         $this->assertNoNav($this->page(self::HISTORY, $this->superAdmin)->assertOk()->getContent(), 'super admin on the organizer history page');
         $this->assertNoNav($this->page(self::HISTORY, $this->admin)->assertOk()->getContent(), 'admin on the organizer history page');
+
+        // Brief F point 7: the history page's nav is the console sidebar, gated on the organizer
+        // area — nobody outside it sees the sidebar at all.
+        foreach ([null, $this->customer, $this->staff, $this->superAdmin, $this->admin] as $user) {
+            $this->assertStringNotContainsString('class="side-link', $this->page(self::HISTORY, $user)->assertOk()->getContent(), 'no organizer sidebar outside the organizer area');
+        }
 
         // A suspended account keeps a token until it expires; it gets no nav.
         $token = $this->organizer->createToken('nav-test')->plainTextToken;
@@ -444,7 +469,7 @@ class PanelNavigationTest extends TestCase
         $token = $this->postJson('/api/auth/login', ['email' => $this->organizer->email, 'password' => 'password', 'token_name' => 'history', 'portal' => 'organizer'])
             ->assertOk()->json('token');
 
-        $this->assertSame('organizer', $this->navArea($this->page(self::HISTORY, null, $token)->assertOk()->getContent()));
+        $this->assertSame('Organizer', $this->consoleArea($this->page(self::HISTORY, null, $token)->assertOk()->getContent()));
 
         // What the nav's "Sign out" does: revoke the token on the server, then forget it in the page.
         $this->app['auth']->forgetGuards();
@@ -501,8 +526,10 @@ class PanelNavigationTest extends TestCase
     public function test_a_link_appears_only_when_its_page_exists(): void
     {
         // Every link rendered in this base goes to a registered GET page: no dead links.
+        // Brief F point 7: the history page's links are the console sidebar's hash pages plus its
+        // History button, not the old 4-link strip.
         $rendered = array_unique(array_merge(
-            array_values($this->navLinks($this->page(self::HISTORY, $this->organizer)->getContent())),
+            array_merge($this->consoleLinks($this->page(self::HISTORY, $this->organizer)->getContent()), ['/organizer/history']),
             array_values($this->navLinks($this->page(self::GATEWAYS, $this->superAdmin)->getContent())),
             array_values($this->navLinks($this->page($this->ticketPath(), $this->holder, null, true)->getContent())),
         ));
@@ -515,26 +542,28 @@ class PanelNavigationTest extends TestCase
         // nav after the organizer applications (config tickabo.navigation.admin).
         // Owner rule (2026-11-30, PATCH-14): '/' is second now, not last — Home is the second link
         // in the organizer nav, so it renders before History in the merged set.
-        $this->assertSame(['/organizer', '/', '/organizer/history', '/refund-requests', '/admin', '/admin/payment-gateways', '/admin/event-approvals', '/admin/organizer-applications', '/admin/homepage', '/payout-requests', '/account'], array_values($rendered));
+        $this->assertSame(['/organizer#dashboard', '/organizer#analytics', '/organizer#events', '/organizer#create', '/organizer#types', '/organizer#studio', '/organizer#seating', '/organizer#orders', '/organizer#attendees', '/organizer#checkin', '/organizer#coupons', '/organizer#promotions', '/organizer#revenue', '/organizer#team', '/organizer#settings', '/organizer/history', '/admin', '/', '/admin/payment-gateways', '/admin/event-approvals', '/admin/organizer-applications', '/admin/homepage', '/admin/refund-requests', '/admin/payout-requests', '/account'], array_values($rendered));
         foreach ($rendered as $href) {
             $this->page($href)->assertOk();
         }
 
         // When a later task registers a page that config already lists, its link shows up with no other change.
+        // (The history page's nav is the console sidebar and does not follow config at all, so it is
+        // unchanged by the new routes; the gateways page below carries the original point.)
         Route::get('/organizer', fn () => 'dashboard')->withoutMiddleware('web');
         Route::get('/admin/event-approvals', fn () => 'approvals')->withoutMiddleware('web');
         Route::get('/account', fn () => 'account')->withoutMiddleware('web');
 
         $this->assertSame(
-            ['Dashboard' => '/organizer', 'Home' => '/', 'History' => '/organizer/history', 'Refund requests' => '/refund-requests'],
-            $this->navLinks($this->page(self::HISTORY, $this->organizer)->getContent())
+            ['/organizer#dashboard', '/organizer#analytics', '/organizer#events', '/organizer#create', '/organizer#types', '/organizer#studio', '/organizer#seating', '/organizer#orders', '/organizer#attendees', '/organizer#checkin', '/organizer#coupons', '/organizer#promotions', '/organizer#revenue', '/organizer#team', '/organizer#settings'],
+            $this->consoleLinks($this->page(self::HISTORY, $this->organizer)->getContent())
         );
         $this->assertSame(
             // Rebase note: + 'Dashboard' => '/admin' — the admin dashboard (Phase 3.4) merged after
             // panel-navigation, so its link renders first here too.
             // Owner rule (2026-11-30, PATCH-14): + 'Home' => '/' in both navs.
             // Portal QA #14: + 'Payout requests' — the payout queue page is listed in the admin nav.
-            ['Dashboard' => '/admin', 'Home' => '/', 'Payment gateways' => '/admin/payment-gateways', 'Event approvals' => '/admin/event-approvals', 'Organizer applications' => '/admin/organizer-applications', 'Home page' => '/admin/homepage', 'Refund requests' => '/refund-requests', 'Payout requests' => '/payout-requests'],
+            ['Dashboard' => '/admin', 'Home' => '/', 'Payment gateways' => '/admin/payment-gateways', 'Event approvals' => '/admin/event-approvals', 'Organizer applications' => '/admin/organizer-applications', 'Home page' => '/admin/homepage', 'Refund requests' => '/admin/refund-requests', 'Payout requests' => '/admin/payout-requests'],
             $this->navLinks($this->page(self::GATEWAYS, $this->superAdmin)->getContent())
         );
         $this->assertSame(['My account' => '/account', 'Home' => '/'], $this->navLinks($this->page($this->ticketPath(), $this->holder, null, true)->getContent()));
@@ -544,13 +573,17 @@ class PanelNavigationTest extends TestCase
     {
         // Portal QA #14: the payout queue had no nav at all, so no admin page could link to it.
         // Rebase note (cdc38e46): + 'Home' => '/' — PATCH-14 put Home second in every panel nav.
-        $adminLinks = ['Dashboard' => '/admin', 'Home' => '/', 'Payment gateways' => '/admin/payment-gateways', 'Event approvals' => '/admin/event-approvals', 'Organizer applications' => '/admin/organizer-applications', 'Home page' => '/admin/homepage', 'Refund requests' => '/refund-requests', 'Payout requests' => '/payout-requests'];
+        $adminLinks = ['Dashboard' => '/admin', 'Home' => '/', 'Payment gateways' => '/admin/payment-gateways', 'Event approvals' => '/admin/event-approvals', 'Organizer applications' => '/admin/organizer-applications', 'Home page' => '/admin/homepage', 'Refund requests' => '/admin/refund-requests', 'Payout requests' => '/admin/payout-requests'];
         foreach ([$this->superAdmin, $this->admin] as $user) {
             $html = $this->page(self::PAYOUTS, $user)->assertOk()->getContent();
             $this->assertSame('admin', $this->navArea($html));
             $this->assertSame($adminLinks, $this->navLinks($html));
-            $this->assertStringContainsString('<a class="panel-nav__link" href="/payout-requests" aria-current="page"', $html);
             $this->assertNoLinksInto(['/organizer', '/account', '/scanner'], $html, 'admin on the payout queue');
+
+            // Brief F point 14: the queue lives inside /admin now; on the console page the
+            // Payout Requests sidebar item is the one marked current.
+            $console = $this->page('/admin/payout-requests', $user)->assertOk()->getContent();
+            $this->assertStringContainsString('<a class="side-link" href="/admin/payout-requests" aria-current="page">', $console);
         }
 
         // The queue is admin-only: an organizer gets no nav on it.
@@ -568,7 +601,9 @@ class PanelNavigationTest extends TestCase
             ['label' => 'History', 'path' => '/organizer/history'],
         ];
         config(['tickabo.navigation.organizer.links' => $bad]);
-        $this->assertSame(['History' => '/organizer/history'], $this->navLinks($this->page(self::HISTORY, $this->organizer)->getContent()));
+        // Brief F point 7: the history page's nav is the console sidebar, which does not read config
+        // at all — a misconfigured config list cannot put a bad link on this page.
+        $this->assertSame(['/organizer#dashboard', '/organizer#analytics', '/organizer#events', '/organizer#create', '/organizer#types', '/organizer#studio', '/organizer#seating', '/organizer#orders', '/organizer#attendees', '/organizer#checkin', '/organizer#coupons', '/organizer#promotions', '/organizer#revenue', '/organizer#team', '/organizer#settings'], $this->consoleLinks($this->page(self::HISTORY, $this->organizer)->getContent()));
 
         config(['tickabo.navigation.admin.links' => [['label' => 'History', 'path' => '/organizer/history'], ['label' => 'Payment gateways', 'path' => '/admin/payment-gateways']]]);
         $this->assertSame(['Payment gateways' => '/admin/payment-gateways'], $this->navLinks($this->page(self::GATEWAYS, $this->superAdmin)->getContent()));
@@ -580,7 +615,6 @@ class PanelNavigationTest extends TestCase
     public function test_the_nav_keeps_every_shell_inside_its_strict_content_security_policy(): void
     {
         $views = [
-            self::HISTORY => [$this->organizer, '/history-assets/history.js'],
             self::GATEWAYS => [$this->superAdmin, '/admin-assets/payment-gateways.js'],
             self::QUEUE => [$this->admin, '/refund-assets/refund-queue.js'],
             // Phase 4 (shared nav): the two main dashboards are shells under the same CSP.
@@ -601,5 +635,15 @@ class PanelNavigationTest extends TestCase
             $this->assertLessThan(strpos($html, $pageScript), strpos($html, '/panel-assets/nav.js'), $shell);
             $this->assertStringContainsString('<link rel="stylesheet" href="/panel-assets/nav.css">', $html);
         }
+
+        // Brief F point 7: the history page is a console shell now — no old nav strip, no nav.js or
+        // nav.css. It keeps the same strict CSP and no inline script, and loads console.css instead.
+        $res = $this->page(self::HISTORY, $this->organizer, null, true)->assertOk();
+        $html = $res->getContent();
+        $this->assertStringContainsString("script-src 'self'", (string) $res->headers->get('Content-Security-Policy'));
+        $this->assertDoesNotMatchRegularExpression('#<script(?![^>]*\bsrc=)[^>]*>#i', $html, 'history: no inline script');
+        $this->assertStringContainsString('<link rel="stylesheet" href="/panel-assets/console.css">', $html);
+        $this->assertStringNotContainsString('/panel-assets/nav.js', $html, 'history: no old nav script');
+        $this->assertStringNotContainsString('panel-nav', $html, 'history: no old nav strip');
     }
 }

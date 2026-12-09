@@ -39,6 +39,8 @@
         connectCode: '',     // OD-047: the code typed to find a connect request; sent again with the answer
         inboxCode: '',       // Phase 4: the same code, for the dashboard inbox across all own events
         page: 'dashboard', allOrdersPage: 1, allOrdersLast: 1, wizard: null,
+        analyticsView: 'day', analyticsDays: 30, analyticsEvent: '', // Brief F point 1: day-wise / event-wise
+        eventFilter: { status: 'all', date: '' }, // Brief F point 4: Events list filters
         catalogue: null,
         connectTimer: null,  // Admin–organizer sync (Phase 4, p4-4): the staff-tab poll; null when it is not running
         themeData: null,     // J1: the last GET …/ticket-theme body (classes + class_designs)
@@ -229,8 +231,24 @@
         S.token = null; S.me = null; S.organizer = false; S.events = []; S.ev = null;
         $('who').textContent = '';
         show('login');
+        const become = $('becomeOrganizer');
+        if (become) become.hidden = true;
         if (window.TickaboPanelNav) window.TickaboPanelNav.hide(); // Phase 4: the shared nav goes with the sign-in
         banner(msg || '', msg ? 'warn' : '');
+    }
+
+    // Brief F point 8: a signed-in user who is not an organizer yet gets a visible way forward
+    // instead of only a refusal — the organizer sign-up entry, linking to /organizer-application.
+    // The text names the pending state when the account has a pending application.
+    function showBecomeOrganizer(status) {
+        const card = $('becomeOrganizer');
+        if (!card) return;
+        $('becomeOrganizerText').textContent = status === 'pending'
+            ? 'Your organizer application is still pending review. You can see its status on the application page.'
+            : (status === 'rejected'
+                ? 'Your organizer application was not approved. You can apply again on the application page.'
+                : 'This account is not an organizer account yet. Apply to become an organizer — send your ID proof and the Tickabo team will check it.');
+        card.hidden = false;
     }
 
     function route() {
@@ -282,6 +300,7 @@
             // PATCH-13: refuse the panel but keep the browser's shared sign-in (this account may use /account).
             signedOut();
             banner('This account cannot use the organizer panel. Sign in with an organizer account.', 'bad');
+            showBecomeOrganizer(null);
             return;
         }
         S.organizer = true;
@@ -307,12 +326,16 @@
             if (r.status === 0) { banner('No connection. Check the network and try again.', 'warn'); return; }
             if (r.status !== 200 || !r.data.token) {
                 banner(r.status === 429 ? 'Too many attempts. Wait a minute and try again.' : (r.status === 403 && r.data && r.data.message ? r.data.message : 'Sign-in failed. Check the email and password.'), 'bad');
+                // Brief F point 8: a 403 here means "not an organizer account" — show the sign-up
+                // entry (or the pending-application status) instead of leaving a dead end.
+                if (r.status === 403) showBecomeOrganizer(r.data && r.data.application_status ? r.data.application_status : null);
                 return;
             }
             const s = await TickaboSession.adopt(r.data);
             if (s.status === 403) {
                 signedOut();
                 banner('This account cannot use the organizer panel. Sign in with an organizer account.', 'bad');
+                showBecomeOrganizer(null);
                 return;
             }
             if (s.status !== 200) { signedOut(TickaboSession.refusal(s.status)); return; }
@@ -322,6 +345,8 @@
 
     async function enter(token) {
         S.token = token;
+        const become = $('becomeOrganizer');
+        if (become) become.hidden = true;
         banner('');
         await render();
         // Phase 4 (shared nav): render() signs the account out again when the panel refuses it, so only
@@ -403,7 +428,8 @@
         $('anSold').textContent = String(s.tickets_sold || 0);
         $('anAdmitted').textContent = String(s.tickets_admitted || 0);
         $('anEvents').textContent = (s.events_published || 0) + ' · ' + (s.events_draft || 0) + ' · ' + (s.events_total || 0);
-        sideCount('navOrders', s.orders_paid || 0);
+        // Brief F point 6c: the badge counts ALL orders (the Orders page header count), not paid ones.
+        sideCount('navOrders', s.orders_total || 0);
         return true;
     }
 
@@ -411,22 +437,66 @@
         const r = await api('/organizer/events');
         if (fail(r)) return false;
         S.events = r.data.data || [];
+        renderEvents();
+        return true;
+    }
+
+    /** Brief F point 4: status (Published / Draft) + date filters at the top of the Events list. */
+    function eventMatchesFilters(e) {
+        if (S.eventFilter.status !== 'all' && e.status !== S.eventFilter.status) return false;
+        if (S.eventFilter.date) {
+            const d = new Date(e.starts_at);
+            if (isNaN(d)) return false;
+            const local = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+            if (local !== S.eventFilter.date) return false;
+        }
+        return true;
+    }
+
+    // Brief F point 2: the thumb is the event's cover image where one exists, else a
+    // proper placeholder tile (one initial) — never the full title text again, so the
+    // title no longer appears twice on a card. Shared by the Events list and the
+    // overview's newest-events list.
+    function eventThumb(e) {
+        return e.artwork_header_url
+            ? el('span', { class: 'event-thumb event-thumb--img', 'aria-hidden': 'true' }, [
+                el('img', { src: e.artwork_header_url, alt: '' }),
+            ])
+            : el('span', { class: 'event-thumb event-thumb--none', 'aria-hidden': 'true', text: (e.title || '?').trim().charAt(0).toUpperCase() });
+    }
+
+    function renderEvents() {
         const list = $('eventList');
         list.textContent = '';
-        S.events.forEach((e) => {
+        const shown = S.events.filter(eventMatchesFilters);
+        shown.forEach((e) => {
             const href = PANEL + '/events/' + e.public_code;
             const manage = el('a', { class: 'btn', href, text: 'Manage', 'aria-label': 'Manage ' + e.title, on: { click: (ev) => { ev.preventDefault(); go(href); } } });
             // MISMATCH-047: the publish controls live on the card, next to Manage, and call the
             // existing publish / approval-request endpoints (no new endpoint). Every control
             // shown here is wired; a draft with no request offers the submit control.
             const actions = el('div', { class: 'event-actions actions' }, publishButtons(e, loadEvents));
+            actions.appendChild(el('a', { class: 'btn', href: PANEL + '/events/' + e.id + '/theme', text: 'Theme', 'aria-label': 'Ticket design for ' + e.title }));
             actions.appendChild(manage);
+            const thumb = eventThumb(e);
+            // Brief F point 2: ticket info on the card — price range, ticket types, capacity,
+            // tickets sold — from the list response, no extra request.
+            const summary = e.ticket_summary || {};
+            const types = summary.types || [];
+            const tickets = types.length === 0
+                ? 'No ticket types yet.'
+                : (summary.price_min_minor === summary.price_max_minor
+                    ? money(summary.price_min_minor)
+                    : money(summary.price_min_minor) + ' – ' + money(summary.price_max_minor))
+                    + ' · ' + types.join(', ')
+                    + ' · ' + (summary.capacity || 0) + ' seats · ' + (summary.sold || 0) + ' sold';
             list.appendChild(el('li', { class: 'event' }, [
-                el('span', { class: 'event-thumb', 'aria-hidden': 'true', text: e.title }),
+                thumb,
                 el('div', { class: 'event-main' }, [
                     el('h2', { class: 'event-title', text: e.title }),
                     el('div', { class: 'tags' }, [pill(e.public_code, 'mono')].concat(statusTags(e))),
                     el('p', { class: 'event-meta muted small', text: range(e.starts_at, e.ends_at) + (e.venue ? ', ' + e.venue : '') }),
+                    el('p', { class: 'event-meta muted small', text: tickets }),
                 ]),
                 actions,
             ]));
@@ -435,8 +505,10 @@
         renderEventPages();
         options('payoutEvent', S.events.map((e) => ({ value: e.id, label: e.title })), 'Any event');
         const n = S.events.length;
-        $('eventsInfo').textContent = n === 0 ? 'Nothing here yet.' : (n >= 100 ? 'Your 100 newest events.' : n + (n === 1 ? ' event' : ' events') + ', newest first.');
-        return true;
+        $('eventsInfo').textContent = n === 0 ? 'Nothing here yet.'
+            : (shown.length === n
+                ? (n >= 100 ? 'Your 100 newest events.' : n + (n === 1 ? ' event' : ' events') + ', newest first.')
+                : shown.length + ' of ' + n + ' events, newest first.');
     }
 
     async function createEvent(ev) {
@@ -598,6 +670,34 @@
             $('payoutForm').reset();
             await loadPayouts();
             banner('Payout requested.', 'ok');
+        });
+    }
+
+    // ------------------------------------------------------------------ balance (Brief F point 25, Group E)
+    // The organizer's Balance inside Payments: total after Tickabo's share
+    // (GET /api/organizer/balance), plus the per-event breakdown — per event
+    // how much came in, how much Tickabo's share was, what goes to them,
+    // and per category how many tickets sold. Own events only.
+    // Owner rule (2026-11-26): this panel never carries pricing-terms
+    // wording — the API answers in the same vocabulary
+    // (platform_share_minor), and this file follows it.
+
+    async function loadBalance() {
+        const r = await api('/organizer/balance');
+        if (fail(r)) return;
+        const d = r.data.data || {};
+        const t = d.totals || {};
+        $('balTotal').textContent = money(t.balance_minor);
+        $('balGross2').textContent = money(t.gross_minor);
+        $('balShare2').textContent = money(t.platform_share_minor);
+        $('balPayouts2').textContent = money(t.payouts_sent_minor);
+        rows('balEventsBody', d.events || [], 'No paid orders yet — nothing held.', (tr, ev) => {
+            cell(tr, el('span', {}, [ev.event.title, el('span', { class: 'sub mono', text: ev.event.code })]));
+            cell(tr, ev.tickets_sold, 'num');
+            cell(tr, money(ev.gross_minor), 'num');
+            cell(tr, money(ev.platform_share_minor), 'num');
+            cell(tr, money(ev.net_minor), 'num');
+            cell(tr, (ev.categories || []).map((c) => (c.ticket_type ? c.ticket_type.name : '') + ' × ' + c.tickets_sold).join(' · ') || '—');
         });
     }
 
@@ -834,13 +934,14 @@
     function editType(type) {
         S.editingType = type;
         $('typeEditTitle').textContent = 'Edit ' + type.name;
+        $('typeEditName').value = type.name;
         $('typeEditPrice').value = (type.price_minor / 100).toString();
         $('typeEditTotal').value = type.total_quantity;
         $('typeEditMax').value = type.max_per_order;
         $('typeEditStarts').value = toLocalInput(type.sale_starts_at);
         $('typeEditEnds').value = toLocalInput(type.sale_ends_at);
         $('typeEditForm').hidden = false;
-        $('typeEditPrice').focus();
+        $('typeEditName').focus();
     }
 
     async function saveType(ev) {
@@ -849,9 +950,12 @@
         if (!type) return;
         // Only what changed is sent: the API refuses a price or sale-date change once tickets are sold or held.
         const body = {};
+        const name = $('typeEditName').value.trim();
         const price = Math.round(parseFloat($('typeEditPrice').value) * 100);
         const total = parseInt($('typeEditTotal').value, 10);
         const max = parseInt($('typeEditMax').value, 10);
+        if (!name) { banner('Enter a name for this ticket type.', 'warn'); return; }
+        if (name !== type.name) body.name = name;
         if (price !== type.price_minor) body.price_minor = price;
         if (total !== type.total_quantity) body.total_quantity = total;
         if (max !== type.max_per_order) body.max_per_order = max;
@@ -864,7 +968,7 @@
             if (fail(r)) return;
             $('typeEditForm').hidden = true;
             S.editingType = null;
-            if (await loadTypes()) banner('Saved ' + type.name + '.', 'ok');
+            if (await loadTypes()) banner('Saved ' + (body.name || type.name) + '.', 'ok');
         });
     }
 
@@ -1626,8 +1730,10 @@
     /** Loads what a page needs beyond the overview (lists that would be wasteful to fetch up front). */
     async function loadPageData(name) {
         if (name === 'orders') await loadAllOrders();
+        else if (name === 'analytics') await loadAnalytics();
         else if (name === 'checkin') await loadCheckin();
         else if (name === 'team') await loadInbox();
+        else if (name === 'revenue') await loadBalance();
     }
 
     /** Sidebar / "View all" / Create Event: a page of the dashboard, from anywhere in the panel. */
@@ -1674,7 +1780,7 @@
         dash.textContent = '';
         S.events.slice(0, 3).forEach((e) => {
             dash.appendChild(el('li', { class: 'event' }, [
-                el('span', { class: 'event-thumb', 'aria-hidden': 'true', text: e.title }),
+                eventThumb(e),
                 el('div', { class: 'event-main' }, [
                     el('h3', { class: 'event-title', text: e.title }),
                     el('div', { class: 'tags' }, [pill(e.public_code, 'mono')].concat(statusTags(e))),
@@ -1735,6 +1841,80 @@
             ? 'Sales landed on ' + days.length + (days.length === 1 ? ' day: ' : ' days: ') + days.slice(-4).map((p) => fmt(p.date) + ' — ' + money(p.gross_minor) + ' (' + p.orders + (p.orders === 1 ? ' order, ' : ' orders, ') + p.tickets + (p.tickets === 1 ? ' ticket)' : ' tickets)')).join('; ') + '. Every other day in the window is ৳0.'
             : 'No paid orders in the last 30 days.';
         renderCategories(d.categories || []);
+        return true;
+    }
+
+    // ---- Analytics (Brief F point 1): event-wise AND day-wise, with a bar chart. Server-rendered
+    // CSS bars (the same .chart-bars the dashboard sales card uses) — no new JS dependency.
+    // Day-wise reads GET /api/organizer/sales (daily gross, optionally one event); event-wise reads
+    // GET /api/organizer/analytics (per-event revenue, tickets sold, check-ins). Real numbers only.
+
+    function setAnHead(labels) {
+        const tr = $('anTableHead');
+        tr.textContent = '';
+        labels.forEach((l, i) => { const th = document.createElement('th'); th.textContent = l; if (i) th.className = 'num'; tr.appendChild(th); });
+    }
+
+    function renderAnBars(items, isDate) {
+        const max = items.reduce((m, p) => Math.max(m, p.value), 0);
+        const bars = $('anChartBars');
+        bars.textContent = '';
+        items.forEach((p) => {
+            const bar = el('span', { class: 'chart-bar' + (p.value ? '' : ' zero'), title: p.title });
+            // Height through the CSSOM (CSP: no inline style attribute in markup).
+            bar.style.height = max ? Math.max(2, Math.round(p.value / max * 100)) + '%' : '0';
+            bars.appendChild(bar);
+        });
+        $('anChartMax').textContent = money(max);
+        $('anChartMid').textContent = max ? money(Math.round(max / 2)) : '';
+        const fmt = (iso) => { const t = new Date(iso + 'T00:00:00'); return isNaN(t) ? iso : t.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }); };
+        if (items.length && isDate) { $('anChartFrom').textContent = fmt(items[0].label); $('anChartTo').textContent = fmt(items[items.length - 1].label); }
+        else { $('anChartFrom').textContent = ''; $('anChartTo').textContent = ''; }
+    }
+
+    async function loadAnalytics() {
+        const view = S.analyticsView;
+        $('anViewDayBtn').className = 'btn' + (view === 'day' ? ' primary' : '');
+        $('anViewEventBtn').className = 'btn' + (view === 'event' ? ' primary' : '');
+        $('anDaysRow').hidden = view !== 'day';
+        options('anEvent', (S.events || []).map((e) => ({ value: e.id, label: e.title + ' (' + e.code + ')' })), 'All events');
+        S.analyticsEvent = $('anEvent').value;
+        if (view === 'day') {
+            $('anChartTitle').textContent = 'Sales by day';
+            const p = new URLSearchParams();
+            p.set('days', String(S.analyticsDays));
+            if (S.analyticsEvent) p.set('event', S.analyticsEvent);
+            const r = await api('/organizer/sales?' + p.toString());
+            if (fail(r)) return false;
+            const d = r.data.data || {};
+            const series = d.series || [];
+            renderAnBars(series.map((s) => ({ label: s.date, value: s.gross_minor, title: s.date + ': ' + money(s.gross_minor) + ' · ' + s.orders + ' orders' })), true);
+            $('anChartInfo').textContent = 'Daily gross from paid orders · total ' + money(d.total_minor || 0) + ' in the last ' + (d.days || S.analyticsDays) + ' days.';
+            setAnHead(['Date', 'Orders', 'Tickets', 'Gross']);
+            const fmt = (iso) => { const t = new Date(iso + 'T00:00:00'); return isNaN(t) ? iso : t.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }); };
+            rows('anTableBody', series, 'No paid orders in this window.', (tr, s) => {
+                cell(tr, fmt(s.date));
+                cell(tr, String(s.orders || 0), 'num');
+                cell(tr, String(s.tickets || 0), 'num');
+                cell(tr, money(s.gross_minor), 'num');
+            });
+            return true;
+        }
+        $('anChartTitle').textContent = 'Sales by event';
+        const r = await api('/organizer/analytics?per_page=100');
+        if (fail(r)) return false;
+        const all = r.data.data || [];
+        const list = S.analyticsEvent ? all.filter((a) => a.event && a.event.id === S.analyticsEvent) : all;
+        renderAnBars(list.map((a) => ({ label: a.event ? a.event.code : '', value: a.revenue_minor || 0, title: (a.event ? a.event.title : '') + ': ' + money(a.revenue_minor || 0) + ' · ' + (a.orders_paid || 0) + ' paid orders' })), false);
+        $('anChartInfo').textContent = list.length ? 'Gross from paid orders per event · total ' + money(list.reduce((m, a) => m + (a.revenue_minor || 0), 0)) + '.' : 'No events yet.';
+        setAnHead(['Event', 'Paid orders', 'Tickets sold', 'Check-ins', 'Gross']);
+        rows('anTableBody', list, 'No events yet.', (tr, a) => {
+            cell(tr, el('span', {}, [(a.event ? a.event.title : ''), el('span', { class: 'sub mono', text: a.event ? a.event.code : '' })]));
+            cell(tr, String(a.orders_paid || 0), 'num');
+            cell(tr, String(a.tickets_sold || 0), 'num');
+            cell(tr, String(a.check_ins || 0), 'num');
+            cell(tr, money(a.revenue_minor || 0), 'num');
+        });
         return true;
     }
 
@@ -1804,7 +1984,10 @@
     }
 
     async function loadAllOrders() {
+        // Brief F point 6b: the event picker lists the organizer's own events (loaded at boot).
+        options('allOrdersEvent', (S.events || []).map((e) => ({ value: e.id, label: e.title + ' (' + e.code + ')' })), 'All events');
         const p = new URLSearchParams();
+        if ($('allOrdersEvent').value) p.set('event', $('allOrdersEvent').value);
         if ($('allOrdersStatus').value) p.set('status', $('allOrdersStatus').value);
         if ($('allOrdersQ').value.trim()) p.set('q', $('allOrdersQ').value.trim());
         p.set('page', String(S.allOrdersPage));
@@ -2059,6 +2242,11 @@
 
         $('ordersFilter').addEventListener('submit', (ev) => ev.preventDefault());
         $('ordersStatus').addEventListener('change', () => { S.ordersPage = 1; loadOrders(); });
+
+        // Brief F point 4: Events list filters — type (Published / Draft) + date, beside it.
+        $('eventsFilter').addEventListener('submit', (ev) => ev.preventDefault());
+        $('eventsStatusFilter').addEventListener('change', () => { S.eventFilter.status = $('eventsStatusFilter').value; renderEvents(); });
+        $('eventsDateFilter').addEventListener('change', () => { S.eventFilter.date = $('eventsDateFilter').value; renderEvents(); });
         paging('orders', 'ordersPage', loadOrders);
         paging('tickets', 'ticketsPage', loadTickets);
 
@@ -2085,6 +2273,12 @@
         $('topSearch').addEventListener('submit', topSearch);
         $('bellBtn').addEventListener('click', toggleBell);
         $('allOrdersFilter').addEventListener('submit', (ev) => { ev.preventDefault(); S.allOrdersPage = 1; loadAllOrders(); });
+        $('allOrdersEvent').addEventListener('change', () => { S.allOrdersPage = 1; loadAllOrders(); });
+        // Brief F point 1: analytics view switcher, event picker and day range.
+        $('anViewDayBtn').addEventListener('click', () => { S.analyticsView = 'day'; loadAnalytics(); });
+        $('anViewEventBtn').addEventListener('click', () => { S.analyticsView = 'event'; loadAnalytics(); });
+        $('anEvent').addEventListener('change', () => { S.analyticsEvent = $('anEvent').value; loadAnalytics(); });
+        $('anDays').addEventListener('change', () => { S.analyticsDays = Number($('anDays').value) || 30; loadAnalytics(); });
         $('allOrdersPrev').addEventListener('click', () => { if (S.allOrdersPage > 1) { S.allOrdersPage--; loadAllOrders(); } });
         $('allOrdersNext').addEventListener('click', () => { if (S.allOrdersPage < S.allOrdersLast) { S.allOrdersPage++; loadAllOrders(); } });
         $('checkinRefresh').addEventListener('click', () => { banner(''); loadCheckin(); });

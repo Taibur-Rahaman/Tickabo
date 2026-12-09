@@ -7,9 +7,18 @@
     <title>Tickabo · Payout requests</title>
     {{-- Task 13 (OD-029): payout-request list for Super Admin / Admin. Non-secret runtime config only. --}}
     {{-- All data comes from the authenticated API after sign-in; the page itself holds nothing. --}}
+    {{-- Brief F point 14: $console renders the list inside the admin console (same 20-item grouped
+         sidebar + top bar as the dashboard) at /admin/payout-requests. Without it the page at
+         /payout-requests keeps its old shell (no sidebar at all there). --}}
     <meta name="tickabo-api" content="{{ $apiBase }}">
     @include('panel.session')
+    @if($console ?? false)
+    <link rel="stylesheet" href="/panel-assets/console.css">
+    @else
     <link rel="stylesheet" href="/history-assets/history.css">
+    <link rel="stylesheet" href="/panel-assets/nav.css">
+    <script src="/panel-assets/nav.js" defer></script>
+    @endif
     <link rel="stylesheet" href="/payout-assets/payout-requests.css">
     <script src="/payout-assets/payout-requests.js" defer></script>
     @include('partials.theme')
@@ -23,13 +32,15 @@
 
 <div id="banner" class="banner" hidden></div>
 
+@if(!($console ?? false))
 {{-- Admin nav (portal QA #14). Empty for visitors; the server fills it only for a signed-in Super Admin
      or Admin (nav.js asks for it with the bearer <redacted> after sign-in). Admin links only, never another role's. --}}
 <div id="panelNav" class="panel-nav-slot" data-nav-source="server" {{ $navArea === 'admin' ? '' : 'hidden' }}>
     @includeWhen($navArea === 'admin', 'nav.admin')
 </div>
+@endif
 
-<main>
+<main class="{{ ($console ?? false) ? 'shell-main' : '' }}">
     <section id="view-login">
         <h2>Sign-in</h2>
         <p class="muted">Sign in with your admin account to see payout requests and record their status.</p>
@@ -42,6 +53,18 @@
     </section>
 
     <section id="view-queue" data-panel-part hidden>@if($signedIn)
+        {{-- The console sidebar is the admin's own nav: it renders only for an admin ($navArea).
+             Anyone else signed in gets the list markup plain, as the old shell did — never the
+             admin sidebar. --}}
+        @if(($console ?? false) && ($navArea ?? null) === 'admin')
+    <div class="console">
+        @include('panel.admin-sidebar', ['active' => 'payout-requests'])
+
+        <div class="console-main">
+            @include('panel.admin-topbar')
+
+            <div class="pages">
+        @endif
         <form id="filters" class="filters" autocomplete="off">
             <label>Status
                 <select id="fStatus">
@@ -75,6 +98,11 @@
             <button id="prevBtn" class="btn" type="button">Newer</button>
             <button id="nextBtn" class="btn" type="button">Older</button>
         </div>
+        @if(($console ?? false) && ($navArea ?? null) === 'admin')
+            </div>
+        </div>
+    </div>
+        @endif
     @endif
     </section>
 </main>

@@ -10,8 +10,15 @@
     const meta = (n) => (document.querySelector('meta[name="' + n + '"]') || {}).content || '';
     const API = meta('tickabo-api');
     const CSV = meta('tickabo-csv');
-    const COLS = Array.from(document.querySelectorAll('#historyTable thead th')).map((th) => th.dataset.col);
     const S = { token: null, page: 1, lastPage: 1, summary: [] };
+
+    // Brief F point 7: the table's columns are read from the live table, not once at load. The panel
+    // sections arrive with the sign-in mount, so at script load the signed-in table is not in the
+    // shell yet and a load-time read came back empty — every row then rendered with zero cells
+    // (the header still showed the entry count, so the page looked like "63 entries, no rows").
+    function cols() {
+        return Array.from(document.querySelectorAll('#historyTable thead th')).map((th) => th.dataset.col);
+    }
 
     function banner(text, kind) {
         const b = $('banner');
@@ -150,7 +157,7 @@
                 status: e.status,
                 change: e.change || '',
             };
-            COLS.forEach((c) => {
+            cols().forEach((c) => {
                 const td = cell(tr, values[c], c === 'amount' ? 'num' : '');
                 if (c === 'when') td.title = e.created_at;
             });
@@ -186,6 +193,7 @@
 
     function signedOut(msg) {
         S.token = null;
+        document.body.classList.remove('console-on');
         $('view-login').hidden = false;
         $('view-history').hidden = true;
         $('logoutBtn').hidden = true;
@@ -214,6 +222,8 @@
         try {
             const me = await api('/auth/me');
             $('who').textContent = me.ok ? (me.data.data.name || '') : '';
+            showWho(me.ok ? me.data.data : {});
+            if ($('topSearch')) document.body.classList.add('console-on'); // only when the console sidebar rendered (an account outside this area gets the plain markup, never the sidebar)
             $('view-login').hidden = true;
             $('view-history').hidden = false;
             $('logoutBtn').hidden = false;
@@ -224,6 +234,28 @@
             await loadSummary();
             await loadHistory();
         } catch (e) { banner('No connection.', 'warn'); }
+    }
+
+    // Brief F point 7: the console top bar + sidebar identity (same as the organizer dashboard).
+    function showWho(me) {
+        const name = (me && (me.name || me.email)) || '';
+        const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || 'O';
+        ['topName', 'sideName'].forEach((id) => { const n = $(id); if (n) n.textContent = name; });
+        ['topAvatar', 'sideAvatar'].forEach((id) => { const n = $(id); if (n) n.textContent = initials; });
+    }
+
+    function toggleBell() {
+        const open = $('bellPanel').hidden;
+        $('bellPanel').hidden = !open;
+        $('bellBtn').setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+
+    // The console search is orders-scoped on the dashboard; from this page it takes the organizer
+    // to the dashboard's Orders page. The typed query does not travel with it (the dashboard reads
+    // its own search box, not the URL) — the page's own filters are the way to narrow history.
+    function topSearch(ev) {
+        ev.preventDefault();
+        window.location.href = '/organizer#orders';
     }
 
     async function logout() {
@@ -238,6 +270,9 @@
         $('csvBtn').addEventListener('click', downloadCsv);
         $('prevBtn').addEventListener('click', () => { if (S.page > 1) { S.page--; loadHistory(); } });
         $('nextBtn').addEventListener('click', () => { if (S.page < S.lastPage) { S.page++; loadHistory(); } });
+        const signOut = $('consoleSignOut'); if (signOut) signOut.addEventListener('click', logout);
+        const bell = $('bellBtn'); if (bell) bell.addEventListener('click', toggleBell);
+        const search = $('topSearch'); if (search) search.addEventListener('submit', topSearch);
     });
 
     document.addEventListener('DOMContentLoaded', () => {

@@ -44,6 +44,9 @@ final class PublicEventController
 
         return response()->json(['data' => TicketType::query()->where('event_id', $event->id)
             ->where('status', TicketType::STATUS_ON_SALE)->orderBy('price_minor')->orderBy('id')->get()
+            // Brief F point 23: same rows as the public event page — a category that is not
+            // live stays hidden; only a genuinely sold-out one is listed.
+            ->filter(fn (TicketType $t) => $t->isVisibleOnPublicPage())->values()
             ->map(fn (TicketType $t) => [
                 'id' => $t->id,
                 'name' => $t->name,
@@ -72,7 +75,9 @@ final class PublicEventController
             'ends_at' => $event->ends_at?->toIso8601String(),
             // Task 27 (OD-034): gateways this event offers at checkout, names only (never settings or credentials).
             'payment_gateways' => app(EventGatewaySelection::class)->present(app(EventGatewaySelection::class)->offered($event)),
-            'ticket_types' => $event->ticketTypes()->where('status', 'on_sale')->get()->map(fn (TicketType $t) => [
+            // Brief F point 23: same visibility as the event page and ticket-types endpoint.
+            'ticket_types' => $event->ticketTypes()->where('status', 'on_sale')->get()->filter(
+                fn (TicketType $t) => $t->isVisibleOnPublicPage())->values()->map(fn (TicketType $t) => [
                 'id' => $t->id,
                 'name' => $t->name,
                 'price_minor' => $t->price_minor,

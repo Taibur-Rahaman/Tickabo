@@ -5,33 +5,30 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex">
     <title>Tickabo · Organizer history</title>
-    {{-- Task 17. Non-secret runtime config only. All data comes from the authenticated API after sign-in. --}}
+    {{-- Task 17, Brief F point 7: the History page lives inside the organizer console now — the same
+         sidebar, top bar and shell as the organizer dashboard — instead of the old short nav.
+         Non-secret runtime config only. All data comes from the authenticated API after sign-in. --}}
     <meta name="tickabo-api" content="{{ $apiBase }}">
     @include('panel.session')
     <meta name="tickabo-csv" content="{{ $csvUrl }}">
-    <link rel="stylesheet" href="/history-assets/history.css">
-    <link rel="stylesheet" href="/panel-assets/nav.css">
-    <script src="/panel-assets/nav.js" defer></script>
+    <link rel="stylesheet" href="/panel-assets/console.css">
+    <link rel="stylesheet" href="/organizer-assets/dashboard.css">
     <script src="/history-assets/history.js" defer></script>
     @include('partials.theme')
 </head>
 <body>
 <header class="bar">
     @include('partials.brand', ['page' => 'History'])
-    <div id="who" class="muted small"></div>
-    <button id="logoutBtn" class="btn" type="button" hidden>Sign out</button>
+    <div>
+        <a href="/">Home</a>
+        <span id="who" class="muted small"></span>
+        <button id="logoutBtn" class="btn" type="button" hidden>Sign out</button>
+    </div>
 </header>
 
-{{-- Phase 3.6 (OD-037): organizer nav. Empty for visitors; the server fills it only for a signed-in organizer
-     (nav.js asks for it with the bearer token after sign-in). Organizer links only, never another role's. --}}
-<div id="panelNav" data-panel-part class="panel-nav-slot" data-nav-source="server" {{ $navArea === 'organizer' ? '' : 'hidden' }}>@if($signedIn)
-    @includeWhen($navArea === 'organizer', 'nav.organizer')
-@endif
-</div>
+<div id="banner" class="banner" role="status" aria-live="polite" hidden></div>
 
-<div id="banner" class="banner" hidden></div>
-
-<main>
+<main class="shell-main">
     <section id="view-login">
         <h2>Organizer sign-in</h2>
         <p class="muted">Sign in with your organizer account to see what happened on your events.</p>
@@ -44,6 +41,18 @@
     </section>
 
     <section id="view-history" data-panel-part hidden>@if($signedIn)
+    {{-- The console sidebar is the organizer's own nav: it renders only for an organizer ($navArea).
+         Anyone else signed in gets the history markup plain, as the old shell did — never the
+         organizer sidebar. --}}
+    @if(($navArea ?? null) === 'organizer')
+    <div class="console">
+        @include('panel.organizer-sidebar', ['active' => 'history'])
+
+        <div class="console-main">
+            @include('panel.organizer-topbar')
+
+            <div class="pages">
+    @endif
         <form id="filters" class="filters" autocomplete="off">
             <label>Event
                 <select id="fEvent"><option value="">All events</option></select>
@@ -92,6 +101,11 @@
             <button id="nextBtn" class="btn" type="button">Older</button>
         </div>
         <p class="muted small">History entries come from the append-only audit log. Nobody can edit or delete them.</p>
+    @if(($navArea ?? null) === 'organizer')
+            </div>
+        </div>
+    </div>
+    @endif
     @endif
     </section>
 </main>

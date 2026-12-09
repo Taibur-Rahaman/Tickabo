@@ -3,6 +3,7 @@
 namespace App\Modules\Identity\Http\Controllers;
 
 use App\Modules\Audit\Services\AuditLogger;
+use App\Modules\Identity\Models\OrganizerApplication;
 use App\Modules\Identity\Models\User;
 use App\Modules\Identity\Services\AccessControl;
 use App\Modules\Identity\Support\Portal;
@@ -47,9 +48,11 @@ final class AuthController
 
         if (! Portal::accountMayEnter($user, $portal, $this->access)) {
             // The password was right, so say plainly which side to use; no token is issued.
+            // Brief F point 10a: a pending applicant is refused the organizer portal, but must be
+            // TOLD the application is pending — not just told they are "not an organizer account".
             $this->audit->record('auth.login', 'failure', $user->id, 'user', $user->id, ['reason' => 'wrong_portal', 'portal' => $portal]);
 
-            return response()->json(['message' => Portal::refusal($portal), 'portal' => $portal], 403)
+            return response()->json($this->portalRefusal($user, $portal), 403)
                 ->header('Cache-Control', 'no-store, private');
         }
 
@@ -70,6 +73,36 @@ final class AuthController
                 default => '/account',
             },
         ])->header('Cache-Control', 'no-store, private');
+    }
+
+    /**
+     * The refusal body for a portal the account may not enter. For the organizer portal, the
+     * account's latest organizer application — if any — is named, so a pending applicant is told
+     * the application is pending (and a rejected one that they may apply again) instead of only
+     * hearing that they are not an organizer account (Brief F point 10a).
+     *
+     * @return array{message: string, portal: string, application_status: string|null}
+     */
+    private function portalRefusal(User $user, string $portal): array
+    {
+        $body = ['message' => Portal::refusal($portal), 'portal' => $portal, 'application_status' => null];
+        if ($portal !== Portal::ORGANIZER) {
+            return $body;
+        }
+        $application = OrganizerApplication::query()->where('user_id', $user->id)
+            ->orderByDesc('created_at')->orderBy('id')->first();
+        if ($application === null) {
+            return $body;
+        }
+        if ($application->status === OrganizerApplication::STATUS_PENDING) {
+            $body['message'] = 'Your organizer application is still pending review. The Tickabo team will check your ID proof and contact you. You can see the status on the organizer application page.';
+            $body['application_status'] = OrganizerApplication::STATUS_PENDING;
+        } elseif ($application->status === OrganizerApplication::STATUS_REJECTED) {
+            $body['message'] = 'Your organizer application was not approved. You can apply again on the organizer application page.';
+            $body['application_status'] = OrganizerApplication::STATUS_REJECTED;
+        }
+
+        return $body;
     }
 
     /** Revokes the token making this request (PATCH-13: every panel's sign-out calls this through session.js). */

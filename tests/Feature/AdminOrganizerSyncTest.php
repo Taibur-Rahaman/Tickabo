@@ -303,9 +303,11 @@ class AdminOrganizerSyncTest extends TestCase
     public function test_the_admin_nav_links_the_payout_queue_and_the_organizer_nav_does_not(): void
     {
         $adminHtml = $this->as($this->super)->get('/refund-requests')->assertOk()->getContent();
-        $this->assertStringContainsString('<a class="panel-nav__link" href="/payout-requests"', $adminHtml, 'admin nav links the payout queue');
+        // Brief F point 14: the payout queue lives inside /admin now.
+        $this->assertStringContainsString('<a class="panel-nav__link" href="/admin/payout-requests"', $adminHtml, 'admin nav links the payout queue');
 
         $organizerHtml = $this->as($this->owner)->get('/refund-requests')->assertOk()->getContent();
         $this->assertStringNotContainsString('href="/payout-requests"', $organizerHtml, 'the admin-only payout page is never linked into the organizer nav');
+        $this->assertStringNotContainsString('href="/admin/payout-requests"', $organizerHtml, 'the admin-only payout page is never linked into the organizer nav');
     }
 }

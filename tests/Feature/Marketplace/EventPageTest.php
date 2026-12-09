@@ -265,7 +265,7 @@ class EventPageTest extends TestCase
         }
     }
 
-    public function test_opens_later_and_closed_types_say_so_and_only_active_types_are_listed(): void
+    public function test_opens_later_and_closed_types_are_hidden_and_only_live_or_sold_out_types_are_listed(): void
     {
         $this->freezeClock();
         $event = MarketplaceFixtures::event([
@@ -279,16 +279,19 @@ class EventPageTest extends TestCase
 
         $response = $this->get('/events/'.$event->public_code);
 
+        // Brief F point 23: "বিক্রি শুরু ৯ ডিসেম্বর" and "বিক্রি বন্ধ" categories stay HIDDEN —
+        // only a sold-out category is shown. The event itself still says when sales open.
         $response->assertOk()
             ->assertSee('data-state="opens_later"', false)
-            ->assertSeeInOrder(['Early Bird', 'বিক্রি বন্ধ', '৳৬০০', 'Phase Two', 'বিক্রি শুরু ৫ ডিসেম্বর', '৳৮০০'])
             ->assertSee('টিকিট বিক্রি শুরু হবে ৫ ডিসেম্বর, সকাল ১০:০০।')
+            ->assertDontSee('Phase Two')
+            ->assertDontSee('Early Bird')
             ->assertDontSee('Withdrawn')
             ->assertDontSee('/checkout', false);
 
-        // The same rows, in the same order, as the public API.
+        // The same (empty) rows as the public API.
         $apiNames = collect($this->getJson('/api/events/'.$event->public_code.'/ticket-types')->assertOk()->json('data'))->pluck('name')->all();
-        $this->assertSame(['Early Bird', 'Phase Two'], $apiNames);
+        $this->assertSame([], $apiNames);
     }
 
     public function test_home_card_buy_link_lands_on_the_event_page(): void

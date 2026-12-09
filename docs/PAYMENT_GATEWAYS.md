@@ -261,6 +261,20 @@ exception (empty list + non-catalog `PAYMENT_DRIVER`) is in OD-034.
   `live_password`. `base_url` / `allowed_hosts` / `production_host` are refused. Passwords: omitted = kept, sent = replaced.
   Null in a fallback field = use `.env`. Refusals answer 422 with a `reason`.
 - `POST /api/admin/payment-gateways/{gateway}/test-connection`: admin throttle + `gateway-test` limiter.
+- `POST /api/admin/payment-gateways/{gateway}/test-connection-live` (Brief F point 17b): the live test — the
+  same read-only transaction-status call, against the live host with the live merchant id. Never charges,
+  never checks the password, never flips the mode. Same throttle. A pass records `live_test_passed_at` /
+  `live_tested_merchant_id` on the row; the detail payload also carries `live_ready` and
+  `live_blocked_reason` (`live_credentials_missing` | `live_requires_sandbox_test` | null).
+
+**Going live (Brief F point 17a):** saving live credentials flips the mode to Live in the same save — but
+only when the save freshly types the live password (proof of possession in that request) and a sandbox test
+has already passed. An ordinary save never flips a gateway live on stored credentials alone. When the flip
+is blocked the credentials still save, the mode stays Sandbox, and the panel shows why (see
+`live_blocked_reason` above) instead of a bare "Saved." The panel's live-password placeholder reads
+"required to go live" only while no live password is stored; once one is stored it reads "re-enter to
+change". The flip itself is still the owner's manual step in the panel after deploy — this code only makes
+the save behave.
 
 Audit: `payment_gateway.updated` (field names, mode, enabled), `payment_gateway.tested` (mode, result, provider code),
 `event.payment_gateways.updated` (event id, added, removed). Never a value.

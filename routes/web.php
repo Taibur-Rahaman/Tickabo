@@ -109,11 +109,19 @@ Route::get('/refund-request', [RefundRequestController::class, 'page'])->without
 // pattern as /organizer/history — sign in through /api/auth/login, then the list/approve/reject API
 // above, with the bearer token. No session/cookie/CSRF middleware.
 Route::get('/refund-requests', [RefundRequestQueueController::class, 'page'])->withoutMiddleware('web')->middleware(['panel.shell', 'portal:admin,organizer'])->name('refund.requests.page');
+// Brief F point 14: the same queue inside /admin, in the full modern admin console shell. An admin
+// who signs in on the old top-level page is moved here by the page script (see refund-queue.js);
+// the old URL stays for organizers and bookmarks.
+Route::get('/admin/refund-requests', [RefundRequestQueueController::class, 'adminPage'])->withoutMiddleware('web')->middleware(['panel.shell', 'portal:admin'])->name('admin.refund-requests.page');
 
 // Task 13 (OD-029): payout-request list for Super Admin / Admin. Same shell pattern as /refund-requests: no data in
 // the page; it signs in through /api/auth/login and uses /api/admin/payout-requests with the bearer token.
 // No session/cookie/CSRF middleware.
 Route::get('/payout-requests', [PayoutRequestController::class, 'page'])->withoutMiddleware('web')->middleware(['panel.shell', 'portal:admin'])->name('payout.requests.page');
+// Brief F point 14: the same list inside /admin, in the full modern admin console shell. An admin
+// who signs in on the old top-level page is moved here by the page script (see payout-requests.js);
+// the old URL stays for bookmarks.
+Route::get('/admin/payout-requests', [PayoutRequestController::class, 'adminPage'])->withoutMiddleware('web')->middleware(['panel.shell', 'portal:admin'])->name('admin.payout-requests.page');
 
 // Phase 3.4 (admin dashboard sample): one page — approval-queue summary (coming soon slots),
 // users/roles + devices (wired to the existing admin APIs). Same shell pattern as

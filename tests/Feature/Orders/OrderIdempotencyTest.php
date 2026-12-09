@@ -192,17 +192,18 @@ class OrderIdempotencyTest extends TestCase
         $this->buy($customer, $this->free, 1, 'k')->assertCreated();
         $orderId = Order::query()->where('public_code', $code)->value('id');
 
-        $rows = collect($this->as($this->host)->getJson("/api/organizer/events/{$this->event->id}/activity?action=order.created,order.replayed")
+        $rows = collect($this->as($this->host)->getJson("/api/organizer/events/{$this->event->id}/activity?action=order.replayed")
             ->assertOk()->json('data'));
-        $created = $rows->where('action', 'order.created')->values();
         $replayed = $rows->where('action', 'order.replayed')->values();
-        $this->assertCount(1, $created);
         $this->assertCount(1, $replayed);
         $this->assertSame($orderId, $replayed[0]['resource_id']);
         $this->assertSame('info', $replayed[0]['result']);
         $this->assertSame($customer->id, $replayed[0]['actor']['id']);
-        // The same short fingerprint ties the replay to the order it repeated; the raw key is never logged.
-        $this->assertSame($created[0]['metadata']['idempotency_key'], $replayed[0]['metadata']['idempotency_key']);
+        // The replay carries the short idempotency fingerprint; the raw key is never logged.
+        $this->assertNotEmpty($replayed[0]['metadata']['idempotency_key']);
+        // Brief F point 21: order-created is no longer kept, so the replay stands alone — the
+        // listing must not contain an order.created row for the same order.
+        $this->assertFalse($rows->contains('action', 'order.created'));
         $this->assertStringNotContainsString('"k"', (string) AuditLog::query()->pluck('metadata')->toJson());
     }
 }

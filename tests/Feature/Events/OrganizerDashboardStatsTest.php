@@ -78,7 +78,7 @@ class OrganizerDashboardStatsTest extends TestCase
         $s = $this->stats($fresh);
         $this->assertSame([
             'events_total' => 0, 'events_published' => 0, 'events_draft' => 0, 'events_upcoming' => 0,
-            'orders_paid' => 0, 'tickets_sold' => 0, 'revenue_paid_minor' => 0, 'revenue_currency' => 'BDT',
+            'orders_total' => 0, 'orders_paid' => 0, 'tickets_sold' => 0, 'revenue_paid_minor' => 0, 'revenue_currency' => 'BDT',
             'tickets_admitted' => 0, 'check_in_rate' => null,
         ], $s);
     }

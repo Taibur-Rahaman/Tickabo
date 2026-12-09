@@ -29,6 +29,7 @@ use Illuminate\Validation\ValidationException;
  * on the requests afterwards. This queue closes that gap:
  *
  *  GET  /refund-requests                                  page shell (same pattern as /organizer/history)
+ *  GET  /admin/refund-requests                          Brief F point 14: the same queue inside the admin console
  *  GET  /api/admin/refund-requests                         Super Admin, or Admin with a platform-wide orders.refund grant
  *  GET  /api/organizer/refund-requests                    own events only (orders.refund scope)
  *  POST /api/admin/refund-requests/{id}/approve           executes RefundService::refund() on the order
@@ -55,6 +56,17 @@ final class RefundRequestQueueController
 
     public function page(Request $request): Response
     {
+        return $this->render($request, false);
+    }
+
+    /** Brief F point 14: the same queue inside the admin console (/admin/refund-requests). */
+    public function adminPage(Request $request): Response
+    {
+        return $this->render($request, true);
+    }
+
+    private function render(Request $request, bool $console): Response
+    {
         // Phase 3.6 (OD-037): this page serves two roles, so the nav follows the signed-in user's own area:
         // admin links for a Super Admin/Admin, organizer links for an organizer, never both. Admin is checked
         // first, the same order the page script uses to pick the admin or the organizer list.
@@ -63,6 +75,7 @@ final class RefundRequestQueueController
         return response()->view('refund-queue', [
             'apiBase' => rtrim(url('/api'), '/'),
             'navArea' => $navArea,
+            'console' => $console,
         ])->withHeaders([
             'Content-Security-Policy' => self::CSP,
             'X-Content-Type-Options' => 'nosniff',

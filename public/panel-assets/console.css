@@ -7,6 +7,10 @@
     --primary: var(--tk-primary, #101828); --accent: var(--tk-accent, #6941C6); --accent-soft: var(--tk-accent-soft, #F4F3FF); --bg: var(--tk-bg, #F8FAFC); --surface: var(--tk-surface, #FFFFFF);
     --line: #E4E7EC; --muted: #667085; --good: #067647; --bad: #B42318; --warn: #B54708;
     --good-soft: #ECFDF3; --bad-soft: #FEF3F2; --warn-soft: #FFFAEB;
+    /* Brief F: the queue/editor stylesheets (refund-queue.css, payout-requests.css, homepage.css) were written
+     * against the dark history.css palette; on the light console these four names resolve here instead, so the
+     * same files render on the console without a second copy. */
+    --panel: #FFFFFF; --text: #101828; --used: #B54708; --info: #175CD3;
     --radius: 10px; --radius-sm: 6px; --side: 288px;
     --font: Inter, "Hind Siliguri", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
@@ -74,6 +78,9 @@ label { display: grid; gap: 4px; font-size: .85rem; color: var(--muted); }
 .side-link .count { margin-left: auto; min-width: 22px; padding: 0 7px; border-radius: 999px; background: var(--accent); color: #fff; font-size: .75rem; text-align: center; }
 .side-foot { border-top: 1px solid var(--line); padding: 14px 16px; display: grid; grid-template-columns: 40px 1fr; gap: 10px; align-items: center; }
 .side-foot .actions { grid-column: 1 / -1; }
+/* Brief F point 7: History lives in the organizer sidebar's foot, not in the link list, so the History page
+ * marks that button as the current page; it gets the same lavender highlight as a side link. */
+.side-foot [aria-current="page"] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); font-weight: 600; }
 .avatar { width: 40px; height: 40px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; font-weight: 700; }
 .console-main { min-width: 0; display: flex; flex-direction: column; }
 .topbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 16px; padding: 12px 28px; background: var(--surface); border-bottom: 1px solid var(--line); }
@@ -123,6 +130,8 @@ label { display: grid; gap: 4px; font-size: .85rem; color: var(--muted); }
 .table th { text-align: left; font-size: .72rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600; padding: 10px 12px; border-bottom: 1px solid var(--line); background: var(--bg); }
 .table td { padding: 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
 .table tr:last-child td { border-bottom: 0; }
+/* Brief F point 7: the History table marks approval rows with a green left edge, as the old history page did. */
+.table tr.approval td:first-child { border-left: 3px solid var(--good); }
 .table .sub { display: block; color: var(--muted); font-size: .8rem; }
 .table-card { padding: 0; overflow: hidden; }
 .table-card .table-note { padding: 12px 20px; color: var(--muted); font-size: .85rem; border-top: 1px solid var(--line); }

@@ -28,6 +28,7 @@ final class OrderService
         private readonly TicketIssuer $issuer,
         private readonly ?TicketEmailDelivery $delivery = null, // Task 10; optional so existing constructions keep working
         private readonly ?OrderIdempotency $keys = null, // Task 18; optional for the same reason
+        private readonly ?PlatformFeeResolver $fees = null, // Brief F point 16; optional so existing constructions keep working
     ) {}
 
     /** Statuses in which an order holds, or may still come to hold, its tickets. Used by the complimentary cap. */
@@ -181,11 +182,15 @@ final class OrderService
                     $keyId = $keys->claim($scope, $key['hash'], $key['request']);
                 }
                 $this->enforceComplimentaryCap($buyer, $lines, $types);
+                // Brief F point 16: snapshot the platform fee at placement (OD-029, through the resolver). A
+                // later discount change never rewrites what this order already owes the platform.
+                $feeMinor = ($this->fees ?? app(PlatformFeeResolver::class))->feeFor($event, $total);
                 $order = Order::create($buyer->orderColumns() + [
                     'event_id' => $event->id,
                     'status' => Order::STATUS_PENDING_PAYMENT,
                     'currency' => $currency,
                     'total_minor' => $total,
+                    'platform_fee_minor' => $feeMinor,
                 ]);
                 // Take the inventory row locks FIRST. Inserting order_items earlier would take a shared FK
                 // lock on ticket_types and deadlock against competing buyers' FOR UPDATE.

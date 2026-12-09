@@ -53,6 +53,11 @@ final class OrganizerTicketTypeController
         $type = $this->type($model, $ticketType);
         $max = config('tickabo.orders.max_items_per_order');
         $data = $request->validate([
+            // Brief F point 22(c): a category name CAN be corrected ("Viiip" → "VIP") — the name
+            // is typed once at creation and until now could never be fixed. Renaming is refused
+            // once anything is sold or held: issued tickets read the name live from this row,
+            // so a rename after sales would rewrite tickets already issued.
+            'name' => ['sometimes', 'required', 'string', 'max:100'],
             'price_minor' => ['sometimes', 'required', 'integer', 'min:0', 'max:100000000'], // 0 = complimentary (OD-019)
             'total_quantity' => ['sometimes', 'required', 'integer', 'min:0', 'max:1000000'],
             'max_per_order' => ['sometimes', 'required', 'integer', 'min:1', "max:{$max}"],
@@ -106,6 +111,12 @@ final class OrganizerTicketTypeController
             }
             if (array_key_exists('max_per_order', $data) && $data['max_per_order'] !== $locked->max_per_order) {
                 $terms['max_per_order'] = $data['max_per_order'];
+            }
+            if (array_key_exists('name', $data) && $data['name'] !== $locked->name) {
+                if (($locked->sold_quantity + $locked->reserved_quantity) > 0) {
+                    throw ValidationException::withMessages(['name' => 'A ticket type cannot be renamed after tickets are sold or reserved.']);
+                }
+                $terms['name'] = $data['name'];
             }
             if ($terms) {
                 $changes = array_map(fn ($v) => $v instanceof \DateTimeInterface ? $v->format(DATE_ATOM) : $v, $terms)

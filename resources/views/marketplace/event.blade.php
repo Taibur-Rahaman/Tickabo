@@ -10,6 +10,14 @@
 
 @section('content')
 <main id="event" class="ev" tabindex="-1" data-state="{{ $state }}">
+    {{-- Brief F point 22(a): the hero is an IMAGE, not the purple colour — the event's own header
+         artwork (uploaded by the organizer inside the event, or by an admin), else the site's
+         header picture, else a neutral placeholder tile, never a solid colour block. --}}
+    @if ($hero_image)
+        <div class="ev-hero"><img src="{{ $hero_image }}" alt=""></div>
+    @else
+        <div class="ev-hero ev-hero--none" role="img" aria-label="এই ইভেন্টের কোনো ছবি আপলোড করা হয়নি"></div>
+    @endif
     <div class="wrap ev-grid">
         <header class="ev-head">
             <p><span class="badge badge--{{ $state_class }}">{{ $state_label }}</span></p>
@@ -45,6 +53,8 @@
                                 <span class="badge badge--{{ $type['badge_class'] }}">{{ $type['badge'] }}</span>
                             @endif
                             <span class="ev-type-price">{{ $type['price_text'] }}</span>
+                            {{-- Brief F point 22(c): sold / remaining counts per category. --}}
+                            <span class="ev-type-counts">{{ \App\Modules\Marketplace\Support\Bangla::count($type['sold']) }} বিক্রি হয়েছে · {{ \App\Modules\Marketplace\Support\Bangla::count($type['remaining']) }} বাকি</span>
                         </li>
                     @endforeach
                 </ul>

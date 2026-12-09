@@ -7,32 +7,28 @@
     <title>Tickabo · Home page editor</title>
     {{-- OD-046: the home page editor. Non-secret runtime config only. Every text, image and setting comes from the
          admin API after sign-in (GET /api/admin/homepage); the page itself holds nothing. --}}
+    {{-- Brief F point 18: the editor lives inside the admin console now — the same 20-item grouped
+         sidebar + top bar as the dashboard — instead of the old plain 9-item sidebar. --}}
     <meta name="tickabo-api" content="{{ $apiBase }}">
     @include('panel.session')
-    <link rel="stylesheet" href="/history-assets/history.css">
+    <link rel="stylesheet" href="/panel-assets/console.css">
     <link rel="stylesheet" href="/admin-assets/homepage.css">
-    <link rel="stylesheet" href="/panel-assets/nav.css">
-    <script src="/panel-assets/nav.js" defer></script>
     <script src="/admin-assets/homepage.js" defer></script>
     @include('partials.theme')
 </head>
 <body>
 <header class="bar">
     @include('partials.brand', ['page' => 'Home page editor'])
-    <div id="who" class="muted small"></div>
-    <button id="logoutBtn" class="btn" type="button" hidden>Sign out</button>
+    <div>
+        <a href="/">Home</a>
+        <span id="who" class="muted small"></span>
+        <button id="logoutBtn" class="btn" type="button" hidden>Sign out</button>
+    </div>
 </header>
 
-{{-- Admin nav. Empty for visitors; the server fills it only for a signed-in Super Admin or Admin (nav.js asks for
-     it with the bearer token after sign-in). Admin links only, never another role's. --}}
-<div id="panelNav" data-panel-part class="panel-nav-slot" data-nav-source="server" {{ $navArea === 'admin' ? '' : 'hidden' }}>@if($signedIn)
-    @includeWhen($navArea === 'admin', 'nav.admin')
-@endif
-</div>
+<div id="banner" class="banner" role="status" aria-live="polite" hidden></div>
 
-<div id="banner" class="banner" hidden></div>
-
-<main>
+<main class="shell-main">
     <section id="view-login">
         <h2>Admin sign-in</h2>
         <p class="muted">Sign in with a Super Admin account, or an admin account that has the home page grant.</p>
@@ -45,6 +41,18 @@
     </section>
 
     <section id="view-editor" data-panel-part hidden>@if($signedIn)
+    {{-- The console sidebar is the admin's own nav: it renders only for an admin ($navArea).
+         Anyone else signed in gets the editor markup plain, as the old shell did — never the
+         admin sidebar. --}}
+    @if(($navArea ?? null) === 'admin')
+    <div class="console">
+        @include('panel.admin-sidebar', ['active' => 'homepage'])
+
+        <div class="console-main">
+            @include('panel.admin-topbar')
+
+            <div class="pages">
+    @endif
         <div class="editor-head">
             <div>
                 <h2>Home page</h2>
@@ -68,7 +76,7 @@
                 </label>
                 <span id="textCount" class="muted small"></span>
             </div>
-            <p class="muted small">Every text on the home page has its own field. <b>Reset</b> puts the original wording back. A field marked <i>optional</i> may be left empty, which removes that piece from the page. Commission and platform-charge wording is not accepted: it is never shown on public pages.</p>
+            <p class="muted small">Every text on the home page has its own field. <b>Reset</b> puts the original wording back. A field marked <i>optional</i> may be left empty, which removes that piece from the page. Commission and platform-charge wording is not accepted: it is never shown on public pages. Nothing here saves itself: edit a text, then press <b>Save texts</b> at the bottom of the list.</p>
             <div id="textGroups"></div>
             <div class="savebar" id="textSavebar" hidden>
                 <span id="textDirty" class="small"></span>
@@ -119,6 +127,7 @@
 
             <h3>Featured events</h3>
             <p id="featuredNote" class="muted small"></p>
+            <p id="featuredWarning" role="alert" hidden></p>
             <ol id="featuredList" class="pick-list ordered"></ol>
             <form id="featuredFind" class="toolbar" autocomplete="off">
                 <label class="grow">Add an event (code or title)
@@ -129,6 +138,11 @@
             <ul id="featuredResults" class="pick-list"></ul>
             <div class="actions"><button id="featuredSave" class="btn primary" type="button">Save featured events</button></div>
         </div>
+    @if(($navArea ?? null) === 'admin')
+            </div>
+        </div>
+    </div>
+    @endif
     @endif
     </section>
 </main>

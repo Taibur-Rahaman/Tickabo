@@ -4,6 +4,8 @@ namespace App\Modules\Marketplace\Services;
 
 use App\Modules\Events\Models\Event;
 use App\Modules\Inventory\Models\TicketType;
+use App\Modules\Marketplace\Artwork\ArtworkStore;
+use App\Modules\Marketplace\Services\HomepageContent;
 use App\Modules\Marketplace\Support\Bangla;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
@@ -38,6 +40,14 @@ final class EventPage
             ? $rows->where('state', HomeEventCards::STATE_OPENS_LATER)->min('opens_at')
             : null;
 
+        // Brief F point 23: the event's own state still comes from every category (so the
+        // page can still say when sales open), but the category rows a buyer sees are only
+        // the live ones and the genuinely sold-out ones. A category whose sale has not
+        // started, or has closed, stays hidden. An ended event keeps all its rows, as before.
+        $visible = $ended
+            ? $rows
+            : $rows->filter(fn (array $r) => in_array($r['state'], [HomeEventCards::STATE_ON_SALE, HomeEventCards::STATE_SOLD_OUT], true))->values();
+
         // A started event with a known end still ahead is running, not over; say so instead of "ended".
         $running = $ended && $ends !== null && $ends->gt($now);
 
@@ -55,6 +65,10 @@ final class EventPage
             'code' => $event->public_code,
             'title' => $event->title,
             'venue' => $event->venue,
+            // Brief F point 22(a): the hero is an IMAGE, not the purple colour — the event's
+            // own header artwork when the organizer or an admin uploaded one, else the site's
+            // header picture, else null (the blade renders a neutral placeholder tile).
+            'hero_image' => self::heroImage($event),
             'datetime' => $starts->toIso8601String(),
             'date_text' => self::date($starts),
             'time_text' => Bangla::time($starts),
@@ -66,7 +80,7 @@ final class EventPage
             'state_label' => $stateLabel,
             'state_class' => $stateClass,
             'note' => $note,
-            'types' => $rows->map(fn (array $r) => array_diff_key($r, ['opens_at' => null]))->all(),
+            'types' => $visible->map(fn (array $r) => array_diff_key($r, ['opens_at' => null]))->all(),
             'buyable' => $state === HomeEventCards::STATE_ON_SALE,
             // The checkout page is Task 28's (GET /events/{public_code}/checkout). This page only links to it.
             'checkout_url' => url('/events/'.$event->public_code.'/checkout'),
@@ -82,7 +96,9 @@ final class EventPage
             : null;
 
         $state = match (true) {
-            ! $hasStock => HomeEventCards::STATE_SOLD_OUT,
+            // Genuinely sold out only: no stock AND the window is open. A category with no
+            // stock whose sale has not started yet is "opens later", not sold out (point 23).
+            ! $hasStock && $t->isOnSale() => HomeEventCards::STATE_SOLD_OUT,
             $t->isOnSale() => HomeEventCards::STATE_ON_SALE,
             $opensAt !== null => HomeEventCards::STATE_OPENS_LATER,
             default => HomeEventCards::STATE_CLOSED,
@@ -103,7 +119,20 @@ final class EventPage
             'badge' => $badge,
             'badge_class' => $badgeClass,
             'muted' => ! $ended && $state !== HomeEventCards::STATE_ON_SALE,
+            // Brief F point 22(c): sold / remaining counts, read fresh from the counters.
+            'sold' => (int) $t->sold_quantity,
+            'remaining' => $t->available(),
         ];
+    }
+
+    /** The event's own header artwork, else the site's header picture, else null. */
+    private static function heroImage(Event $event): ?string
+    {
+        if ($event->artwork_header_path) {
+            return ArtworkStore::url($event->public_code, 'header', $event->artwork_header_path);
+        }
+
+        return HomepageContent::siteArtworkUrl('header');
     }
 
     /**

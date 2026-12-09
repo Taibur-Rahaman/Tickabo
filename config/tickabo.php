@@ -111,8 +111,11 @@ return [
                 ['label' => 'Event approvals', 'path' => '/admin/event-approvals'],
                 ['label' => 'Organizer applications', 'path' => '/admin/organizer-applications'],
                 ['label' => 'Home page', 'path' => '/admin/homepage'], // OD-046: the home page editor
-                ['label' => 'Refund requests', 'path' => '/refund-requests'],
-                ['label' => 'Payout requests', 'path' => '/payout-requests'],
+                // Brief F point 14: the queues live inside /admin now (full console shell); the old
+                // top-level pages stay for organizers (/refund-requests) and bookmarks, and move an
+                // admin to these URLs after sign-in.
+                ['label' => 'Refund requests', 'path' => '/admin/refund-requests'],
+                ['label' => 'Payout requests', 'path' => '/admin/payout-requests'],
             ],
         ],
         'customer' => [

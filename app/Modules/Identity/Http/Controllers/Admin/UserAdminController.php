@@ -7,13 +7,16 @@ use App\Modules\Identity\Models\Organizer;
 use App\Modules\Identity\Models\Role;
 use App\Modules\Identity\Models\User;
 use App\Modules\Identity\Models\UserRoleAssignment;
+use App\Modules\Orders\Models\Payment;
 use App\Modules\Identity\Services\AccessControl;
+use App\Modules\Identity\Services\PasswordResetLinkSender;
 use App\Modules\Identity\Services\RoleAssignmentService;
 use App\Modules\Identity\Services\RoleChangeDenied;
 use App\Modules\Identity\Services\ProfilePresenter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Password as PasswordBroker;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -26,6 +29,7 @@ final class UserAdminController
         private readonly RoleAssignmentService $roles,
         private readonly ProfilePresenter $profiles,
         private readonly AuditLogger $audit,
+        private readonly PasswordResetLinkSender $resetSender,
     ) {}
 
     public function index(Request $request): JsonResponse
@@ -57,16 +61,69 @@ final class UserAdminController
         $assignments = UserRoleAssignment::query()->active()->with('role')
             ->whereIn('user_id', collect($page->items())->pluck('id'))->get()->groupBy('user_id');
 
+        // Brief F point 21: failed/succeeded payment counts per user, from the payments table (payments
+        // of that user's own orders) — the Activity log no longer keeps payment-fail/success entries.
+        $paymentCounts = DB::table('payments as p')
+            ->join('orders as o', 'o.id', '=', 'p.order_id')
+            ->whereIn('o.user_id', collect($page->items())->pluck('id'))
+            ->whereIn('p.status', [Payment::STATUS_SUCCEEDED, Payment::STATUS_FAILED])
+            ->selectRaw('o.user_id, p.status, COUNT(*) as n')
+            ->groupBy('o.user_id', 'p.status')->get()
+            ->groupBy('user_id');
+
         return response()->json([
             'data' => collect($page->items())->map(fn (User $u) => [
                 'id' => $u->id, 'name' => $u->name, 'email' => $u->email, 'status' => $u->status,
                 'created_at' => $u->created_at?->toIso8601String(),
+                'payments_failed' => (int) (($paymentCounts[$u->id] ?? collect())->firstWhere('status', Payment::STATUS_FAILED)->n ?? 0),
+                'payments_succeeded' => (int) (($paymentCounts[$u->id] ?? collect())->firstWhere('status', Payment::STATUS_SUCCEEDED)->n ?? 0),
                 'roles' => ($assignments[$u->id] ?? collect())->map(fn ($a) => [
                     'role' => $a->role->key, 'scope_type' => $a->scope_type, 'scope_id' => $a->scope_id,
                 ])->values()->all(),
             ])->all(),
             'meta' => ['current_page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'per_page' => $page->perPage(), 'total' => $page->total()],
+            // Brief F point 12: the per-user "Send password reset" action is Super Admin only; the
+            // page shows the button only when this is true.
+            'actor_is_super_admin' => $this->access->isSuperAdmin($actor),
         ]);
+    }
+
+    /**
+     * Brief F point 12 (PM judgment — the owner did not specify the mechanism): SUPER ADMIN only,
+     * per-user "Send password reset" on the Users page. It sends the STANDARD password-reset email
+     * to that user (same flow and same link as forgot-password, through PasswordResetLinkSender)
+     * and logs the action in the audit log. The admin does NOT learn or set the user's password:
+     * the user picks their own new password from the emailed link. A suspended account gets no
+     * email and no usable token (same rule as forgot-password).
+     */
+    public function resetPassword(Request $request, string $user): JsonResponse
+    {
+        abort_unless(Str::isUuid($user), 404);
+        $target = User::query()->findOrFail($user);
+        $actor = $request->user();
+
+        if (! $this->access->isSuperAdmin($actor)) {
+            $this->audit->record('admin.password_reset_sent', 'denied', $actor->id, 'user', $target->id, ['reason' => 'super_admin_required']);
+
+            return response()->json(['message' => 'Forbidden.'], 403);
+        }
+        if (! $target->isActive()) {
+            $this->audit->record('admin.password_reset_sent', 'failure', $actor->id, 'user', $target->id, ['reason' => 'inactive']);
+
+            return response()->json(['message' => 'This account is suspended, so no reset email was sent.'], 422);
+        }
+
+        PasswordBroker::broker()->sendResetLink(['email' => $target->email], function (User $user, string $token) {
+            if (! $user->isActive()) {
+                PasswordBroker::broker()->deleteToken($user);
+
+                return;
+            }
+            $this->resetSender->send($user, $this->resetSender->link($user->email, $token));
+        });
+        $this->audit->record('admin.password_reset_sent', 'success', $actor->id, 'user', $target->id, ['email' => $target->email]);
+
+        return response()->json(['message' => 'A password reset email has been sent to '.$target->email.'.']);
     }
 
     /**

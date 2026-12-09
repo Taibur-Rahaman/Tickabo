@@ -84,7 +84,9 @@
                 $('statusNote').textContent = 'Your organizer request is waiting for the Tickabo team. Attach your ID proof below so they can check it.';
                 form.hidden = false;
             } else {
-                $('statusNote').textContent = 'Your application is waiting for the Tickabo team to check it. They will contact you.';
+                // Brief F point 10b: say the re-submit rule in the UI instead of silently hiding
+                // the form — a pending application with proof already sent cannot be sent again.
+                $('statusNote').textContent = 'Submitted — your application is waiting for the Tickabo team to check it. They will contact you. You have already submitted your ID proof; it cannot be sent again while this application is waiting.';
                 form.hidden = true;
             }
         } else {
@@ -127,8 +129,8 @@
 
     // PATCH-13: the server answered 401, so this token is dead everywhere: drop it from the shared session too.
     function expiredOut() {
-        TickaboSession.expired(S.token);
-        signedOut(TickaboSession.refusal(401));
+        if (window.TickaboSession) TickaboSession.expired(S.token);
+        signedOut(window.TickaboSession ? TickaboSession.refusal(401) : 'Your sign-in expired. Please sign in again.');
     }
 
     function signedOut(msg) {
@@ -149,10 +151,38 @@
             S.token = null;
             const r = await api('/auth/login', { method: 'POST', body: { email, password, portal: (window.TickaboSession && TickaboSession.portal ? TickaboSession.portal() : 'customer'), token_name: 'organizer-application' } });
             if (r.status !== 200) return banner(r.status === 429 ? 'Too many attempts. Wait a minute.' : (r.status === 403 && r.data && r.data.message ? r.data.message : 'Sign-in failed.'), 'bad');
+            if (!window.TickaboSession) {
+                // Brief F point 10f: the sign-in button must never go dead because the shared session
+                // script did not load — fall back to a direct mount with the fresh token.
+                const m = await mountFallback(r.data.token);
+                if (m) return enter(r.data.token);
+                return banner('The sign-in session could not load. Reload the page and try again.', 'bad');
+            }
             const s = await TickaboSession.adopt(r.data);
             if (s.status !== 200) return signedOut(TickaboSession.refusal(s.status));
             await enter(s.token);
         } catch (e) { banner('No connection.', 'warn'); }
+    }
+
+    // Minimal mount without session.js: fetch this page with the token and move the signed-in
+    // sections into the shell, exactly as the session script's mount does.
+    async function mountFallback(token) {
+        try {
+            const res = await fetch(location.pathname + location.search, {
+                headers: { Accept: 'text/html', Authorization: 'Bearer ' + token },
+                credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
+            });
+            if (!res.ok) return false;
+            const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
+            if (((doc.querySelector('meta[name="tickabo-session"]') || {}).content || '') !== 'signed-in') return false;
+            document.querySelectorAll('[data-panel-part]').forEach((el) => {
+                const src = el.id ? doc.getElementById(el.id) : null;
+                if (src) el.replaceChildren(...Array.from(src.childNodes, (n) => document.importNode(n, true)));
+            });
+            const form = $('uploadForm');
+            if (form) form.addEventListener('submit', submit);
+            return true;
+        } catch (e) { return false; }
     }
 
     async function enter(token) {
@@ -170,18 +200,23 @@
 
     async function logout() {
         S.token = null;
-        await TickaboSession.signOut(); // revokes the token on the server, forgets it, signs out the other tabs
+        if (window.TickaboSession) await TickaboSession.signOut(); // revokes the token on the server, forgets it, signs out the other tabs
         signedOut();
     }
 
     // The panel's elements arrive with the mount (they are not in the login shell): wire them each time.
-    TickaboSession.onMount(() => {
-        $('uploadForm').addEventListener('submit', submit);
-    });
+    // Brief F point 10f: guard the session object — if session.js did not load, this script must
+    // still wire the sign-in form below instead of dying on a ReferenceError (dead Sign-in button).
+    if (window.TickaboSession) {
+        TickaboSession.onMount(() => {
+            $('uploadForm').addEventListener('submit', submit);
+        });
+    }
 
     document.addEventListener('DOMContentLoaded', () => {
         $('loginForm').addEventListener('submit', login);
         $('logoutBtn').addEventListener('click', logout);
-        TickaboSession.start(enter, signedOut);
+        if (window.TickaboSession) TickaboSession.start(enter, signedOut);
+        else signedOut('');
     });
 })();

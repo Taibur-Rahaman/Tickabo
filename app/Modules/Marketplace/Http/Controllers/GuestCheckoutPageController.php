@@ -42,17 +42,36 @@ final class GuestCheckoutPageController
         $cap = (int) config('tickabo.orders.max_items_per_order');
 
         // The same rows GET /api/events/{code}/ticket-types exposes: active types, cheapest first.
+        // Brief F point 23: a category that is not live stays hidden here too — only a genuinely
+        // sold-out one is shown. An event that is over keeps all its rows, as on the event page.
         $types = TicketType::query()->where('event_id', $event->id)->where('status', TicketType::STATUS_ON_SALE)
             ->orderBy('price_minor')->orderBy('id')->get()
             ->map(function (TicketType $t) use ($tz, $over, $cap) {
                 $available = $t->available();
+                // Genuinely sold out only: no stock AND the window is open. No stock before the
+                // window opens is "later", not sold out (point 23).
+                $soldOut = $available <= 0 && $t->isOnSale();
                 [$state, $label] = match (true) {
                     $over => ['closed', 'বিক্রি বন্ধ'],
-                    $available <= 0 => ['sold-out', 'সব টিকিট শেষ'],
+                    $soldOut => ['sold-out', 'সব টিকিট শেষ'],
                     $t->isOnSale() => ['on-sale', 'টিকিট পাওয়া যাচ্ছে'],
                     $t->sale_starts_at !== null && $t->sale_starts_at->isFuture() => ['later', 'বিক্রি শুরু '.Bangla::dayMonth(CarbonImmutable::instance($t->sale_starts_at)->setTimezone($tz))],
                     default => ['closed', 'বিক্রি বন্ধ'],
                 };
+
+                // Brief F point 22(c): the per-category max IS the category's own max_per_order,
+                // capped by what is left and by the platform per-order cap — and the page says
+                // which of the three is binding, so the limits are no longer unexplained.
+                $max = 0;
+                $maxReason = null;
+                if ($state === 'on-sale') {
+                    $max = max(0, min($t->max_per_order, $available, $cap));
+                    $maxReason = match (true) {
+                        $available <= $t->max_per_order && $available <= $cap => 'stock',
+                        $cap <= $t->max_per_order => 'order',
+                        default => 'category',
+                    };
+                }
 
                 return [
                     'id' => $t->id,
@@ -62,9 +81,13 @@ final class GuestCheckoutPageController
                     'state' => $state,
                     'state_label' => $label,
                     'buyable' => $state === 'on-sale',
-                    'max' => $state === 'on-sale' ? max(0, min($t->max_per_order, $available, $cap)) : 0,
+                    'max' => $max,
+                    'max_reason' => $maxReason,
+                    'max_per_order' => (int) $t->max_per_order,
+                    'sold' => (int) $t->sold_quantity,
+                    'remaining' => $available,
                 ];
-            })->all();
+            })->filter(fn (array $t) => $over || in_array($t['state'], ['on-sale', 'sold-out'], true))->values()->all();
 
         // Task 27 (OD-034): only the gateways this event offers; none offered and no legacy driver = no paid checkout
         // (free types can still be taken). No silent fallback to another gateway.

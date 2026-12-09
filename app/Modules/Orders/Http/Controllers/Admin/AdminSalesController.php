@@ -11,6 +11,7 @@ use App\Modules\Orders\Services\SalesReadModel;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
 
 /**
@@ -24,6 +25,10 @@ use Illuminate\Validation\Rule;
  *                               carries organizer_totals: per-organizer order count, paid orders, paid gross and
  *                               ticket count over the same status/search filters (before the organizer filter),
  *                               so the admin sees each organizer's totals separately.
+ *                               Brief F point 13: ?event_id= one event and ?from=/?to= (dates, UTC days) narrow
+ *                               the rows further; `summary` is the same four numbers over the EXACT row set the
+ *                               call returns (after every filter), so the summary can never disagree with the
+ *                               rows the way organizer_totals could once an organizer was picked.
  *  GET /api/admin/analytics    (Brief E follow-up items 3-4) ?view=event|organizer, platform-wide orders.view grant.
  *                               Event view: per event tickets sold, revenue (paid orders only), check-ins and gate
  *                               usage. Organizer view: per organizer events, tickets sold, revenue, check-ins.
@@ -53,6 +58,9 @@ final class AdminSalesController
             'status' => ['nullable', Rule::in([Order::STATUS_PENDING_PAYMENT, Order::STATUS_PAID, Order::STATUS_PAYMENT_FAILED, Order::STATUS_EXPIRED, Order::STATUS_PAYMENT_REVIEW, Order::STATUS_CANCELLED, Order::STATUS_REFUNDED])],
             'q' => ['nullable', 'string', 'max:20'],
             'organizer_id' => ['nullable', 'uuid', Rule::exists('organizers', 'id')],
+            'event_id' => ['nullable', 'uuid', Rule::exists('events', 'id')],
+            'from' => ['nullable', 'date'],
+            'to' => ['nullable', 'date'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
         $query = $this->sales->ordersQuery(null);
@@ -70,11 +78,24 @@ final class AdminSalesController
         if (! empty($data['organizer_id'])) {
             $query->where('e.organizer_id', $data['organizer_id']);
         }
+        if (! empty($data['event_id'])) {
+            $query->where('o.event_id', $data['event_id']);
+        }
+        if (! empty($data['from'])) {
+            $query->where('o.created_at', '>=', self::dateBound($data['from'], false));
+        }
+        if (! empty($data['to'])) {
+            $query->where('o.created_at', '<=', self::dateBound($data['to'], true));
+        }
+        // Brief F point 13: the summary is computed from this exact filtered query, so it always
+        // matches the rows below it — whatever filters are on.
+        $summary = $this->sales->ordersSummary(clone $query);
         $page = $query->paginate($data['per_page'] ?? 25);
 
         return response()->json([
             'data' => collect($page->items())->map(fn ($r) => SalesReadModel::presentOrder($r))->all(),
             'organizer_totals' => $totals,
+            'summary' => $summary,
             'meta' => $this->meta($page),
         ]);
     }
@@ -182,5 +203,20 @@ final class AdminSalesController
     private function meta(LengthAwarePaginator $page): array
     {
         return ['current_page' => $page->currentPage(), 'last_page' => $page->lastPage(), 'per_page' => $page->perPage(), 'total' => $page->total()];
+    }
+
+    /**
+     * A date filter bound: a date-only value covers that whole UTC day (the same convention
+     * ActivityQuery uses for audit dates); a datetime with an offset is converted to UTC.
+     */
+    private static function dateBound(string $value, bool $end): string
+    {
+        $dateOnly = (bool) preg_match('/^\d{4}-\d{2}-\d{2}$/', $value);
+        $at = $dateOnly ? Carbon::parse($value, 'UTC') : \App\Support\Utc::parse($value);
+        if ($dateOnly) {
+            $at = $end ? $at->endOfDay() : $at->startOfDay();
+        }
+
+        return $at->format('Y-m-d H:i:s');
     }
 }

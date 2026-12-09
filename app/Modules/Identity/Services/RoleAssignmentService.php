@@ -37,15 +37,20 @@ final class RoleAssignmentService
 
     /**
      * @param  list<string>  $permissions  only for role=admin
+     * @param  bool  $allowSelf  only for the organizer-application approval path: approving an application
+     *                           grants the organizer role as the decision's consequence, even when the
+     *                           approving admin IS the applicant (Brief F point 10c — a Super Admin approving
+     *                           their own application was refused as a self-change). Every other caller keeps
+     *                           the no-self-change rule.
      * @return string assigned | already_assigned | revoked
      *
      * @throws RoleChangeDenied|ValidationException
      */
-    public function change(User $actor, User $target, string $action, string $roleKey, ?string $organizerId, array $permissions = []): string
+    public function change(User $actor, User $target, string $action, string $roleKey, ?string $organizerId, array $permissions = [], bool $allowSelf = false): string
     {
         $scopeType = $roleKey === Role::ORGANIZER ? UserRoleAssignment::SCOPE_ORGANIZER : null;
         $this->validateShape($roleKey, $organizerId, $permissions);
-        $this->authorize($actor, $target, $roleKey, $organizerId);
+        $this->authorize($actor, $target, $roleKey, $organizerId, $allowSelf);
 
         $roleId = Role::idFor($roleKey);
         $outcome = DB::transaction(function () use ($actor, $target, $action, $roleId, $scopeType, $organizerId, $permissions) {
@@ -112,9 +117,9 @@ final class RoleAssignmentService
         }
     }
 
-    private function authorize(User $actor, User $target, string $roleKey, ?string $organizerId): void
+    private function authorize(User $actor, User $target, string $roleKey, ?string $organizerId, bool $allowSelf = false): void
     {
-        if (hash_equals($actor->id, $target->id)) {
+        if (! $allowSelf && hash_equals($actor->id, $target->id)) {
             throw new RoleChangeDenied('self_change');
         }
         $actorIsSuper = $this->access->isSuperAdmin($actor);

@@ -122,10 +122,22 @@
         }
         function succeed(email) {
             inputs.password.value = '';
+            hideExisting();
             form.hidden = true;
             done.querySelector('[data-signup-email]').textContent = email;
             done.hidden = false;
             done.focus();
+        }
+
+        // Brief F point 10b: a duplicate-email sign-up must not dead-end — show the next step
+        // (sign in with the existing account, check the application on /organizer-application).
+        function showExisting() {
+            var panel = document.querySelector('[data-signup-existing]');
+            if (panel) { panel.hidden = false; panel.focus(); }
+        }
+        function hideExisting() {
+            var panel = document.querySelector('[data-signup-existing]');
+            if (panel) panel.hidden = true;
         }
 
         // Name, email and password, plus the organizer-signup flag: the registration API files a pending
@@ -157,6 +169,7 @@
             event.preventDefault();
             if (busy) return;
             clearErrors();
+            hideExisting();
             var data = payload();
             var problems = localProblems(data);
             if (problems.length) { failFields(problems); return; }
@@ -185,7 +198,7 @@
                     var fields = serverProblems(reply.json.errors);
                     if (fields.length) { failFields(fields); return; }
                 }
-                if (reply.status === 422) { fail(copy.msgRefused); return; }
+                if (reply.status === 422) { fail(copy.msgRefused); showExisting(); return; }
                 if (reply.status === 429) { fail(copy.msgThrottled.replace('{n}', bnNumber(parseInt(reply.json.retry_after, 10) || 60))); return; }
                 fail(copy.msgServer);
             }, function () {

@@ -28,11 +28,14 @@ class Event extends Model
 
     protected $attributes = ['status' => self::STATUS_DRAFT, 'timezone' => 'Asia/Dhaka', 'validation_grace_minutes' => self::DEFAULT_VALIDATION_GRACE_MINUTES];
 
-    protected $fillable = ['organizer_id', 'title', 'venue', 'timezone', 'starts_at', 'ends_at', 'validation_grace_minutes', 'status', 'created_by', 'category'];
+    protected $fillable = ['organizer_id', 'title', 'venue', 'timezone', 'starts_at', 'ends_at', 'validation_grace_minutes', 'status', 'created_by', 'category',
+        // Brief F point 16: per-event platform-fee discount (admin only, never public). Null on both = default 10%.
+        'platform_fee_percent_override', 'platform_fee_discount_amount_minor'];
 
     protected function casts(): array
     {
-        return ['starts_at' => 'datetime', 'ends_at' => 'datetime', 'validation_grace_minutes' => 'integer', 'ticket_theme_colors' => 'array'];
+        return ['starts_at' => 'datetime', 'ends_at' => 'datetime', 'validation_grace_minutes' => 'integer', 'ticket_theme_colors' => 'array',
+            'platform_fee_percent_override' => 'decimal:2', 'platform_fee_discount_amount_minor' => 'integer'];
     }
 
     protected static function booted(): void

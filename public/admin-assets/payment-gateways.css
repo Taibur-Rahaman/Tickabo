@@ -1,8 +1,14 @@
 /* Tickabo payment-gateway panel (Task 27). Builds on history-assets/history.css. */
 .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
-fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 8px; background: var(--panel); }
-legend { font-weight: 700; padding: 0 4px; }
+fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 8px; background: var(--panel); min-width: 0; }
+/* Brief F 17(c): the "Sandbox/Live credentials <host>" legends ran past the card edge and clipped the border.
+   The legend now wraps inside the card instead of overflowing it. */
+legend { font-weight: 700; padding: 0 4px; max-width: calc(100% - 8px); overflow-wrap: anywhere; }
 fieldset label { display: grid; gap: 4px; font-size: .85rem; color: var(--muted); }
+/* Brief F 17(c): the "(set, db)" / masked-dots status used to wrap onto its own line, detached from its field.
+   Label + status now sit on one flex row and the status itself never breaks mid-text. */
+.cred-label { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.cred-label .muted { white-space: nowrap; }
 fieldset label.check { display: flex; gap: 8px; align-items: center; color: var(--text); }
 .grid .actions { display: flex; gap: 8px; flex-wrap: wrap; grid-column: 1 / -1; }
 #testResult { grid-column: 1 / -1; }

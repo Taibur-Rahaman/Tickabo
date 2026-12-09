@@ -1,4 +1,14 @@
-/* Tickabo organizer application page. Builds on history-assets/history.css. */
+/* Tickabo organizer application page. Builds on history-assets/history.css.
+ * Brief F point 9: the form used to be a narrow 360px stack left-aligned in a 1200px main, with
+ * empty space to its right and below, and the dropdown could overflow the card at small widths.
+ * The page is now a centred two-column layout (status + form beside process + rules) that
+ * collapses to one column on phone widths, and every input fills its card. */
+.apply-wrap { max-width: 960px; margin: 0 auto; }
+.apply-grid { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 16px; align-items: start; }
+.apply-main .stack { max-width: none; }
+.apply-form .input, .apply-form select { width: 100%; min-width: 0; }
+.apply-side .card h3 { margin: 0 0 4px; }
+.steps, .rules { margin: 8px 0 0; padding-left: 20px; display: grid; gap: 6px; }
 .card { border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin: 12px 0; background: var(--panel); }
 .status-pending { color: var(--used); font-weight: 700; }
 .status-approved { color: var(--good); font-weight: 700; }
@@ -7,3 +17,7 @@
 .kv > div { display: grid; grid-template-columns: 140px 1fr; gap: 12px; }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; }
+@media (max-width: 720px) {
+    .apply-grid { grid-template-columns: minmax(0, 1fr); }
+    .kv > div { grid-template-columns: 110px 1fr; gap: 8px; }
+}
