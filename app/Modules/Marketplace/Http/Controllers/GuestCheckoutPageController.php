@@ -30,7 +30,7 @@ final class GuestCheckoutPageController
 
     public function __construct(private readonly EventGatewaySelection $gateways) {}
 
-    public function checkout(string $code): Response
+    public function checkout(Request $request, string $code): Response
     {
         abort_unless(PublicCode::isValid('EV', 6, $code), 404);
         // Same visibility rule as GET /api/events/{code}: published events only. Anything else looks like no event.
@@ -118,6 +118,8 @@ final class GuestCheckoutPageController
             'no_payment' => ! $over && $buyable !== [] && $pickable === [],
             'gateways' => $offered,
             'can_pay' => $canPay,
+            // §P: a failed payment returns the customer here; only this exact value ever shows a notice.
+            'payment' => $request->query('payment') === 'failed' ? 'failed' : null,
         ]);
     }
 
@@ -125,10 +127,15 @@ final class GuestCheckoutPageController
     {
         // Only a well-formed order code is echoed back (from the ticket email's link). The email is never in a URL.
         $code = strtoupper(trim((string) $request->query('code', '')));
+        // §P: the post-payment redirect lands here with a notice (paid / review / unknown).
+        // Only these exact values ever show one; anything else is ignored.
+        $payment = $request->query('payment');
+        $payment = in_array($payment, ['paid', 'review', 'unknown'], true) ? $payment : null;
 
         return $this->page('marketplace.lookup', [
             'title' => 'আপনার টিকিট খুঁজুন | Tickabo',
             'code' => PublicCode::isValid('OR', 10, $code) ? $code : '',
+            'payment' => $payment,
         ]);
     }
 

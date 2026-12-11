@@ -258,6 +258,24 @@ class PaymentGatewayLiveTest extends TestCase
         $this->assertStringContainsString('max-width: calc(100% - 8px)', $css);
     }
 
+    // --------------------------------------------------------------- Brief G item 19 (§L.1): the live test must be
+    // labelled on the page with exactly what it checks — read-only live-host reachability + live merchant id,
+    // no password check, no charge, no mode change — so an admin knows what a pass does and does not prove.
+
+    public function test_gateway_page_labels_what_the_live_test_checks(): void
+    {
+        $blade = file_get_contents(resource_path('views/admin-payment-gateways.blade.php'));
+        $this->assertStringContainsString('id="liveTestNote"', $blade);
+        $this->assertStringContainsString('aria-describedby="liveTestNote"', $blade);
+        $this->assertStringContainsString('read-only', $blade);
+        $this->assertStringContainsString('transaction-status lookup against the live host', $blade);
+        $this->assertStringContainsString('accepts the live merchant', $blade);
+        $this->assertStringContainsString('does not check the live password', $blade);
+        $this->assertStringContainsString('never charges anything', $blade);
+        $this->assertStringContainsString('never changes the mode', $blade);
+        $this->assertStringContainsString('button stays', $blade);
+    }
+
     public function test_fee_panel_has_the_per_event_discount_form(): void
     {
         $blade = file_get_contents(resource_path('views/admin-dashboard.blade.php'));

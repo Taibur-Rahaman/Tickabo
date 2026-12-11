@@ -46,10 +46,12 @@ final class TicketRenderer
      * the SAMPLE fields only — holder, phone, Ticket ID, Order ID, the displayed date & venue and the
      * class pill label. Nothing is stored and no real ticket is ever touched: a real ticket's name/phone/
      * numbers come from the buyer and the order, and this preview is the only place the overrides render.
-     * Season, tagline and artists have no slot on a real ticket, so they have no override either.
+     * Brief G item 4 (§D): season, tagline and artists ARE offered as preview-only sample fields too
+     * (the demo overlays them on the artwork); a real ticket has no such data on the event, so it
+     * renders them only when present — for now that is the preview alone.
      *
      * @param  array{banner?: ?string, background?: ?string}  $images
-     * @param  array{name?: string, phone?: string, ticket?: string, order?: string, date?: string, class?: string}  $overrides
+     * @param  array{name?: string, phone?: string, ticket?: string, order?: string, date?: string, class?: string, season?: string, tagline?: string, artists?: string}  $overrides
      */
     public function preview(Event $event, ?string $class = null, array $images = [], array $overrides = []): string
     {
@@ -62,12 +64,25 @@ final class TicketRenderer
             'ticket_type' => $class, 'price' => '৳1,500', 'holder' => 'Sample Holder', 'phone' => '01XXXXXXXXX', 'code' => 'TK-PREVIEW00',
             'order_code' => 'OR-PREVIEW00', 'event_code' => $event->public_code ?? 'EV-DRAFT', 'notice' => 'Preview: this QR is not a ticket.',
             'terms' => self::termLines($event),
+            // Brief G item 4 (§D): the demo's Sample Fest header lines, preview-only sample values —
+            // the same pattern as 'Sample Holder' / 'TK-PREVIEW00' above. A real event carries none of
+            // these, so a real ticket omits the lines (see details()).
+            'season' => 'SEASON 01', 'tagline' => 'A night under the lights', 'artists' => 'Artist One • Artist Two',
+            'date_short' => $this->shortWhen($event->starts_at, $event->timezone),
+            // One sample ticket: "1 of 1" — the numbering rule, not the demo's "1 of 2" (that order
+            // really had two tickets; this preview has one).
+            'ticket_index' => 1, 'ticket_total' => 1,
         ];
         // Preview-only overrides (Studio Ticket-info panel): an empty string means "keep the sample".
-        foreach (['name' => 'holder', 'phone' => 'phone', 'ticket' => 'code', 'order' => 'order_code', 'date' => 'starts_at'] as $from => $to) {
+        foreach (['name' => 'holder', 'phone' => 'phone', 'ticket' => 'code', 'order' => 'order_code', 'date' => 'starts_at',
+            'season' => 'season', 'tagline' => 'tagline', 'artists' => 'artists'] as $from => $to) {
             if (isset($overrides[$from]) && trim((string) $overrides[$from]) !== '') {
                 $sample[$to] = trim((string) $overrides[$from]);
             }
+        }
+        // A parseable sample date also re-dates the header pill; free text keeps the event's short date.
+        if (isset($overrides['date']) && trim((string) $overrides['date']) !== '') {
+            $sample['date_short'] = $this->shortWhen($overrides['date'], $event->timezone) ?? $sample['date_short'];
         }
         // The class pill label only — the design lookup above still uses the real category name.
         if (isset($overrides['class']) && trim((string) $overrides['class']) !== '') {
@@ -86,7 +101,7 @@ final class TicketRenderer
      * Only the `sample_*` keys are read; anything else in the query is ignored. An absent or empty
      * value means "keep the sample default". Never saved, never rendered on a real ticket.
      *
-     * @return array{name?: string, phone?: string, ticket?: string, order?: string, date?: string, class?: string}
+     * @return array{name?: string, phone?: string, ticket?: string, order?: string, date?: string, class?: string, season?: string, tagline?: string, artists?: string}
      */
     public static function sampleOverrides(Request $request): array
     {
@@ -97,10 +112,14 @@ final class TicketRenderer
             'sample_order' => ['nullable', 'string', 'max:30'],
             'sample_date' => ['nullable', 'string', 'max:120'],
             'sample_class' => ['nullable', 'string', 'max:60'],
+            'sample_season' => ['nullable', 'string', 'max:60'],
+            'sample_tagline' => ['nullable', 'string', 'max:120'],
+            'sample_artists' => ['nullable', 'string', 'max:120'],
         ])->validate();
 
         $out = [];
-        foreach (['name' => 'sample_name', 'phone' => 'sample_phone', 'ticket' => 'sample_ticket', 'order' => 'sample_order', 'date' => 'sample_date', 'class' => 'sample_class'] as $to => $from) {
+        foreach (['name' => 'sample_name', 'phone' => 'sample_phone', 'ticket' => 'sample_ticket', 'order' => 'sample_order', 'date' => 'sample_date', 'class' => 'sample_class',
+            'season' => 'sample_season', 'tagline' => 'sample_tagline', 'artists' => 'sample_artists'] as $to => $from) {
             if (isset($data[$from]) && trim((string) $data[$from]) !== '') {
                 $out[$to] = trim((string) $data[$from]);
             }
@@ -155,10 +174,26 @@ final class TicketRenderer
             default => $event->status === Event::STATUS_CANCELLED ? 'This event has been cancelled.' : null,
         };
 
+        // Brief G item 4 (§D): the header date pill shows the SHORT date ("19 DEC • 2026", no time or
+        // timezone — the full date stays in the detail grid and footer). Season / tagline / artists
+        // have no columns on the event, so a real ticket carries none of them: the header renders
+        // those lines only when present (the Studio preview supplies sample values). The N-of-M
+        // numbering is this ticket's position among its order's tickets, in the same order the
+        // entry pass lists them (order_item, sequence).
+        $orderTickets = DB::table('tickets')->where('order_id', $ticket->order_id)
+            ->orderBy('order_item_id')->orderBy('sequence')->orderBy('id')->pluck('id')->all();
+        $position = array_search($ticket->id, $orderTickets, true);
+
         return [
             'event_title' => $event->title,
             'venue' => $event->venue,
             'starts_at' => $this->when($event->starts_at, $event->timezone),
+            'date_short' => $this->shortWhen($event->starts_at, $event->timezone) ?? '',
+            'season' => null,
+            'tagline' => null,
+            'artists' => null,
+            'ticket_index' => $position === false ? 1 : $position + 1,
+            'ticket_total' => max(1, count($orderTickets)),
             'ticket_type' => $r->type,
             'price' => self::price((int) $r->unit_price_minor, (string) $r->currency, (bool) $r->is_complimentary),
             'holder' => $r->holder,
@@ -187,6 +222,22 @@ final class TicketRenderer
     private function when($at, ?string $tz): string
     {
         return Carbon::parse($at)->setTimezone($tz ?: 'Asia/Dhaka')->format('D j M Y, g:i A').' ('.($tz ?: 'Asia/Dhaka').')';
+    }
+
+    /**
+     * Brief G item 4 (§D): the header date pill — short date only, demo shape "SEP 26 • 2026"
+     * (no time, no timezone). Null when the value does not parse (a free-text preview override),
+     * so the caller can keep the event's short date instead. Never throws.
+     */
+    private function shortWhen(mixed $at, ?string $tz): ?string
+    {
+        try {
+            $d = Carbon::parse($at)->setTimezone($tz ?: 'Asia/Dhaka');
+        } catch (\Throwable) {
+            return null;
+        }
+
+        return mb_strtoupper($d->format('M j').' • '.$d->format('Y'));
     }
 
     private function html(array $ticket, array $theme, ?string $banner, ?string $background, ?string $qrValue, string $qrFormat): string

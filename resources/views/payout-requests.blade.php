@@ -23,12 +23,18 @@
     <script src="/payout-assets/payout-requests.js" defer></script>
     @include('partials.theme')
 </head>
-<body>
+<body{!! ($console ?? false) ? ' class="console-on"' : '' !!}>
+{{-- Brief G item 16 (§J): on the /admin console pages the public header is gone and the admin shell
+     is full-width from the first paint — the same shell as /admin. The class is server-rendered
+     (not left to the page script) because the live defect was exactly that the script-driven
+     switch never took effect: the whole console sat squeezed in the 480px login shell. --}}
+@if(!($console ?? false))
 <header class="bar">
     @include('partials.brand', ['page' => 'Payout requests'])
     <div id="who" class="muted small"></div>
     <button id="logoutBtn" class="btn" type="button" hidden>Sign out</button>
 </header>
+@endif
 
 <div id="banner" class="banner" hidden></div>
 

@@ -59,6 +59,39 @@
     // replaces the category name on the pill — a real ticket never has one.
     $classLabel = strtoupper($ticket['class_label'] ?? $t['class'] ?? $ticket['ticket_type']);
     $holderLine = $ticket['holder'] . (!empty($ticket['phone']) ? ' · ' . $ticket['phone'] : '');
+    // Brief G item 4 (§D): header overlay data — the short date for the pill, the N-of-M
+    // numbering, and season / tagline / artists, which render only when present (a real ticket
+    // has none of them yet — no such columns on the event; the Studio preview supplies sample
+    // values). The overlay HTML itself is built below, once $headerFg is known.
+    $dateShort = $ticket['date_short'] ?? '';
+    $season = $ticket['season'] ?? null;
+    $tagline = $ticket['tagline'] ?? null;
+    $artists = $ticket['artists'] ?? null;
+    $ticketIndex = max(1, (int) ($ticket['ticket_index'] ?? 1));
+    $ticketTotal = max(1, (int) ($ticket['ticket_total'] ?? 1));
+    // Brief G item 4 (§D): the stub's decorative barcode — black bars on a white card, drawn from
+    // the ticket code with the same rule as the PDF renderer (EntryPassPdfRenderer::barcode): the
+    // QR is what admits anyone. Bars stop before the card overflows.
+    $barcodeHtml = '';
+    if ($layout === 'stub') {
+        $bars = '';
+        $cursor = 0;
+        $codeChars = str_split($ticket['code'] !== '' ? (string) $ticket['code'] : 'X');
+        $i = 0;
+        while ($cursor < 56 && $i < 64) {
+            $c = ord($codeChars[$i % count($codeChars)]);
+            $w = 1 + ($c % 3);
+            if ($cursor + $w > 56) {
+                break;
+            }
+            $bars .= '<span style="display:inline-block;width:'.$w.'px;height:26px;background:#000000;"></span>';
+            $gap = 1 + (($c >> 2) % 2);
+            $bars .= '<span style="display:inline-block;width:'.$gap.'px;height:26px;"></span>';
+            $cursor += $w + $gap;
+            $i++;
+        }
+        $barcodeHtml = $bars;
+    }
     // FINAL A4 TICKET SPEC (owner 2026-11-28 ~09:10 +06, authoritative): layer 1 is the full-page
     // background image — it covers the ENTIRE page, never a narrow container in the middle, never
     // covered by a solid panel. The ticket table spans the usable width (~190 mm on A4: 210 mm
@@ -83,6 +116,27 @@
     // Header-text tone (demo: Text tone Auto / light / dark): an explicit light/dark tone uses the
     // banner-aware header text colour; Auto keeps the gradient-derived colour as before.
     $headerFg = in_array($t['display_options']['header_text_tone'] ?? 'auto', ['light', 'dark'], true) ? ($t['text_color_on_header'] ?? $onGrad) : $onGrad;
+    // Brief G item 4 (§D): the header overlay — title, season, tagline, artists and date pill ON
+    // the artwork (demo shape), one string so the stub and banner layouts render the same lines.
+    // The overlay sits in a fixed 180px artwork slot, so the separate title band below the artwork
+    // is gone and the header is the artwork only.
+    $headTitleSize = $layout === 'stub' ? 30 : 32;
+    $headOverlay = '<div style="'.$titleStyle.'font-size:'.$headTitleSize.'px;line-height:1.15;">'.e($ticket['event_title']).'</div>';
+    if (! empty($season)) {
+        $headOverlay .= '<div style="font-size:12px;letter-spacing:5px;text-transform:uppercase;margin-top:6px;">'.e($season).'</div>';
+    }
+    if (! empty($tagline)) {
+        $headOverlay .= '<div style="font-family:Georgia,\'Times New Roman\',serif;font-size:15px;margin-top:6px;">'.e($tagline).'</div>';
+    }
+    if (! empty($artists)) {
+        $headOverlay .= '<div style="font-size:12px;margin-top:4px;opacity:0.85;">with</div>';
+        $headOverlay .= '<div style="font-family:Georgia,\'Times New Roman\',serif;font-style:italic;font-size:15px;">'.e($artists).'</div>';
+    }
+    if ($dateShort !== '') {
+        // The calendar mark is a CSS box, not an <svg>: the ticket's only SVG is the QR, and
+        // tests read the QR matrix out of the first <svg> in the page.
+        $headOverlay .= '<div style="margin-top:10px;"><span data-date-pill style="display:inline-block;border:1.5px solid '.$headerFg.';border-radius:999px;padding:4px 14px;font-size:12px;font-weight:bold;letter-spacing:1px;background:rgba(255,255,255,0.14);"><span style="display:inline-block;width:10px;height:10px;border:1.5px solid currentColor;border-top:3px solid currentColor;border-radius:2px;vertical-align:-1px;"></span> '.e($dateShort).'</span></div>';
+    }
     $stubBg = $hasBg ? 'transparent' : $t['page_bg'];
     // The glass veil is a stored design value, so it always renders on the ticket table (layer 2
     // over the page, with or without a background image) — a saved glass level survives in the
@@ -121,41 +175,59 @@
     @if ($layout === 'stub')
     <tr>
         <td style="padding:0;border:1px solid {{ $t['accent'] }};border-radius:12px 0 0 12px;background:{{ $headerBg }};color:{{ $headerFg }};">
-            @if ($banner)
-            <img src="{{ $banner }}" alt="" width="480" style="display:block;width:100%;max-height:180px;object-fit:{{ $headerFit }};object-position:{{ $headerPos }};border:0;border-radius:12px 0 0 0;">
-            @endif
-            <div style="padding:14px 20px;">
-                <div style="{{ $titleStyle }}font-size:30px;line-height:1.15;">{{ $ticket['event_title'] }}</div>
-                <div style="font-size:13px;letter-spacing:2px;text-transform:uppercase;margin-top:8px;opacity:0.9;">{{ $ticket['starts_at'] }}</div>
+            {{-- Brief G item 4 (§D): title / season / tagline / artists / date pill sit ON the artwork
+                 (fixed 180px slot, artwork absolutely filled behind the text) — no separate title band
+                 below it, so the header is the artwork only. Without a banner the same lines sit on the
+                 gradient. The overlay table centres the lines vertically (table-cell centring, so it
+                 also holds where absolute positioning is ignored). --}}
+            <div data-ticket-head style="position:relative;height:180px;overflow:hidden;border-radius:12px 0 0 0;">
+                @if ($banner)
+                <img src="{{ $banner }}" alt="" width="480" style="position:absolute;left:0;top:0;display:block;width:100%;height:100%;object-fit:{{ $headerFit }};object-position:{{ $headerPos }};border:0;">
+                @endif
+                <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="position:relative;z-index:1;height:100%;border-collapse:collapse;"><tr><td valign="middle" align="center" style="padding:10px 16px;text-align:center;">{!! $headOverlay !!}</td></tr></table>
             </div>
         </td>
-        <td width="118" valign="top" style="width:118px;padding:0;border:1px solid {{ $t['accent'] }};border-left:3px dashed {{ $t['accent'] }};border-radius:0 12px 12px 0;background:{{ $stubBg }};color:{{ $pageFg }};">
-            <table role="presentation" cellpadding="0" cellspacing="0" width="100%">
-                <tr><td style="padding:10px 8px 0;text-align:center;">
-                    @if ($qr)
-                    <span style="display:inline-block;background:#FFFFFF;padding:4px;border:1px solid #E5E7EB;">{!! str_replace('width="240" height="240"', 'width="72" height="72"', $qr['markup']) !!}</span>
-                    @endif
-                </td></tr>
-                <tr><td style="padding:8px 0 10px;background:{{ $t['strip_css'] }};color:{{ $t['strip_fg'] }};text-align:center;">
-                    <div style="writing-mode:vertical-rl;font-size:16px;font-weight:bold;letter-spacing:4px;margin:0 auto;">ADMIT ONE</div>
-                </td></tr>
+        <td width="140" valign="top" style="width:140px;padding:0;border:1px solid {{ $t['accent'] }};border-left:3px dashed {{ $t['accent'] }};border-radius:0 12px 12px 0;background:{{ $stubBg }};color:{{ $pageFg }};">
+            {{-- Brief G item 4 (§D): the stub carries the demo's contents — QR, decorative barcode,
+                 vertical ticket number and the ADMIT ONE strip — in one row, so the stub stays within
+                 the 180px header height. The ticket number runs in two short vertical columns (label /
+                 code, demo shape) instead of one tall one. --}}
+            <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="height:100%;border-collapse:collapse;">
+                <tr>
+                    <td valign="middle" align="center" style="padding:8px 2px 8px 6px;text-align:center;">
+                        @if ($qr)
+                        <span style="display:inline-block;background:#FFFFFF;padding:4px;border:1px solid #E5E7EB;">{!! str_replace('width="240" height="240"', 'width="64" height="64"', $qr['markup']) !!}</span>
+                        @endif
+                        @if ($barcodeHtml !== '')
+                        <div style="background:#FFFFFF;padding:3px 4px;margin:6px auto 0;width:56px;"><div style="font-size:0;line-height:0;">{!! $barcodeHtml !!}</div></div>
+                        @endif
+                    </td>
+                    <td valign="middle" align="center" style="padding:8px 0;text-align:center;">
+                        <div style="display:inline-block;writing-mode:vertical-rl;font-size:10px;letter-spacing:1px;">TICKET NO.</div>
+                        <div style="display:inline-block;writing-mode:vertical-rl;font-size:10px;font-weight:bold;letter-spacing:1px;margin-left:2px;">{{ $ticket['code'] }}</div>
+                    </td>
+                    <td width="30" valign="middle" align="center" style="width:30px;padding:8px 0;background:{{ $t['strip_css'] }};color:{{ $t['strip_fg'] }};text-align:center;">
+                        <div style="writing-mode:vertical-rl;font-size:14px;font-weight:bold;letter-spacing:3px;margin:0 auto;">ADMIT ONE</div>
+                    </td>
+                </tr>
             </table>
         </td>
     </tr>
     @else
     <tr><td style="padding:0;border:1px solid {{ $t['accent'] }};border-radius:12px;background:{{ $headerBg }};color:{{ $headerFg }};">
-        @if ($banner)
-        <img src="{{ $banner }}" alt="" width="640" style="display:block;width:100%;max-height:180px;object-fit:{{ $headerFit }};object-position:{{ $headerPos }};border:0;border-radius:12px 12px 0 0;">
-        @endif
-        <div style="padding:16px 20px;text-align:center;">
-            <div style="{{ $titleStyle }}font-size:32px;line-height:1.15;">{{ $ticket['event_title'] }}</div>
-            <div style="font-size:13px;letter-spacing:2px;text-transform:uppercase;margin-top:8px;opacity:0.9;">{{ $ticket['starts_at'] }}</div>
+        {{-- Brief G item 4 (§D): same overlaid header as the stub layout — title / season / tagline /
+             artists / date pill ON the artwork in a fixed 180px slot, no separate title band. --}}
+        <div data-ticket-head style="position:relative;height:180px;overflow:hidden;border-radius:12px 12px 0 0;">
+            @if ($banner)
+            <img src="{{ $banner }}" alt="" width="640" style="position:absolute;left:0;top:0;display:block;width:100%;height:100%;object-fit:{{ $headerFit }};object-position:{{ $headerPos }};border:0;">
+            @endif
+            <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="position:relative;z-index:1;height:100%;border-collapse:collapse;"><tr><td valign="middle" align="center" style="padding:10px 16px;text-align:center;">{!! $headOverlay !!}</td></tr></table>
         </div>
     </td></tr>
     @endif
-    {{-- Class pill: "{CLASS} - ENTRY PASS". --}}
+    {{-- Class pill: "{CLASS} - ENTRY PASS - N of M" (Brief G item 4 §D: the demo's numbering). --}}
     <tr><td colspan="2" style="padding:10px 0 2px;text-align:center;">
-        <span style="display:inline-block;padding:8px 22px;border-radius:999px;font-size:14px;font-weight:bold;letter-spacing:1px;{{ $pillStyle }}">{{ $classLabel }} - ENTRY PASS</span>
+        <span style="display:inline-block;padding:8px 22px;border-radius:999px;font-size:14px;font-weight:bold;letter-spacing:1px;{{ $pillStyle }}">{{ $classLabel }} - ENTRY PASS - {{ $ticketIndex }} of {{ $ticketTotal }}</span>
     </td></tr>
     {{-- Detail grid: Ticket ID / Date & Venue / Order ID / Venue / Name + phone / Price. --}}
     <tr><td colspan="2" style="padding:10px 0 0;">

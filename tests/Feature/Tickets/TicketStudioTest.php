@@ -113,6 +113,36 @@ final class TicketStudioTest extends TestCase
         $this->as($this->host)->get('/api/organizer/ticket-studio/sample-preview?theme=custom&primary=red&accent=%23000000', ['Accept' => 'application/json'])->assertUnprocessable();
     }
 
+    /** Brief G item 4 (§D): the Sample Fest preview overlays the demo's header lines on the artwork. */
+    public function test_sample_preview_overlays_demo_header_lines_with_numbering(): void
+    {
+        $html = $this->as($this->host)->get('/api/organizer/ticket-studio/sample-preview?class=General&theme=purple-stub')
+            ->assertOk()->getContent();
+        $this->assertStringContainsString('data-ticket-head', $html, 'the overlaid header, no separate title band');
+        $this->assertStringContainsString('SEASON 01', $html);
+        $this->assertStringContainsString('A night under the lights', $html);
+        $this->assertStringContainsString('Artist One • Artist Two', $html);
+        $this->assertStringContainsString('GENERAL - ENTRY PASS - 1 of 1', $html, 'one sample ticket: 1 of 1');
+        $this->assertStringContainsString('TICKET NO.', $html);
+        $this->assertStringContainsString('TK-PREVIEW00', $html);
+        $this->assertStringContainsString('data-date-pill', $html);
+        // The sample starts 30 days out at 6 PM Dhaka time: short date only, no time or timezone.
+        $short = mb_strtoupper(now('Asia/Dhaka')->addDays(30)->format('M j').' • '.now('Asia/Dhaka')->addDays(30)->format('Y'));
+        $this->assertStringContainsString($short, $html);
+
+        // The Ticket-info fields replace the sample lines, preview-only, nothing stored.
+        $over = $this->as($this->host)->get('/api/organizer/ticket-studio/sample-preview?class=General&sample_season=WINTER+02&sample_tagline=Test+night&sample_artists=Solo+Act')
+            ->assertOk()->getContent();
+        $this->assertStringContainsString('WINTER 02', $over);
+        $this->assertStringContainsString('Test night', $over);
+        $this->assertStringContainsString('Solo Act', $over);
+        $this->assertStringNotContainsString('SEASON 01', $over);
+        $this->assertStringNotContainsString('A night under the lights', $over);
+        $this->assertStringNotContainsString('Artist One', $over);
+        // Over-long values are rejected, not silently cut.
+        $this->as($this->host)->get('/api/organizer/ticket-studio/sample-preview?sample_tagline='.str_repeat('x', 121), ['Accept' => 'application/json'])->assertUnprocessable();
+    }
+
     public function test_live_draft_preview_shows_unsaved_edits_and_writes_nothing(): void
     {
         $stored = $this->event->fresh()->ticket_theme_colors;

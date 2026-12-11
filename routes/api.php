@@ -134,6 +134,8 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::post('complimentary-tickets', [AdminComplimentaryTicketController::class, 'store'])->name('admin.complimentary-tickets.store');
         // Brief E follow-up items 3-4: event view + organizer view analytics, same page.
         Route::get('analytics', [AdminSalesController::class, 'analytics'])->name('admin.analytics.index');
+        // Brief G item 21 (§N1): platform-wide daily sales series for the analytics day-wise view + bar chart.
+        Route::get('sales', [AdminSalesController::class, 'sales'])->name('admin.sales.index');
         Route::get('events', [AdminSalesController::class, 'events'])->name('admin.events.index');
         Route::get('organizers', [AdminSalesController::class, 'organizers'])->name('admin.organizers.index');
         Route::get('scans', [AdminSalesController::class, 'scans'])->name('admin.scans.index');
@@ -226,6 +228,8 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::get('platform-settings', [PlatformSettingAdminController::class, 'index'])->name('admin.platform-settings.index');
         Route::put('platform-settings', [PlatformSettingAdminController::class, 'update'])->name('admin.platform-settings.update');
         // Brief F point 16: per-event platform-fee discount (admin only, never public). Super Admin only.
+        // Brief G item 17 (§K1): the discounted-events list — registered before the {event} routes.
+        Route::get('events/platform-fee-discounts', [EventPlatformFeeAdminController::class, 'index'])->name('admin.events.platform-fee-discounts.index');
         Route::get('events/{event}/platform-fee', [EventPlatformFeeAdminController::class, 'show'])->name('admin.events.platform-fee.show');
         Route::put('events/{event}/platform-fee', [EventPlatformFeeAdminController::class, 'update'])->name('admin.events.platform-fee.update');
 

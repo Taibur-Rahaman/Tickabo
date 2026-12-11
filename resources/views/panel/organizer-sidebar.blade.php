@@ -34,13 +34,15 @@
         <a class="side-link" href="/organizer#team" data-page="team">@include('panel.icon', ['name' => 'user-plus']){{ __('panel.team') }}<span id="navInbox" class="count" hidden></span></a>
         <a class="side-link" href="/organizer#settings" data-page="settings">@include('panel.icon', ['name' => 'gear']){{ __('panel.settings') }}</a>
     </nav>
+    {{-- Brief G item 39 (§O): "Collapse sidebar" — icon-only rail; see panel/sidebar-collapse. --}}
+    @include('panel.sidebar-collapse')
     <div class="side-foot">
         <span id="sideAvatar" class="avatar" aria-hidden="true"></span>
         <div><b id="sideName"></b><span class="muted small">{{ __('panel.organizer_account') }}</span></div>
         <div class="actions">
             <a class="btn small" href="/">@include('panel.icon', ['name' => 'home']){{ __('panel.home') }}</a>
             <a class="btn small" href="/organizer/history"@if(($active ?? null) === 'history') aria-current="page"@endif>History</a>
-            <button id="consoleSignOut" class="btn small" type="button">{{ __('panel.sign_out') }}</button>
+            <button id="consoleSignOut" class="btn small" type="button">@include('panel.icon', ['name' => 'logout']){{ __('panel.sign_out') }}</button>
         </div>
     </div>
 </aside>

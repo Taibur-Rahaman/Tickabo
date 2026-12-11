@@ -28,6 +28,10 @@
         </section>
 
         <div class="co-side">
+            {{-- §P: a failed/cancelled payment returns the customer here with a clear message. --}}
+            @if (($payment ?? null) === 'failed')
+                <p class="co-alert" role="alert">পেমেন্ট সম্পন্ন হয়নি, তাই টিকিট তৈরি হয়নি। আবার চেষ্টা করুন।</p>
+            @endif
             @if (! $can_buy)
                 <section class="co-panel" data-co-closed>
                     @if ($over)

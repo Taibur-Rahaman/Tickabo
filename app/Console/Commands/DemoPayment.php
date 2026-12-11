@@ -83,8 +83,10 @@ final class DemoPayment extends Command
             ->post(strtok($checkout, '?'), ['t' => $q['t'] ?? '', 'outcome' => $outcome, 'method' => 'bkash']);
         $back = (string) $choice->header('Location');
         $this->line("Checkout sent the browser back to: {$back}");
-        $callback = Http::acceptJson()->timeout(30)->get($back);
-        $this->line('Callback answered '.$callback->status().': '.$callback->body());
+        // §P: the browser return redirects (ticket page on success, checkout on failure), so
+        // report the redirect target instead of following it and printing the page.
+        $callback = Http::acceptJson()->withoutRedirecting()->timeout(30)->get($back);
+        $this->line('Callback answered '.$callback->status().($callback->redirect() ? ': redirect to '.$callback->header('Location') : ': '.$callback->body()));
 
         $order = Order::query()->findOrFail($order->id);
         $tickets = Ticket::query()->where('order_id', $order->id)->count();

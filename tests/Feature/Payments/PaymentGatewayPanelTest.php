@@ -197,6 +197,42 @@ class PaymentGatewayPanelTest extends TestCase
         $this->assertNoSecrets($res->getContent().$detail->getContent(), [self::DB_PASSWORD, self::DB_MERCHANT]);
     }
 
+    /** Brief G item 20(c): the list shows which merchant id the masked password belongs to — last 4 only. */
+    public function test_list_shows_last_four_of_the_stored_merchant_id_and_never_the_full_id(): void
+    {
+        $admin = $this->admin();
+        $this->saveSandbox($admin);
+        $res = $this->as($admin)->getJson('/api/admin/payment-gateways')->assertOk();
+        // 'test-db-merchant-02' ends in 't-02'; the full id must not appear anywhere in the list payload.
+        $this->assertSame('…t-02', $res->json('data.0.merchant_id_hint'));
+        foreach (array_slice($res->json('data'), 1) as $slot) {
+            $this->assertNull($slot['merchant_id_hint'], $slot['key']);
+        }
+        $this->assertStringNotContainsString(self::DB_MERCHANT, $res->getContent());
+        $detail = $this->as($admin)->getJson('/api/admin/payment-gateways/paystation')->assertOk();
+        $this->assertSame('…t-02', $detail->json('data.merchant_id_hint'));
+        $this->assertStringNotContainsString(self::DB_MERCHANT, $detail->getContent());
+    }
+
+    /** Brief G item 20(a)(b): the edit header's last-test line is its own element, the table carries the
+     * layout hooks, and the panel script renders the merchant hint and the constrained note column. */
+    public function test_gateway_page_splits_the_edit_header_note_and_constrains_the_note_column(): void
+    {
+        // The edit/list sections render only for a signed-in session (PanelShell shares $signedIn).
+        $html = $this->as($this->admin())->get('/admin/payment-gateways')->assertOk()->getContent();
+        $this->assertStringContainsString('<p id="editTestNote" class="muted small"></p>', $html);
+        $this->assertStringContainsString('<table class="table gw-table">', $html);
+        $js = file_get_contents(public_path('admin-assets/payment-gateways.js'));
+        $this->assertStringContainsString("g.merchant_id_hint ? base + ' · merchant ' + g.merchant_id_hint : base", $js);
+        $this->assertStringContainsString("\$('editTestNote').textContent", $js);
+        $this->assertStringContainsString("td.className = 'muted small note'", $js);
+        $this->assertStringContainsString("span.className = 'note-text'", $js);
+        $css = file_get_contents(public_path('admin-assets/payment-gateways.css'));
+        $this->assertStringContainsString('#editNote, #editTestNote { overflow-wrap: anywhere; }', $css);
+        $this->assertStringContainsString('.gw-table td.note .note-text { display: inline-block; max-width: 420px; overflow-wrap: anywhere; }', $css);
+        $this->assertStringContainsString('.gw-table td.nowrap { white-space: nowrap; }', $css);
+    }
+
     public function test_passwords_are_write_only_encrypted_and_replaced_only_when_sent(): void
     {
         $admin = $this->admin();

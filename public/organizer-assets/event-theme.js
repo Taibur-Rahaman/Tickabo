@@ -70,7 +70,7 @@
     ];
     const OPTION_KEYS = ['text_color', 'header_text_tone', 'fit', 'page_size', 'glass_opacity', 'background_fit', 'background_position', 'header_position'];
     // Ticket-info panel fields (preview-only): [input id, sample override key].
-    const INFO_FIELDS = [['infoName', 'name'], ['infoPhone', 'phone'], ['infoTicket', 'ticket'], ['infoOrder', 'order'], ['infoDate', 'date'], ['infoClass', 'class']];
+    const INFO_FIELDS = [['infoName', 'name'], ['infoPhone', 'phone'], ['infoTicket', 'ticket'], ['infoOrder', 'order'], ['infoDate', 'date'], ['infoClass', 'class'], ['infoSeason', 'season'], ['infoTagline', 'tagline'], ['infoArtists', 'artists']];
     // The demo's glass slider runs 0–40 (default 10). The server still accepts 0–100; a design saved
     // earlier with a higher value keeps it — the slider only writes when the user moves it.
     const GLASS_MAX = 40;
@@ -222,10 +222,11 @@
             p.set('layout', draft.layout || 'stub');
         }
         OPTION_KEYS.forEach((k) => { if (draft[k] !== undefined && draft[k] !== null && draft[k] !== '') p.set(k, String(draft[k])); });
-        if (isSample()) {
-            if (draft.background_preset) p.set('background_preset', draft.background_preset);
-            if (draft.header_preset) p.set('header_preset', draft.header_preset);
-        }
+        // Brief G item 3: preset picks ride the draft preview for the organizer too (preview-only —
+        // the server renders them from the preset files, nothing is stored). The admin side sets
+        // these only on Sample Fest, so its real-event previews are unchanged.
+        if (draft.background_preset) p.set('background_preset', draft.background_preset);
+        if (draft.header_preset) p.set('header_preset', draft.header_preset);
         return p.toString();
     }
 
@@ -274,6 +275,9 @@
         if (o.order) p.set('sample_order', o.order);
         if (o.date) p.set('sample_date', o.date);
         if (o.class) p.set('sample_class', o.class);
+        if (o.season) p.set('sample_season', o.season);
+        if (o.tagline) p.set('sample_tagline', o.tagline);
+        if (o.artists) p.set('sample_artists', o.artists);
         return p.toString();
     }
 
@@ -389,10 +393,12 @@
                 cur.textContent = 'Event: ' + ((d.event && d.event.title) || '') + ' · event theme ' + (d.theme ? d.theme.name : '—') + (d.explicit ? '' : ' (default)');
             }
         }
-        setText('saveDesignBtn', isSample() ? 'Done — back to the preview' : 'Save template for this category');
+        setText('saveDesignBtn', isSample() || AREA === 'organizer' ? 'Done — back to the preview' : 'Save template for this category');
         setText('saveHint', isSample()
             ? 'Sample Fest designs are not stored. This closes the panel and shows the design on the sample ticket.'
-            : 'Saves this design for ' + S.cls + ' and returns to the preview. Tickets sold from now on use it; tickets already sold keep the design they were sold with.');
+            : (AREA === 'organizer'
+                ? 'Preview only — saving is done by the Tickabo team. Nothing you change here is saved; the sample ticket shows what you tried.'
+                : 'Saves this design for ' + S.cls + ' and returns to the preview. Tickets sold from now on use it; tickets already sold keep the design they were sold with.'));
     }
 
     function classNames() {
@@ -552,28 +558,35 @@
     function renderBackground() {
         const d = S.data || {};
         const presets = backgroundPresets();
-        const canPick = isSample() || d.can_upload_background;
-        const current = isSample() ? (S.draft.background_preset || null) : (d.has_background ? 'set' : null);
-        S.bgLabel = isSample() ? presetLabel(S.draft.background_preset || null) : (d.has_background ? 'set for this event' : 'none');
+        // Brief G item 3: the organizer tries background presets on the sample preview only
+        // (pickBackground keeps them in the draft, never calls the admin-only background API).
+        const previewBg = isSample() || AREA === 'organizer';
+        const canPick = previewBg || d.can_upload_background;
+        const current = previewBg ? (S.draft.background_preset || null) : (d.has_background ? 'set' : null);
+        // No pick yet: Sample Fest shows its White default; an organizer sees the stored
+        // background (or none) until they try a preset on the preview.
+        const bgLabelText = S.draft.background_preset ? presetLabel(S.draft.background_preset)
+            : (AREA === 'organizer' && !isSample() ? (d.has_background ? 'set for this event' : 'none') : presetLabel(null));
+        S.bgLabel = previewBg ? bgLabelText : (d.has_background ? 'set for this event' : 'none');
 
         const img = $('orgPreview');
         const empty = $('orgPreviewEmpty');
         if (img && empty) {
-            if (isSample() && S.draft.background_preset) {
+            if (previewBg && S.draft.background_preset) {
                 const p = presets.find((x) => x.key === S.draft.background_preset);
                 if (p && p.url) { img.src = p.url; img.hidden = false; empty.hidden = true; }
                 else { img.hidden = true; empty.hidden = false; empty.textContent = 'No background image yet'; }
-            } else if (!isSample() && d.has_background && S.bgThumb) {
+            } else if (d.has_background && S.bgThumb) {
                 // Stored background, read back from the preview HTML (no public URL exists for it).
                 img.src = S.bgThumb; img.hidden = false; empty.hidden = true;
             } else {
                 img.hidden = true; empty.hidden = false;
-                empty.textContent = isSample() ? 'No background image yet' : (d.has_background ? 'A background is set for this event — see it on the ticket preview.' : 'No background image yet');
+                empty.textContent = previewBg ? 'No background image yet' : (d.has_background ? 'A background is set for this event — see it on the ticket preview.' : 'No background image yet');
             }
         }
-        setText('orgBadge', 'Current background: ' + (isSample() ? presetLabel(S.draft.background_preset || null) : (d.has_background ? 'set for this event' : 'none')));
-        setText('bgState', isSample()
-            ? (S.draft.background_preset ? 'Now the ' + presetLabel(S.draft.background_preset) + ' image is the page background — not inside the ticket.' : 'No page background — only the ticket\u2019s own design is shown.')
+        setText('orgBadge', 'Current background: ' + bgLabelText);
+        setText('bgState', previewBg
+            ? (S.draft.background_preset ? 'Now the ' + presetLabel(S.draft.background_preset) + ' image is the page background — not inside the ticket.' : (AREA === 'organizer' && !isSample() && d.has_background ? 'A background is set for this event — the ticket preview shows it.' : 'No page background — only the ticket\u2019s own design is shown.'))
             : (d.has_background ? 'A background is set for this event — the ticket preview shows it.' : 'No page background — only the ticket\u2019s own design is shown.'));
 
         const grid = $('bgPresets');
@@ -585,7 +598,7 @@
                 card.type = 'button';
                 card.setAttribute('data-bg', p.key);
                 card.setAttribute('data-label', p.name);
-                if (isSample()) card.setAttribute('aria-pressed', (S.draft.background_preset || '') === p.key ? 'true' : 'false');
+                if (previewBg) card.setAttribute('aria-pressed', (S.draft.background_preset || '') === p.key ? 'true' : 'false');
                 if (p.url) {
                     const im = document.createElement('img');
                     im.src = p.url; im.alt = '';
@@ -608,8 +621,8 @@
             });
             grid.after(scope);
         }
-        if (scope) scope.hidden = isSample() || !d.can_upload_background;
-        if (!isSample() && !d.can_upload_background) {
+        if (scope) scope.hidden = previewBg || !d.can_upload_background;
+        if (!previewBg && !d.can_upload_background) {
             grid.appendChild(el('p', 'muted small', 'The full-page background is set by an admin or moderator.'));
         }
     }
@@ -619,7 +632,9 @@
     }
 
     async function pickBackground(key) {
-        if (isSample()) { S.draft.background_preset = key || null; renderBackground(); schedulePreview(); return; }
+        // Brief G item 3: an organizer tries a preset on the sample preview only — no API call,
+        // nothing stored (the organizer API has no background route at all).
+        if (isSample() || AREA === 'organizer') { S.draft.background_preset = key || null; renderBackground(); schedulePreview(); return; }
         banner('Applying the background\u2026', 'ok');
         const cls = backgroundClass();
         const r = key
@@ -634,6 +649,9 @@
 
     async function uploadBackground(file) {
         if (isSample()) { banner('Uploads apply to a real event — pick one of your events to upload a background. On Sample Fest, try the presets.', 'warn'); return; }
+        // Brief G item 3 (DECISION-5): the full-page background is set by the Tickabo team — an
+        // organizer cannot upload one from the Studio; presets above preview it instead.
+        if (AREA === 'organizer') { banner('The full-page background is set by the Tickabo team. Try a preset above to preview one.', 'warn'); return; }
         banner('Uploading the background\u2026', 'ok');
         const cls = backgroundClass();
         const r = await apiFile(base() + '/background', 'background', file, cls ? { class: cls } : {});
@@ -656,7 +674,8 @@
         presets.forEach((p) => {
             const card = el('button', 'preset-thumb');
             card.type = 'button';
-            if (isSample()) card.setAttribute('aria-pressed', S.draft.header_preset === p.key ? 'true' : 'false');
+            // Brief G item 3: the organizer tries header presets on the sample preview only.
+            if (isSample() || AREA === 'organizer') card.setAttribute('aria-pressed', S.draft.header_preset === p.key ? 'true' : 'false');
             const img = document.createElement('img');
             img.src = p.url; img.alt = p.name;
             card.appendChild(img);
@@ -664,7 +683,7 @@
             card.addEventListener('click', () => saveBannerPreset(p.key));
             box.appendChild(card);
         });
-        if (isSample()) {
+        if (isSample() || AREA === 'organizer') {
             setText('headState', S.draft.header_preset
                 ? 'The header slot now shows the ' + ((presets.find((p) => p.key === S.draft.header_preset) || {}).name || 'preset') + ' artwork.'
                 : 'The ticket\u2019s own built-in art is in the header — no header image is set.');
@@ -676,7 +695,9 @@
     }
 
     async function saveBannerPreset(key) {
-        if (isSample()) { S.draft.header_preset = key; renderHeaderUpload(); schedulePreview(); return; }
+        // Brief G item 3: an organizer tries a header preset on the sample preview only — no API
+        // call, nothing stored (DECISION-5: theme changes are admin-only).
+        if (isSample() || AREA === 'organizer') { S.draft.header_preset = key; renderHeaderUpload(); schedulePreview(); return; }
         banner('');
         const r = await api(base() + '/banner/preset', { method: 'POST', body: { preset: key } });
         if (handleError(r)) return;
@@ -688,6 +709,9 @@
 
     async function uploadBanner(file) {
         if (isSample()) { banner('Uploads apply to a real event — pick one of your events to upload a header image. On Sample Fest, try the presets.', 'warn'); return; }
+        // Brief G item 3 (DECISION-5): header images are set by the Tickabo team — an organizer
+        // cannot upload one from the Studio; presets above preview one instead.
+        if (AREA === 'organizer') { banner('Header images are set by the Tickabo team. Try a preset above to preview one.', 'warn'); return; }
         banner('');
         const r = await apiFile(base() + '/banner', 'banner', file);
         if (handleError(r)) return;
@@ -698,7 +722,8 @@
     }
 
     async function removeBanner() {
-        if (isSample()) { S.draft.header_preset = null; renderHeaderUpload(); schedulePreview(); return; }
+        // Brief G item 3: an organizer clears a tried preset from the sample preview only.
+        if (isSample() || AREA === 'organizer') { S.draft.header_preset = null; renderHeaderUpload(); schedulePreview(); return; }
         banner('');
         const r = await api(base() + '/banner', { method: 'DELETE' });
         if (handleError(r)) return;
@@ -714,6 +739,9 @@
         if (!box) return;
         box.textContent = '';
         if (isSample()) return;
+        // Brief G item 3 (DECISION-5): footer & promo artwork is set by the Tickabo team — the
+        // organizer Studio shows no upload controls for it.
+        if (AREA === 'organizer') { box.appendChild(el('p', 'muted small', 'Footer & promo artwork is set by the Tickabo team.')); return; }
         const slots = (S.artwork && S.artwork.slots) || {};
         [['footer', 'Footer strip'], ['promo', 'Promo poster (marketplace card)']].forEach(([slot, label]) => {
             const s = el('div', 'slot');
@@ -882,19 +910,20 @@
     // ------------------------------------------------------------------ flow
 
     function setEditing(on) {
-        if (AREA === 'organizer') on = false; // DECISION-5: organizers only look at the designs
+        // Brief G item 3 (DECISION-5): the organizer edits the SAMPLE preview only — edit mode
+        // opens the same panels + fixed preview as the admin side, but nothing is ever saved:
+        // the save controls stay hidden + disabled in the blade and saveForCategory refuses.
         S.editing = on;
         document.body.classList.toggle('editing', on);
         setHidden('editPanel', !on);
         const eb = $('editBtn');
-        if (eb) {
-            eb.hidden = on || AREA === 'organizer';
-            if (AREA === 'organizer') eb.disabled = true;
-        }
+        if (eb) eb.hidden = on;
         setText('modeStatus', on
-            ? 'Edit mode — changes preview live; Save stores them for this category.'
+            ? (AREA === 'organizer'
+                ? 'Edit mode — changes preview live on the sample ticket only; nothing here is saved.'
+                : 'Edit mode — changes preview live; Save stores them for this category.')
             : (AREA === 'organizer'
-                ? 'Preview only. The Tickabo team sets the ticket designs.'
+                ? 'Preview only — press Edit design to try changes on the sample ticket. The Tickabo team sets the ticket designs; nothing you change here is saved.'
                 : 'Preview mode — only the ticket is shown. Press Edit to change the design.'));
     }
 
@@ -909,6 +938,9 @@
     // 05 · Save template: the design goes to the category being edited only; other categories keep theirs.
     async function saveForCategory() {
         if (isSample()) { setEditing(false); await loadPreview(); banner('Sample Fest is not stored — pick one of your events to save a design.', 'ok'); return; }
+        // Brief G item 3 (DECISION-5): an organizer never saves — the button is hidden + disabled
+        // in the blade and the server PUT is 403 + audit; refuse here too so no call is even made.
+        if (AREA === 'organizer') { setEditing(false); await loadPreview(); banner('Only the Tickabo team can save a ticket design. Your changes previewed here only.', 'ok'); return; }
         banner('');
         const r = await api(base(), { method: 'PUT', body: saveBody() });
         if (handleError(r)) return;
@@ -1027,12 +1059,12 @@
             setText('topAvatar', initials);
             setText('sideAvatar', initials);
             document.body.classList.add('console-on');
-            // DECISION-5 (Brief E §2): only a moderator / admin / Super Admin creates or changes ticket designs. The
-            // organizer placement is preview-only: no Edit button, no save.
+            // Brief G item 3 (DECISION-5): the organizer placement is an editor for the SAMPLE
+            // preview only — the Edit button stays visible and enabled; only the save controls
+            // stay hidden + disabled (blade) and the server PUT stays 403 + audit.
             if (AREA === 'organizer') {
                 const eb = $('editBtn');
-                if (eb) { eb.hidden = true; eb.disabled = true; }
-                setText('modeStatus', 'Preview only. The Tickabo team sets the ticket designs.');
+                if (eb) { eb.hidden = false; eb.disabled = false; }
             }
             const bl = $('backLink');
             if (bl) {
@@ -1075,7 +1107,7 @@
                 const n = $(id);
                 if (!n) return;
                 const v = n.value.trim();
-                const max = key === 'name' || key === 'date' ? 120 : key === 'class' ? 60 : 30;
+                const max = key === 'name' || key === 'date' || key === 'tagline' || key === 'artists' ? 120 : key === 'class' || key === 'season' ? 60 : 30;
                 if (v) S.info[key] = v.slice(0, max); else delete S.info[key];
                 schedulePreview();
             });

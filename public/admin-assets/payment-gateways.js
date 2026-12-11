@@ -2,8 +2,9 @@
  * PATCH-13: the sign-in is the shared panel session (/panel-assets/session.js): one sign-in survives reloads, other
  * panels and tabs (token AES-GCM encrypted in IndexedDB, never Web Storage, never a URL). This page is a login
  * shell until session.js mounts its signed-in markup with the token.
- * full merchant id: it renders "••••••••" from the API's password_configured boolean. The only credential it ever
- * holds is what the Super Admin is typing, which is sent once and the field is cleared.
+ * full merchant id: it renders "••••••••" from the API's password_configured boolean, plus the last four
+ * characters of the stored merchant id (merchant_id_hint, "…0183") so the masked password can be recognised.
+ * The only credential it ever holds is what the Super Admin is typing, which is sent once and the field is cleared.
  */
 (function () {
     'use strict';
@@ -70,8 +71,10 @@
     const STATE = { configured: 'Configured', not_configured: 'Not configured', needs_reentry: 'Password needs re-entry' };
 
     function pwLabel(g) {
-        if (g.password_needs_reentry) return 'needs re-entry';
-        return g.password_configured ? '•••••••• (' + g.password_source + ')' : 'not set';
+        const base = g.password_needs_reentry ? 'needs re-entry'
+            : (g.password_configured ? '•••••••• (' + g.password_source + ')' : 'not set');
+        // Brief G item 20(c): which merchant id the masked password belongs to — last 4 only, never the full id.
+        return g.merchant_id_hint ? base + ' · merchant ' + g.merchant_id_hint : base;
     }
 
     async function loadList() {
@@ -85,8 +88,10 @@
             cell(tr, STATE[g.state] || g.state, 'state-' + g.state);
             cell(tr, g.enabled ? 'Yes' : 'No');
             cell(tr, g.mode || '');
-            cell(tr, g.kind === 'demo' ? '' : pwLabel(g));
-            cell(tr, g.sandbox_test_passed_at ? new Date(g.sandbox_test_passed_at).toLocaleString() : (g.test_available ? 'not yet' : 'not available'));
+            // Brief G item 20(b): the password and sandbox-test cells never wrap, so the long note in the
+            // last column cannot squeeze them.
+            cell(tr, g.kind === 'demo' ? '' : pwLabel(g), 'nowrap');
+            cell(tr, g.sandbox_test_passed_at ? new Date(g.sandbox_test_passed_at).toLocaleString() : (g.test_available ? 'not yet' : 'not available'), 'nowrap');
             const td = cell(tr, '');
             if (g.editable) {
                 const b = document.createElement('button');
@@ -94,8 +99,13 @@
                 b.addEventListener('click', () => openGateway(g.key));
                 td.appendChild(b);
             } else if (g.note) {
-                td.textContent = g.note;
-                td.className = 'muted small';
+                // Brief G item 20(b): the note text sits in an inner span so its 420px cap actually binds
+                // (a max-width on the <td> is ignored under the table's auto layout).
+                const span = document.createElement('span');
+                span.className = 'note-text';
+                span.textContent = g.note;
+                td.appendChild(span);
+                td.className = 'muted small note';
             }
             body.appendChild(tr);
         });
@@ -113,8 +123,11 @@
         S.current = g;
         $('editTitle').textContent = g.display_name;
         $('editNote').textContent = (g.credentials_per_mode === false ? 'One credential set for both modes. ' : '')
-            + 'Hosts are fixed: sandbox ' + (g.sandbox_host || '?') + ', live ' + (g.live_host || '?') + '.'
-            + (g.sandbox_tested_merchant_id_hint ? ' Last passing sandbox test: merchant ' + g.sandbox_tested_merchant_id_hint + '.' : '');
+            + 'Hosts are fixed: sandbox ' + (g.sandbox_host || '?') + ', live ' + (g.live_host || '?') + '.';
+        // Brief G item 20(a): the last passing sandbox test is its own short line now, not the tail of the
+        // long hosts sentence — it can no longer run off the right edge of the edit header.
+        $('editTestNote').textContent = g.sandbox_tested_merchant_id_hint
+            ? 'Last passing sandbox test: merchant ' + g.sandbox_tested_merchant_id_hint + '.' : '';
         const labels = g.credential_labels || {};
         ['Sandbox', 'Live'].forEach((p) => {
             $('lbl' + p + 'Id').textContent = labels.merchant_id || 'Merchant ID';

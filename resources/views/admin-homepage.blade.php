@@ -11,9 +11,9 @@
          sidebar + top bar as the dashboard — instead of the old plain 9-item sidebar. --}}
     <meta name="tickabo-api" content="{{ $apiBase }}">
     @include('panel.session')
-    <link rel="stylesheet" href="/panel-assets/console.css">
-    <link rel="stylesheet" href="/admin-assets/homepage.css">
-    <script src="/admin-assets/homepage.js" defer></script>
+    <link rel="stylesheet" href="/panel-assets/console.css?v={{ $assetVersion }}">
+    <link rel="stylesheet" href="/admin-assets/homepage.css?v={{ $assetVersion }}">
+    <script src="/admin-assets/homepage.js?v={{ $assetVersion }}" defer></script>
     @include('partials.theme')
 </head>
 <body>

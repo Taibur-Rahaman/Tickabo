@@ -9,9 +9,9 @@
     {{-- All data comes from the authenticated API after sign-in; the page itself holds nothing. --}}
     <meta name="tickabo-api" content="{{ $apiBase }}">
     @include('panel.session')
-    <link rel="stylesheet" href="/history-assets/history.css">
-    <link rel="stylesheet" href="/applicant-assets/organizer-application.css">
-    <script src="/applicant-assets/organizer-application.js" defer></script>
+    <link rel="stylesheet" href="/history-assets/history.css?v={{ $assetVersion ?? '' }}">
+    <link rel="stylesheet" href="/applicant-assets/organizer-application.css?v={{ $assetVersion ?? '' }}">
+    <script src="/applicant-assets/organizer-application.js?v={{ $assetVersion ?? '' }}" defer></script>
     @include('partials.theme')
 </head>
 <body>

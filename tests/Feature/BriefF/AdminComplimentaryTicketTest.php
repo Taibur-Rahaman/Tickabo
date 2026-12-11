@@ -199,6 +199,60 @@ class AdminComplimentaryTicketTest extends TestCase
             ->assertOk()->assertJson(['result' => 'already_used', 'entry_allowed' => false]);
     }
 
+    public function test_options_offers_only_categories_that_can_be_generated(): void
+    {
+        // Brief G item 14 (§I3): off-sale and sold-out categories must not be offered —
+        // the form used to show them (e.g. "1 left") and generation then refused with 409.
+        TicketType::create([
+            'event_id' => $this->event->id, 'name' => 'Ended', 'price_minor' => 1000, 'currency' => 'BDT',
+            'total_quantity' => 5, 'max_per_order' => 10, 'status' => 'on_sale',
+            'sale_starts_at' => now()->subDays(3), 'sale_ends_at' => now()->subDay(),
+        ]);
+        TicketType::create([
+            'event_id' => $this->event->id, 'name' => 'Not started', 'price_minor' => 1000, 'currency' => 'BDT',
+            'total_quantity' => 5, 'max_per_order' => 10, 'status' => 'on_sale',
+            'sale_starts_at' => now()->addDay(), 'sale_ends_at' => now()->addDays(3),
+        ]);
+        $inactive = TicketType::create([
+            'event_id' => $this->event->id, 'name' => 'Deactivated', 'price_minor' => 1000, 'currency' => 'BDT',
+            'total_quantity' => 5, 'max_per_order' => 10,
+        ]);
+        $inactive->forceFill(['status' => TicketType::STATUS_INACTIVE])->save();
+        TicketType::create([
+            'event_id' => $this->event->id, 'name' => 'Sold out', 'price_minor' => 1000, 'currency' => 'BDT',
+            'total_quantity' => 0, 'max_per_order' => 10, 'status' => 'on_sale',
+        ]);
+
+        $types = $this->as($this->admin)->getJson('/api/admin/complimentary-tickets/options?event_id='.$this->event->id)
+            ->assertOk()->json('data.ticket_types');
+        $this->assertSame(['General', 'VIP'], array_column($types, 'name'));
+    }
+
+    public function test_off_sale_and_insufficient_stock_refusals_carry_the_server_reason(): void
+    {
+        // Brief G item 14 (§I3): the 409s carry a real message — the admin toast now shows
+        // this instead of only the status code.
+        $ended = TicketType::create([
+            'event_id' => $this->event->id, 'name' => 'Ended', 'price_minor' => 1000, 'currency' => 'BDT',
+            'total_quantity' => 5, 'max_per_order' => 10, 'status' => 'on_sale',
+            'sale_starts_at' => now()->subDays(3), 'sale_ends_at' => now()->subDay(),
+        ]);
+        $this->as($this->admin)->postJson('/api/admin/complimentary-tickets', $this->payload([
+            'ticket_type_id' => $ended->id, 'quantity' => 1,
+        ]))->assertStatus(409)
+            ->assertJsonPath('message', 'This ticket type is no longer available on the same terms. Please reload and try again.');
+        $this->assertSame(0, Order::query()->count());
+
+        $small = TicketType::create([
+            'event_id' => $this->event->id, 'name' => 'Tiny', 'price_minor' => 50000, 'currency' => 'BDT',
+            'total_quantity' => 2, 'max_per_order' => 10, 'status' => 'on_sale',
+        ]);
+        $this->as($this->admin)->postJson('/api/admin/complimentary-tickets', $this->payload([
+            'ticket_type_id' => $small->id, 'quantity' => 3,
+        ]))->assertStatus(409)->assertJsonPath('message', 'Not enough tickets available.');
+        $this->assertSame(0, Order::query()->count());
+    }
+
     public function test_options_lists_organizers_events_and_categories(): void
     {
         $this->as($this->admin)->getJson('/api/admin/complimentary-tickets/options')

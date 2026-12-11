@@ -93,6 +93,21 @@ class AdminDashboardTest extends TestCase
         $this->assertStringContainsString("'revoke'", $js);
     }
 
+    public function test_custom_ticket_email_field_has_room_for_its_full_placeholder(): void
+    {
+        // Brief G item 15 (§I defect 4): the Email placeholder was clipped at the right edge by
+        // the browser's autofill icon inside the field — the input defaulted to ~20 characters
+        // wide, far narrower than the 50-character placeholder. The field must be wide enough
+        // for the whole placeholder plus clearance for the icon.
+        $html = $this->panelPage('/admin', $this->user(Role::SUPER_ADMIN))->assertOk()->getContent();
+        $this->assertStringContainsString('id="ctEmail"', $html);
+        $this->assertStringContainsString('Leave blank if unknown', $html);
+        $this->assertStringContainsString('no ticket email is sent', $html);
+        $css = file_get_contents(public_path('admin-assets/admin-dashboard.css'));
+        $this->assertMatchesRegularExpression('/#customTicketForm\s+#ctEmail\s*\{[^}]*width:\s*30rem/', $css, 'email field is wide enough for the full placeholder');
+        $this->assertMatchesRegularExpression('/#customTicketForm\s+#ctEmail\s*\{[^}]*padding-right:\s*36px/', $css, 'email field clears the browser autofill icon at its right edge');
+    }
+
     public function test_dashboard_carries_the_shared_admin_nav_slot_and_wires_it_after_sign_in(): void
     {
         // Phase 4 (shared nav): the admin dashboard is on the same shared nav as every other admin page.
@@ -210,6 +225,20 @@ class AdminDashboardTest extends TestCase
         $granted = $this->user(Role::ADMIN, null, ['admin.users.view']);
         $this->actingAs($granted, 'sanctum')->getJson('/api/admin/users')->assertOk();
         $this->actingAs($granted, 'sanctum')->getJson('/api/admin/devices')->assertForbidden();
+    }
+
+    public function test_analytics_and_events_footers_expose_no_api_endpoint_paths(): void
+    {
+        // Brief G item 22 (§N2): Brief F forbade exposing raw endpoint names in footers.
+        // The rendered #analytics and #events footers must carry no "/api/" path, while
+        // keeping the human-readable meaning (paid-orders revenue, distinct-ticket
+        // check-ins, cancelled events included).
+        $html = $this->panelPage('/admin', $this->user(Role::SUPER_ADMIN))->assertOk()->getContent();
+        $this->assertStringNotContainsString('/api/admin/analytics', $html);
+        $this->assertStringNotContainsString('/api/admin/events', $html);
+        $this->assertStringNotContainsString('Source: GET', $html);
+        $this->assertStringContainsString('Revenue is paid orders only; check-ins count distinct tickets with a valid scan.', $html);
+        $this->assertStringContainsString('Every event, cancelled ones included.', $html);
     }
 
     public function test_home_goes_back_to_the_main_website_not_the_dashboard(): void

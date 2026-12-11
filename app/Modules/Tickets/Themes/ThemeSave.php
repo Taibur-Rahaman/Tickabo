@@ -187,11 +187,11 @@ final class ThemeSave
         if (! $request->query->has('theme')) {
             return $renderer->preview($event, self::previewClass($event, $request->query('class')), [], $renderer->sampleOverrides($request));
         }
-        $data = \Illuminate\Support\Facades\Validator::make($request->query(), self::rules())->validate();
+        $data = \Illuminate\Support\Facades\Validator::make($request->query(), self::rules() + TicketStudio::presetRules())->validate();
         $draft = self::draft($event, $data);
         $class = isset($data['class']) ? TicketThemes::cleanClassName($data['class']) : null;
 
-        return $renderer->preview($draft, $class ?? 'General', [], $renderer->sampleOverrides($request));
+        return $renderer->preview($draft, $class ?? 'General', TicketStudio::presetImages($data), $renderer->sampleOverrides($request));
     }
 
     /**

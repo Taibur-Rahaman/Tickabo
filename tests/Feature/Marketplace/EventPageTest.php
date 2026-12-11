@@ -4,9 +4,12 @@ namespace Tests\Feature\Marketplace;
 
 use App\Modules\Events\Models\Event;
 use App\Modules\Inventory\Models\TicketType;
+use App\Modules\Marketplace\Artwork\ArtworkStore;
 use Carbon\CarbonImmutable;
 use Database\Seeders\Support\MarketplaceFixtures;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 /** P1: the public event page at GET /events/{public_code}, the page the home card's buy button links to. */
@@ -406,5 +409,66 @@ class EventPageTest extends TestCase
         $this->assertStringStartsWith('text/calendar', (string) $ics->headers->get('Content-Type'));
         $this->get('/events/'.$event->public_code)->assertOk()->assertSee('Two Routes');
         $this->getJson('/api/events/'.$event->public_code)->assertOk()->assertJsonPath('data.title', 'Two Routes');
+    }
+
+    // ---------------------------------------------------------------- item 31 (§N11): banner loading
+
+    /** A real 1400×560 PNG (the header slot's recommended size), as the organizer upload would store it. */
+    private function storeHeaderArtwork(Event $event): string
+    {
+        Storage::fake(ArtworkStore::disk());
+        $img = imagecreatetruecolor(1400, 560);
+        imagefill($img, 0, 0, imagecolorallocate($img, 105, 65, 198));
+        ob_start();
+        imagepng($img);
+        $bytes = (string) ob_get_clean();
+        $path = tempnam(sys_get_temp_dir(), 'art');
+        file_put_contents($path, $bytes);
+        (new ArtworkStore)->store($event, 'header', new UploadedFile($path, 'banner.png', 'image/png', null, true));
+
+        return (string) ArtworkStore::url($event->public_code, 'header', $event->fresh()->artwork_header_path);
+    }
+
+    public function test_event_page_preloads_the_hero_banner_and_marks_it_high_priority(): void
+    {
+        $event = $this->makeEvent('Preload Hero', '+3 days');
+        $heroUrl = $this->storeHeaderArtwork($event);
+
+        $response = $this->get('/events/'.$event->public_code)->assertOk();
+
+        // The preload link is in <head> and uses the exact URL of the <img>, so the browser
+        // fetches the banner before first paint instead of discovering it after the stylesheet.
+        $response->assertSee('<link rel="preload" as="image" href="'.e($heroUrl).'" fetchpriority="high">', false)
+            // The same artwork, not a different image — the <img> src is the preloaded URL.
+            ->assertSee('<div class="ev-hero ev-hero--img"><img src="'.e($heroUrl).'" alt="" fetchpriority="high" decoding="async"></div>', false);
+
+        // The hero box is reserved at first paint (5:2, the 1400×560 header ratio, capped at the
+        // 420px the image already used) with a neutral tone instead of blank white.
+        $css = (string) file_get_contents(public_path('marketplace-assets/site.css'));
+        $this->assertStringContainsString('.ev-hero--img { aspect-ratio: 5 / 2; max-height: 420px;', $css);
+        $this->assertStringContainsString('background: linear-gradient(135deg, #e8e6f0, #cfcbd9);', $css);
+    }
+
+    public function test_event_page_without_a_hero_image_preloads_no_image(): void
+    {
+        config(['homepage.artwork.defaults.header' => null]);
+        $event = $this->makeEvent('No Hero', '+3 days');
+
+        $this->get('/events/'.$event->public_code)->assertOk()
+            ->assertSee('<div class="ev-hero ev-hero--none"', false)
+            ->assertDontSee('rel="preload" as="image"', false);
+    }
+
+    public function test_event_artwork_is_cached_long_because_its_url_is_fingerprinted(): void
+    {
+        $event = $this->makeEvent('Cached Hero', '+3 days');
+        $this->storeHeaderArtwork($event);
+
+        // A re-upload is a new random filename, hence a new ?v= URL — so a long immutable
+        // cache is safe, and repeat visits do not re-download the banner.
+        $cache = (string) $this->get('/artwork/'.$event->public_code.'/header')->assertOk()->headers->get('Cache-Control');
+        $this->assertStringContainsString('max-age=31536000', $cache);
+        $this->assertStringContainsString('immutable', $cache);
+        $this->assertStringContainsString('public', $cache);
     }
 }

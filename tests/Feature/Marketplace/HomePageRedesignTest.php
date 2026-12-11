@@ -407,6 +407,31 @@ class HomePageRedesignTest extends TestCase
         $this->assertStringNotContainsString('data-panel="', $html);
     }
 
+    // Brief G item 29 (§N9): with every listed event in this month the calendar rendered a
+    // single month, so both step buttons were disabled and no other month could be browsed.
+    // It must span at least this month and the next, with the Next button enabled.
+    public function test_calendar_spans_next_month_so_month_navigation_is_enabled(): void
+    {
+        // An event in this month (noon on the last day; later today when that is already past).
+        $dhaka = now('Asia/Dhaka');
+        $target = $dhaka->copy()->endOfMonth()->setTime(12, 0);
+        if ($target->isPast()) {
+            $target = $dhaka->copy()->addHours(2)->startOfHour();
+        }
+        $this->event('This Month Only', $target->copy()->setTimezone('UTC')->format('Y-m-d H:i'));
+
+        $html = $this->get('/')->assertOk()->getContent();
+
+        $thisMonth = $dhaka->format('Y-m');
+        $nextMonth = $dhaka->copy()->addMonths(1)->format('Y-m');
+        $this->assertStringContainsString('data-month="'.$thisMonth.'"', $html);
+        $this->assertStringContainsString('data-month="'.$nextMonth.'"', $html);
+        preg_match_all('#<button class="cal-step"[^>]*data-step="1"[^>]*>#', $html, $matches);
+        $this->assertNotEmpty($matches[0]);
+        $enabled = array_filter($matches[0], fn ($b) => ! str_contains($b, 'disabled'));
+        $this->assertNotEmpty($enabled, 'The Next month button is disabled in every rendered month.');
+    }
+
     // ---- Artwork on the home page ----
 
     // Brief E follow-up item 9: every home page image has ONE owner. The hero picture, the footer

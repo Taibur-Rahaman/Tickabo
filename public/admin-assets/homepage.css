@@ -16,6 +16,16 @@ body.console-on .slot-status.is-ok { color: var(--good); }
 body.console-on .slot-status.is-warn { color: var(--warn); }
 body.console-on .slot-status.is-bad { color: var(--bad); }
 body.console-on .savebar { background: var(--surface); border-color: var(--warn); }
+/* Item 34 (§N14): the editor is the admin console, not the 480px sign-in shell. console.css lifts
+ * .shell-main's 480px cap only while body.console-on is set, and the page script used to set that class
+ * only after the data loaded and only when #topSearch existed — so the whole editor stayed squeezed
+ * into the narrow centred column (sidebar rendered, editor ~430px). These two rules make the shell
+ * full-width the moment the console markup is in the DOM, even if the class is never added (stale
+ * script, a render hiccup, a slow load): the same full-width shell /admin gets. The anonymous sign-in
+ * form has no .console in the DOM, so it keeps the narrow shell. */
+.shell-main:has(.console) { max-width: none; margin: 0; padding: 0; }
+body:has(.shell-main .console) .bar { display: none; }
+
 .editor-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; justify-content: space-between; }
 .editor-head h2 { margin-top: 12px; }
 .editor-head p { margin: 0; max-width: 70ch; }

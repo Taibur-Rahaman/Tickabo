@@ -16,6 +16,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 /**
@@ -102,7 +103,15 @@ class FakePayStationTest extends TestCase
     {
         $this->assertStringStartsWith(self::ORIGIN.'/api/payments/fake/callback?', $location);
 
-        return $this->getJson(substr($location, strlen(self::ORIGIN)));
+        // §P: a plain browser GET, never getJson — the callback redirects, it does not answer JSON.
+        return $this->get(substr($location, strlen(self::ORIGIN)));
+    }
+
+    /** §P: a browser return redirects; assert the Location header, never raw JSON. */
+    private function assertBrowserRedirect(TestResponse $res, string $location): void
+    {
+        $res->assertRedirect();
+        $this->assertSame($location, (string) $res->headers->get('Location'));
     }
 
     private function assertOnlyAppHostWasCalled(): void
@@ -143,7 +152,7 @@ class FakePayStationTest extends TestCase
         $this->assertSame(['Successful', $order->public_code], [$hints['status'], $hints['invoice_number']]);
         $this->assertMatchesRegularExpression('/^FAKE-[A-Z0-9]{12}$/', $hints['trx_id']);
 
-        $this->browserReturn($back)->assertOk()->assertJson(['outcome' => 'paid']);
+        $this->assertBrowserRedirect($this->browserReturn($back), self::ORIGIN.'/account#tickets/'.$order->public_code);
         $this->assertSame(Order::STATUS_PAID, $order->fresh()->status);
         $this->assertSame(2, Ticket::query()->where('order_id', $order->id)->count());
         $this->assertSame('trx:'.$hints['trx_id'], Payment::query()->value('last_provider_event_id'));
@@ -151,7 +160,8 @@ class FakePayStationTest extends TestCase
             && $r->header('merchantId') === ['demo-merchant'] && $r['invoice_number'] === $order->public_code);
 
         // Repeats (browser again, then an IPN-style POST) are duplicates; the page stays decided.
-        $this->browserReturn($back)->assertJson(['outcome' => 'duplicate']);
+        // §P: the repeated browser hit redirects to the ticket page, it does not show raw JSON.
+        $this->assertBrowserRedirect($this->browserReturn($back), self::ORIGIN.'/account#tickets/'.$order->public_code);
         $this->postJson('/api/payments/fake/callback', ['invoice_number' => $order->public_code, 'trx_status' => 'Success'])->assertJson(['outcome' => 'duplicate']);
         $this->assertSame(2, Ticket::query()->where('order_id', $order->id)->count());
         $this->assertSame($back, $this->choose($checkout, 'fail'), 'a decided demo payment cannot be changed');
@@ -162,9 +172,13 @@ class FakePayStationTest extends TestCase
 
     public function test_fail_releases_stock_and_cancel_leaves_the_order_pending_until_expiry(): void
     {
-        [, , $type] = $this->publishedEvent(capacity: 5);
+        [$event, , $type] = $this->publishedEvent(capacity: 5);
         [$failed, $r1] = $this->buy($type, 2);
-        $this->browserReturn($this->choose($r1->json('data.payment.redirect_url'), 'fail', 'nagad'))->assertOk()->assertJson(['outcome' => 'failed']);
+        // §P: the failed browser return goes back to the checkout page it bought from.
+        $this->assertBrowserRedirect(
+            $this->browserReturn($this->choose($r1->json('data.payment.redirect_url'), 'fail', 'nagad')),
+            self::ORIGIN.'/events/'.$event->public_code.'/checkout?payment=failed',
+        );
         $this->assertSame(Order::STATUS_PAYMENT_FAILED, $failed->fresh()->status);
         $this->assertSame(0, $type->fresh()->reserved_quantity);
 
@@ -204,7 +218,8 @@ class FakePayStationTest extends TestCase
         $this->assertSame(Order::STATUS_PENDING_PAYMENT, $order->fresh()->status);
 
         DB::table('fake_payment_transactions')->update(['trx_id' => $ok['trx_id']]);
-        $cb($ok)->assertJson(['outcome' => 'paid']);
+        // The real answer still completes it afterwards — and the browser is redirected to the ticket page (§P).
+        $this->assertBrowserRedirect($this->browserReturn($back), self::ORIGIN.'/account#tickets/'.$order->public_code);
     }
 
     public function test_the_fake_provider_api_mirrors_paystation_responses(): void
@@ -306,7 +321,10 @@ class FakePayStationTest extends TestCase
     {
         [, , $type] = $this->publishedEvent(capacity: 10);
         [$order, $res] = $this->buy($type);
-        $this->browserReturn($this->choose($res->json('data.payment.redirect_url'), 'pay', 'card'))->assertJson(['outcome' => 'paid']);
+        $this->assertBrowserRedirect(
+            $this->browserReturn($this->choose($res->json('data.payment.redirect_url'), 'pay', 'card')),
+            self::ORIGIN.'/account#tickets/'.$order->public_code,
+        );
         $calls = count($this->outgoing);
         $this->actingAs($this->user(Role::SUPER_ADMIN), 'sanctum')->postJson("/api/admin/orders/{$order->public_code}/refund", ['reason' => 'Demo refund'])
             ->assertOk()->assertJsonPath('data.refund_mode', 'manual_record');

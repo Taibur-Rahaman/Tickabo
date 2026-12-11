@@ -73,10 +73,13 @@ class ScannerPageTest extends TestCase
      * The scanner UI is served only to a valid bearer token. Any active account may load it — a person
      * signs in first and only becomes staff by connecting (the connect request is the application);
      * scan capability itself stays gated by the device + assignment + scope checks on the APIs.
+     * Item 38 (§N18): a plain browser visit with no token is redirected to the /scanner
+     * sign-in page instead of a bare 401; the PWA's own fetch (JSON/XHR, or a bearer
+     * token) still gets the bare 401 so it clears the stored token.
      */
     public function test_scanner_app_shell_requires_a_valid_token(): void
     {
-        $this->get('/scanner/app')->assertUnauthorized();
+        $this->get('/scanner/app')->assertRedirect('/scanner');
         $this->app['auth']->forgetGuards();
 
         foreach ([$this->user(Role::CUSTOMER), $this->user(Role::STAFF)] as $user) {
@@ -117,6 +120,36 @@ class ScannerPageTest extends TestCase
         foreach (['view-scan', 'camBtn', 'manualForm', 'view-queue', 'view-recent', 'view-setup', 'connectBtn', 'joinForm'] as $ui) {
             $this->assertStringContainsString($ui, $html, "signed-in shell contains {$ui}");
         }
+    }
+
+    /**
+     * Item 38 (§N18): an unauthenticated staff member opening /scanner/app directly
+     * in a browser is redirected to the /scanner sign-in page instead of a bare
+     * browser error page (HTTP ERROR 401). The gate itself is unchanged: no scanner
+     * content is served, and the PWA's own fetch still gets a bare 401 so it clears
+     * the stored token (JSON accept, XHR header, or a dead bearer token).
+     */
+    public function test_unauthenticated_browser_visit_to_scanner_app_redirects_to_sign_in(): void
+    {
+        // A plain browser navigation: redirect to the sign-in page.
+        $this->get('/scanner/app')->assertRedirect('/scanner');
+
+        // The PWA's fetch shape: JSON accept -> bare 401, no redirect to follow.
+        $this->getJson('/scanner/app')->assertUnauthorized();
+        $this->withHeaders(['X-Requested-With' => 'XMLHttpRequest'])->get('/scanner/app')->assertUnauthorized();
+
+        // A request carrying a (dead) bearer token also keeps the bare 401, so the
+        // app clears the stored token instead of following a redirect.
+        $this->withHeaders(['Authorization' => 'Bearer dead-token'])->get('/scanner/app')->assertUnauthorized();
+
+        // The redirect carries no scanner content: following it lands on the sign-in
+        // shell only, with no scan view in it.
+        $html = $this->get('/scanner')->assertOk()->getContent();
+        $this->assertStringContainsString('id="loginForm"', $html);
+        $this->assertStringNotContainsString('id="view-scan"', $html);
+
+        // And a signed-in staff member still reaches the app shell itself.
+        $this->actingAs($this->user(Role::STAFF), 'sanctum')->get('/scanner/app')->assertOk();
     }
 
     public function test_page_contains_no_credential_token_or_secret_only_the_public_snapshot_key(): void

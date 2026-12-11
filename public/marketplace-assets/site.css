@@ -190,6 +190,11 @@ a { color: inherit; }
     background: var(--surface); font-size: var(--t-xs); font-weight: 600; color: var(--text); }
 .datebox--used .datebox-day, .datebox--used .datebox-month { color: var(--c-faint); }
 
+/* Item 30 (§N10): the card's preview area is the event's own header artwork (1400x560, so 5/2)
+   when one was uploaded; the date block above stays for events without artwork. */
+.card-poster { overflow: hidden; border-radius: 11px; }
+.card-poster img { display: block; width: 100%; aspect-ratio: 5 / 2; object-fit: cover; object-position: center; }
+
 /* Add to calendar: native <details>, works without JS. */
 .addcal > summary { list-style: none; width: 100%; }
 .addcal > summary::-webkit-details-marker { display: none; }
@@ -361,6 +366,11 @@ a { color: inherit; }
 /* Brief F point 22(a): the hero is the event's image, full width above the details — never a
    solid purple block. With no image anywhere, a neutral placeholder tile, not a colour. */
 .ev-hero { margin: 0 var(--s-4) var(--s-6); border-radius: var(--r-card); overflow: hidden; }
+/* Item 31 (§N11): reserve the hero's box at first paint. The header artwork's recommended
+   size is 1400×560 (5:2), so the box is width/2.5 high — capped at the 420px the image
+   already used — instead of 0-height blank white until the image arrives. The neutral tone
+   fills the reserved box while the image loads. */
+.ev-hero--img { aspect-ratio: 5 / 2; max-height: 420px; background: linear-gradient(135deg, #e8e6f0, #cfcbd9); }
 .ev-hero img { display: block; width: 100%; max-height: 420px; object-fit: cover; object-position: center; }
 .ev-hero--none { min-height: 120px; background: linear-gradient(135deg, #e8e6f0, #cfcbd9); }
 /* Brief F point 22(b): the redesign's "১০ ডিসেম্বর" date does not use a distinct webfont — the

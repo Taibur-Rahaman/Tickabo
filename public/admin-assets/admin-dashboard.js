@@ -16,7 +16,7 @@
     const $ = (id) => document.getElementById(id);
     const meta = (n) => (document.querySelector('meta[name="' + n + '"]') || {}).content || '';
     const API = meta('tickabo-api');
-    const S = { token: null, page: 'dashboard', loaded: {}, canResetPassword: false, ordersPage: 1, ordersLast: 1, eventsPage: 1, eventsLast: 1, organizersPage: 1, organizersLast: 1, usersPage: 1, usersLast: 1, devicesPage: 1, devicesLast: 1, activityPage: 1, activityLast: 1, staffPage: 1, staffLast: 1, connectPage: 1, connectLast: 1, approvalsPage: 1, approvalsLast: 1, analyticsView: 'event', analyticsPage: 1, analyticsLast: 1, adminOrderEvents: null, pollTimer: null, balanceOrganizer: null, balanceEvent: null };
+    const S = { token: null, page: 'dashboard', loaded: {}, canResetPassword: false, ordersPage: 1, ordersLast: 1, eventsPage: 1, eventsLast: 1, organizersPage: 1, organizersLast: 1, usersPage: 1, usersLast: 1, devicesPage: 1, devicesLast: 1, activityPage: 1, activityLast: 1, staffPage: 1, staffLast: 1, connectPage: 1, connectLast: 1, approvalsPage: 1, approvalsLast: 1, analyticsView: 'event', analyticsPage: 1, analyticsLast: 1, analyticsDays: 30, analyticsEvent: '', adminOrderEvents: null, pollTimer: null, balanceOrganizer: null, balanceEvent: null, eventFeeLoaded: null };
 
     function banner(text, kind) {
         const b = $('banner');
@@ -44,7 +44,10 @@
         if (r.status === 403) { banner('This account cannot do that.', 'bad'); return true; }
         if (r.status === 422) { banner((r.data && r.data.message) || 'Check the request.', 'warn'); return true; }
         if (r.status === 429) { banner('Too many requests. Wait a minute.', 'warn'); return true; }
-        if (!r.ok) { banner('Something went wrong (' + r.status + ').', 'bad'); return true; }
+        // Brief G item 14 (§I3): show the server's real reason when it sent one — the
+        // old "Something went wrong (409)." hid e.g. the 409 "Not enough tickets available."
+        // / "This ticket type is no longer available on the same terms." message.
+        if (!r.ok) { banner((r.data && r.data.message) || ('Something went wrong (' + r.status + ').'), 'bad'); return true; }
         return false;
     }
 
@@ -356,11 +359,22 @@
     // ------------------------------------------------------------------ KPIs (Phase 4)
     // Real counts from GET /api/admin/stats. A metric the caller may not see comes back
     // null and its card stays hidden; 403 (no grant at all) hides the whole section.
-    // Orders + gross revenue come from the shared read model (paid orders only).
+    // Brief G item 24: the "Total orders" KPI is the ALL-orders total (d.orders_total),
+    // the same definition as the Orders page header (summary.orders). Gross revenue
+    // stays paid-only.
 
     function money(minor) {
         const taka = (Number(minor) || 0) / 100;
         return '৳' + taka.toLocaleString('en-US', { maximumFractionDigits: taka % 1 ? 2 : 0 });
+    }
+
+    // Brief G item 10 (§H3): the Balance page shows currency to two decimals
+    // everywhere (৳1,500.20, never ৳1,500.2). The shared money() trims trailing
+    // zeros elsewhere on the dashboard (Orders totals stay ৳15,002), so only the
+    // Balance renderers below use this formatter.
+    function money2(minor) {
+        const taka = (Number(minor) || 0) / 100;
+        return '৳' + taka.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     }
 
     function pendingText(n) { return (n || 0) + ' pending'; }
@@ -382,7 +396,7 @@
         };
         set('kpiEventsCard', 'kpiEvents', d.events);
         set('kpiOrganizersCard', 'kpiOrganizers', d.organizers);
-        set('kpiOrdersCard', 'kpiOrders', d.orders_paid);
+        set('kpiOrdersCard', 'kpiOrders', d.orders_total);
         set('kpiRevenueCard', 'kpiRevenue', d.gross_revenue_minor, money(d.gross_revenue_minor));
         if (!shown) $('section-kpis').hidden = true;
         // The two queue counts sit on the queue cards (and the sidebar), not as KPI cards.
@@ -548,6 +562,7 @@
         // Brief F point 16: the per-event discount form lives on this page (Super Admin only, same gate).
         $('section-event-fee').hidden = false;
         await loadEventFeeEvents();
+        await loadDiscountedEvents();
     }
 
     // ------------------------------------------------------------------ per-event platform-fee discount (Brief F 16)
@@ -575,14 +590,56 @@
         return d.event_code + ' · ' + d.event_title + ': ৳' + (d.platform_fee_discount_amount_minor / 100) + ' off the platform fee (default ' + d.default_fee_percent + '%). Applies to this event only.';
     }
 
-    async function loadEventFee() {
-        const id = $('eventFeeSelect').value;
-        if (!id) { $('eventFeeInfo').textContent = ''; $('eventFeePercent').value = ''; $('eventFeeAmount').value = ''; return; }
-        const r = await api('/admin/events/' + encodeURIComponent(id) + '/platform-fee');
+    // Brief G item 17 (§K1): "Discounted events" list at the bottom of the fee page, with a total count.
+    // Computed from stored discounts via the list API — never hardcoded. The count line always renders
+    // ("0 events on discount" when none); the table shows only when at least one event is discounted.
+
+    function discountedFeeText(d) {
+        if (d.platform_fee_percent_override !== null && d.platform_fee_percent_override !== undefined) {
+            return d.platform_fee_percent_override + '% (default ' + d.default_fee_percent + '%)';
+        }
+        return '৳' + (d.platform_fee_discount_amount_minor / 100) + ' off the fee (default ' + d.default_fee_percent + '%)';
+    }
+
+    async function loadDiscountedEvents() {
+        const section = $('section-discounted-events');
+        section.hidden = false;
+        const r = await api('/admin/events/platform-fee-discounts');
         if (handleError(r)) return;
+        const rows = (r.data && r.data.data) || [];
+        const total = (r.data && typeof r.data.total === 'number') ? r.data.total : rows.length;
+        $('discountedEventsCount').textContent = total + (total === 1 ? ' event' : ' events') + ' on discount';
+        const body = $('discountedEventsBody');
+        body.textContent = '';
+        rows.forEach((d) => {
+            const tr = document.createElement('tr');
+            const eventCell = document.createElement('td');
+            eventCell.textContent = d.event_code + ' · ' + d.event_title;
+            const feeCell = document.createElement('td');
+            feeCell.textContent = discountedFeeText(d);
+            tr.appendChild(eventCell);
+            tr.appendChild(feeCell);
+            body.appendChild(tr);
+        });
+        $('discountedEventsTableWrap').hidden = rows.length === 0;
+        $('discountedEventsEmpty').hidden = rows.length !== 0;
+    }
+
+    async function loadEventFee() {
+        // Brief G item 18 (§K2): switching events must never leave a stale green
+        // "saved" toast on screen — the banner belongs to the previous event's save,
+        // not to this selector change. Clear it before loading the new event.
+        banner('');
+        const id = $('eventFeeSelect').value;
+        if (!id) { $('eventFeeInfo').textContent = ''; $('eventFeePercent').value = ''; $('eventFeeAmount').value = ''; S.eventFeeLoaded = null; return; }
+        const r = await api('/admin/events/' + encodeURIComponent(id) + '/platform-fee');
+        if (handleError(r)) { S.eventFeeLoaded = null; return; }
         const d = r.data.data || {};
         $('eventFeePercent').value = d.platform_fee_percent_override === null || d.platform_fee_percent_override === undefined ? '' : d.platform_fee_percent_override;
         $('eventFeeAmount').value = d.platform_fee_discount_amount_minor === null || d.platform_fee_discount_amount_minor === undefined ? '' : (d.platform_fee_discount_amount_minor / 100);
+        // Brief G item 18 (§K2): remember what the server just loaded, so a later submit can tell
+        // a real change from a re-save of the same values.
+        S.eventFeeLoaded = { pct: d.platform_fee_percent_override ?? null, amt: d.platform_fee_discount_amount_minor ?? null };
         $('eventFeeInfo').textContent = eventFeeText(d);
     }
 
@@ -595,9 +652,18 @@
         if (pct !== null && amt !== null) { banner('Set either a discounted percent or a fixed amount off — not both.', 'warn'); return; }
         if (pct !== null && !(pct >= 0 && pct <= 10)) { banner('The discounted fee must be between 0% and 10%.', 'warn'); return; }
         if (amt !== null && !(amt >= 0)) { banner('The fixed amount off must be ৳0 or more.', 'warn'); return; }
+        // Brief G item 18 (§K2): the "saved" toast must fire only on an actual save. A submit
+        // carrying exactly the values already loaded (e.g. a submit triggered while merely
+        // changing the event selector, with no save intended) is a no-op, not a save: skip the
+        // PUT and say so, instead of claiming the discount was saved.
+        const loaded = S.eventFeeLoaded;
+        if (loaded && pct === loaded.pct && amt === loaded.amt) { banner('Nothing to save — the discount is already as shown.', ''); return; }
         const r = await api('/admin/events/' + encodeURIComponent(id) + '/platform-fee', { method: 'PUT', body: { platform_fee_percent_override: pct, platform_fee_discount_amount_minor: amt } });
         if (handleError(r)) return;
+        const saved = r.data.data || {};
+        S.eventFeeLoaded = { pct: saved.platform_fee_percent_override ?? null, amt: saved.platform_fee_discount_amount_minor ?? null };
         $('eventFeeInfo').textContent = eventFeeText(r.data.data || {});
+        await loadDiscountedEvents();
         banner('Per-event fee discount saved.', 'ok');
     }
 
@@ -609,7 +675,10 @@
         if (handleError(r)) return;
         $('eventFeePercent').value = '';
         $('eventFeeAmount').value = '';
+        const cleared = r.data.data || {};
+        S.eventFeeLoaded = { pct: cleared.platform_fee_percent_override ?? null, amt: cleared.platform_fee_discount_amount_minor ?? null };
         $('eventFeeInfo').textContent = eventFeeText(r.data.data || {});
+        await loadDiscountedEvents();
         banner('Discount cleared — the event is back to the default 10%.', 'ok');
     }
 
@@ -1060,8 +1129,9 @@
         const el = $('ordersOrganizerTotals');
         const parts = [];
         // Brief F point 13: the summary covers the EXACT rows below it (after every filter), so it
-        // can never disagree with them. The per-organizer lines still describe the wider set the
-        // dropdown offers (status/search filters only, before the organizer filter).
+        // can never disagree with them. Brief G item 5 (§F defect 1): the per-organizer lines are
+        // the breakdown over that same exact set — the wider organizer_totals still feed the
+        // dropdown only, and are never shown here.
         if (summary) parts.push(summary.orders + ' orders · ' + summary.orders_paid + ' paid · ' + money(summary.gross_minor || 0) + ' (all matching orders)');
         if (totals && totals.length) parts.push(totals.map((t) => t.organizer.name + ': ' + t.orders + ' orders · ' + t.orders_paid + ' paid · ' + money(t.gross_minor)).join('  |  '));
         el.textContent = parts.join(' — ');
@@ -1071,9 +1141,14 @@
     async function fillOrderEventFilter() {
         const sel = $('fOrderEvent');
         if (!S.adminOrderEvents) {
-            const r = await api('/admin/events?per_page=100');
+            // Brief G §F2: a stalled or failed prefetch must never fail the orders list — it only
+            // fills the Event dropdown, so it fails silent and leaves "All events" in place.
+            let r;
+            try {
+                r = await api('/admin/events?per_page=100');
+            } catch (e) { return; }
             if (!r.ok) return;
-            S.adminOrderEvents = r.data.data || [];
+            S.adminOrderEvents = Array.isArray(r.data.data) ? r.data.data : [];
         }
         const current = sel.value;
         sel.textContent = '';
@@ -1104,23 +1179,38 @@
 
     async function loadOrders() {
         const body = $('ordersBody');
-        await fillOrderEventFilter();
+        // Brief G §F2: read the filters BEFORE the event options refill — rebuilding the
+        // select below must not drop a chosen event between reading the filters and fetching.
+        const status = $('fOrderStatus').value;
+        const organizer = $('fOrderOrganizer').value;
+        const event = $('fOrderEvent').value;
+        const from = $('fOrderFrom').value;
+        const to = $('fOrderTo').value;
+        const q = $('fOrderQ').value.trim();
+        // The event filter's options refill in the background. Awaiting /admin/events first
+        // left the orders table empty whenever that call stalled or failed on a direct deep
+        // link (/admin#orders), while every other console page renders its own data straight
+        // away. The list no longer waits for it; a dead prefetch just leaves "All events".
+        fillOrderEventFilter().catch(() => {});
         const p = new URLSearchParams();
-        if ($('fOrderStatus').value) p.set('status', $('fOrderStatus').value);
-        if ($('fOrderOrganizer').value) p.set('organizer_id', $('fOrderOrganizer').value);
-        if ($('fOrderEvent').value) p.set('event_id', $('fOrderEvent').value);
-        if ($('fOrderFrom').value) p.set('from', $('fOrderFrom').value);
-        if ($('fOrderTo').value) p.set('to', $('fOrderTo').value);
-        if ($('fOrderQ').value.trim()) p.set('q', $('fOrderQ').value.trim());
+        if (status) p.set('status', status);
+        if (organizer) p.set('organizer_id', organizer);
+        if (event) p.set('event_id', event);
+        if (from) p.set('from', from);
+        if (to) p.set('to', to);
+        if (q) p.set('q', q);
         p.set('page', String(S.ordersPage));
         p.set('per_page', '25');
-        const r = await api('/admin/orders?' + p.toString());
+        // A network failure fetching the list used to die silently (unhandled rejection, empty
+        // table, no message); say so plainly so the admin retries by reopening Orders.
+        const r = await api('/admin/orders?' + p.toString()).catch(() => null);
+        if (!r) { body.textContent = ''; $('ordersInfo').textContent = 'Orders could not be loaded. Open Orders again to retry.'; return; }
         if (r.status === 403) { body.textContent = ''; $('ordersInfo').textContent = 'This account has no platform-wide orders grant.'; return; }
         if (handleError(r)) { body.textContent = ''; return; }
         body.textContent = '';
         const rows = r.data.data || [];
         fillOrganizerFilter(r.data.organizer_totals);
-        showOrganizerTotals(r.data.organizer_totals, r.data.summary);
+        showOrganizerTotals(r.data.organizer_breakdown, r.data.summary);
         S.ordersLast = (r.data.meta && r.data.meta.last_page) || 1;
         const total = (r.data.meta && r.data.meta.total) || 0;
         $('ordersInfo').textContent = total ? ('Page ' + S.ordersPage + ' of ' + S.ordersLast + ' · ' + total + ' orders, newest first') : 'No orders match.';
@@ -1156,25 +1246,72 @@
         return p;
     }
 
+    // Brief G item 8 (§H1): the custom-range error banner must clear as soon
+    // as the filter state is valid again — range changed away from custom, or
+    // both custom dates now filled — instead of lingering until the next
+    // successful load.
+    function balanceRangeValid() {
+        const range = $('fBalanceRange').value || 'lifetime';
+        return range !== 'custom' || ($('fBalanceFrom').value && $('fBalanceTo').value);
+    }
+
     function showBalanceTotals(t) {
-        $('balGross').textContent = money(t.gross_minor);
-        $('balCommission').textContent = money(t.commission_minor);
-        $('balNet').textContent = money(t.net_minor);
-        $('balHeld').textContent = money(t.balance_minor);
-        $('balPayouts').textContent = money(t.payouts_sent_minor);
+        $('balGross').textContent = money2(t.gross_minor);
+        $('balCommission').textContent = money2(t.commission_minor);
+        $('balNet').textContent = money2(t.net_minor);
+        $('balHeld').textContent = money2(t.balance_minor);
+        $('balPayouts').textContent = money2(t.payouts_sent_minor);
     }
 
     function categoryText(cats) {
         if (!cats || !cats.length) return '—';
-        return cats.map((c) => (c.ticket_type ? c.ticket_type.name : '') + ' × ' + c.tickets_sold + ' (' + money(c.gross_minor) + ')').join(' · ');
+        return cats.map((c) => (c.ticket_type ? c.ticket_type.name : '') + ' × ' + c.tickets_sold + ' (' + money2(c.gross_minor) + ')').join(' · ');
+    }
+
+    // Brief G item 11 (§H4): the organizer dropdown is filled from the per-organizer rows the
+    // balance endpoint returns, so it lists exactly the organizers with paid orders in scope —
+    // the same pattern as the Orders page's Organizer filter.
+    function fillBalanceOrganizerFilter(organizers) {
+        const sel = $('fBalanceOrganizer');
+        const current = sel.value;
+        sel.textContent = '';
+        const all = document.createElement('option');
+        all.value = '';
+        all.textContent = 'All';
+        sel.appendChild(all);
+        (organizers || []).forEach((o) => {
+            const opt = document.createElement('option');
+            opt.value = o.organizer.id;
+            opt.textContent = o.organizer.name + ' (' + o.orders_paid + ' paid)';
+            sel.appendChild(opt);
+        });
+        sel.value = (organizers || []).some((o) => o.organizer.id === current) ? current : '';
     }
 
     async function loadBalance() {
+        // Brief G item 9 (§H2): a non-custom range has no From/To — clear any
+        // stale custom dates so the fields cannot contradict the subtitle
+        // ("Range: lifetime") and the lifetime totals.
+        if (($('fBalanceRange').value || 'lifetime') !== 'custom') {
+            $('fBalanceFrom').value = '';
+            $('fBalanceTo').value = '';
+        }
+        // Brief G item 8 (§H1): a fresh load supersedes any earlier error
+        // banner — the 422 "custom range needs both dates" toast must not
+        // survive a successful apply or a return to Lifetime. If this load
+        // itself fails, handleError() below re-shows the fresh message.
+        banner('');
         const r = await api('/admin/balance?' + balanceParams().toString());
         if (r.status === 403) { $('balanceInfo').textContent = 'This account has no platform-wide orders grant.'; return; }
         if (handleError(r)) return;
         const d = r.data.data || {};
         showBalanceTotals(d.totals || {});
+        // Brief G item 11 (§H4): keep the dropdown showing the drilled-in organizer (its option
+        // came from the last full-view fill); the full view refills the options below.
+        if (S.balanceOrganizer) {
+            const sel = $('fBalanceOrganizer');
+            if (sel.querySelector('option[value="' + S.balanceOrganizer + '"]')) sel.value = S.balanceOrganizer;
+        }
         const range = d.range || 'lifetime';
         $('balanceInfo').textContent = 'Money held on the platform, after the platform commission. Paid orders only. Range: ' + range + '.';
         const detail = $('section-balance-detail');
@@ -1190,9 +1327,9 @@
             codeTitle(tr, d.event && d.event.code, d.event && d.event.title);
             cell(tr, d.totals.orders_paid, 'num');
             cell(tr, d.totals.tickets_sold, 'num');
-            cell(tr, money(d.totals.gross_minor), 'num');
-            cell(tr, money(d.totals.commission_minor), 'num');
-            cell(tr, money(d.totals.net_minor), 'num');
+            cell(tr, money2(d.totals.gross_minor), 'num');
+            cell(tr, money2(d.totals.commission_minor), 'num');
+            cell(tr, money2(d.totals.net_minor), 'num');
             cell(tr, categoryText(d.categories));
             cell(tr, '');
             emptyRow(body, 8, 'Showing one event above. Clear the drill-down to see all organizers.');
@@ -1210,9 +1347,9 @@
                 codeTitle(tr, ev.event && ev.event.code, ev.event && ev.event.title);
                 cell(tr, ev.orders_paid, 'num');
                 cell(tr, ev.tickets_sold, 'num');
-                cell(tr, money(ev.gross_minor), 'num');
-                cell(tr, money(ev.commission_minor), 'num');
-                cell(tr, money(ev.net_minor), 'num');
+                cell(tr, money2(ev.gross_minor), 'num');
+                cell(tr, money2(ev.commission_minor), 'num');
+                cell(tr, money2(ev.net_minor), 'num');
                 cell(tr, categoryText(ev.categories));
                 const actions = document.createElement('td');
                 const btn = document.createElement('button');
@@ -1228,6 +1365,7 @@
         }
         $('balanceCrumb').textContent = '';
         const rows = d.organizers || [];
+        fillBalanceOrganizerFilter(rows);
         if (!rows.length) emptyRow(body, 8, 'No paid orders in this range yet.');
         rows.forEach((o) => {
             const tr = body.insertRow();
@@ -1235,9 +1373,9 @@
             cell(tr, o.events_count, 'num');
             cell(tr, o.orders_paid, 'num');
             cell(tr, o.tickets_sold, 'num');
-            cell(tr, money(o.gross_minor), 'num');
-            cell(tr, money(o.commission_minor), 'num');
-            cell(tr, money(o.balance_minor), 'num');
+            cell(tr, money2(o.gross_minor), 'num');
+            cell(tr, money2(o.commission_minor), 'num');
+            cell(tr, money2(o.balance_minor), 'num');
             const actions = document.createElement('td');
             const btn = document.createElement('button');
             btn.className = 'btn small';
@@ -1336,18 +1474,96 @@
     // ---- analytics (Brief E follow-up items 3-4: event view + organizer view, same page, real numbers only)
     // The endpoint answers 403 for accounts without the platform-wide orders grant; the page then says so
     // instead of showing an empty table.
+    // Brief G item 21 (§N1): a day-wise view + a bar chart. The chart is the shared .chart-bars CSS bars
+    // (public/panel-assets/console.css) — no new JS dependency. Day-wise reads GET /api/admin/sales
+    // (daily gross from paid orders, optionally one event); the other views bar the table rows' revenue.
 
     function gateUsageText(gates) {
         if (!gates || !gates.length) return 'No scans yet.';
         return gates.map((g) => g.name + ': ' + g.admissions + ' in / ' + g.scans + ' scans').join(' · ');
     }
 
+    function renderAnalyticsBars(items, isDate) {
+        const max = items.reduce((m, p) => Math.max(m, p.value), 0);
+        const bars = $('analyticsChartBars');
+        bars.textContent = '';
+        items.forEach((p) => {
+            const bar = document.createElement('span');
+            bar.className = 'chart-bar' + (p.value ? '' : ' zero');
+            bar.title = p.title;
+            // Height through the CSSOM (CSP: no inline style attribute in markup).
+            bar.style.height = max ? Math.max(2, Math.round(p.value / max * 100)) + '%' : '0';
+            bars.appendChild(bar);
+        });
+        $('analyticsChartMax').textContent = money(max);
+        $('analyticsChartMid').textContent = max ? money(Math.round(max / 2)) : '';
+        const fmt = (iso) => { const t = new Date(iso + 'T00:00:00'); return isNaN(t) ? iso : t.toLocaleDateString(undefined, { day: 'numeric', month: 'short' }); };
+        if (items.length && isDate) { $('analyticsChartFrom').textContent = fmt(items[0].label); $('analyticsChartTo').textContent = fmt(items[items.length - 1].label); }
+        else { $('analyticsChartFrom').textContent = ''; $('analyticsChartTo').textContent = ''; }
+    }
+
+    // Brief F point 13: the event filter's options come from the admin events list (cached after the first load).
+    async function fillAnalyticsEventFilter() {
+        const sel = $('analyticsEvent');
+        if (!S.adminOrderEvents) {
+            const r = await api('/admin/events?per_page=100');
+            if (!r.ok) return;
+            S.adminOrderEvents = r.data.data || [];
+        }
+        const current = sel.value;
+        sel.textContent = '';
+        const all = document.createElement('option');
+        all.value = '';
+        all.textContent = 'All events';
+        sel.appendChild(all);
+        S.adminOrderEvents.forEach((e) => {
+            const o = document.createElement('option');
+            o.value = e.id;
+            o.textContent = e.title + ' (' + e.code + ')';
+            sel.appendChild(o);
+        });
+        sel.value = S.adminOrderEvents.some((e) => e.id === current) ? current : '';
+    }
+
     async function loadAnalytics() {
         const view = S.analyticsView;
+        $('analyticsDayBtn').className = 'btn' + (view === 'day' ? ' primary' : '');
         $('analyticsEventBtn').className = 'btn' + (view === 'event' ? ' primary' : '');
         $('analyticsOrganizerBtn').className = 'btn' + (view === 'organizer' ? ' primary' : '');
+        $('analyticsDayFilters').hidden = view !== 'day';
+        $('section-analytics-day').hidden = view !== 'day';
         $('section-analytics-event').hidden = view !== 'event';
         $('section-analytics-organizer').hidden = view !== 'organizer';
+        $('analyticsPager').hidden = view === 'day';
+        if (view === 'day') {
+            $('analyticsChartTitle').textContent = 'Sales by day';
+            await fillAnalyticsEventFilter();
+            S.analyticsEvent = $('analyticsEvent').value;
+            S.analyticsDays = Number($('analyticsDays').value) || 30;
+            const p = new URLSearchParams();
+            p.set('days', String(S.analyticsDays));
+            if (S.analyticsEvent) p.set('event', S.analyticsEvent);
+            const r = await api('/admin/sales?' + p.toString());
+            if (r.status === 403) { $('analyticsInfo').textContent = 'This account has no platform-wide orders grant.'; return; }
+            if (handleError(r)) return;
+            const d = r.data.data || {};
+            const series = d.series || [];
+            renderAnalyticsBars(series.map((s) => ({ label: s.date, value: s.gross_minor, title: s.date + ': ' + money(s.gross_minor) + ' · ' + s.orders + ' orders' })), true);
+            $('analyticsChartInfo').textContent = 'Daily gross from paid orders · total ' + money(d.total_minor || 0) + ' in the last ' + (d.days || S.analyticsDays) + ' days.';
+            $('analyticsInfo').textContent = series.length ? ('Day-wise · ' + series.length + ' days · total ' + money(d.total_minor || 0)) : 'No paid orders in this window.';
+            const fmt = (iso) => { const t = new Date(iso + 'T00:00:00'); return isNaN(t) ? iso : t.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }); };
+            const body = $('analyticsDayBody');
+            body.textContent = '';
+            if (!series.length) emptyRow(body, 4, 'No paid orders in this window.');
+            series.forEach((s) => {
+                const tr = body.insertRow();
+                cell(tr, fmt(s.date));
+                cell(tr, String(s.orders || 0), 'num');
+                cell(tr, String(s.tickets || 0), 'num');
+                cell(tr, money(s.gross_minor), 'num');
+            });
+            return;
+        }
         const p = new URLSearchParams();
         p.set('view', view);
         p.set('page', String(S.analyticsPage));
@@ -1364,6 +1580,9 @@
         $('analyticsPrevBtn').disabled = S.analyticsPage <= 1;
         $('analyticsNextBtn').disabled = S.analyticsPage >= S.analyticsLast;
         if (view === 'event') {
+            $('analyticsChartTitle').textContent = 'Sales by event';
+            renderAnalyticsBars(rows.map((a) => ({ label: a.event ? a.event.code : '', value: a.revenue_minor || 0, title: (a.event ? a.event.title : '') + ': ' + money(a.revenue_minor || 0) + ' · ' + (a.orders_paid || 0) + ' paid orders' })), false);
+            $('analyticsChartInfo').textContent = rows.length ? 'Gross from paid orders per event · total ' + money(rows.reduce((m, a) => m + (a.revenue_minor || 0), 0)) + '.' : 'No events yet.';
             const body = $('analyticsEventBody');
             body.textContent = '';
             if (!rows.length) emptyRow(body, 6, 'No events yet.');
@@ -1377,6 +1596,9 @@
                 cell(tr, gateUsageText(a.gates));
             });
         } else {
+            $('analyticsChartTitle').textContent = 'Sales by organizer';
+            renderAnalyticsBars(rows.map((a) => ({ label: a.organizer ? a.organizer.name : '', value: a.revenue_minor || 0, title: (a.organizer ? a.organizer.name : '') + ': ' + money(a.revenue_minor || 0) + ' · ' + (a.orders_paid || 0) + ' paid orders' })), false);
+            $('analyticsChartInfo').textContent = rows.length ? 'Gross from paid orders per organizer · total ' + money(rows.reduce((m, a) => m + (a.revenue_minor || 0), 0)) + '.' : 'No organizers yet.';
             const body = $('analyticsOrganizerBody');
             body.textContent = '';
             if (!rows.length) emptyRow(body, 5, 'No organizers yet.');
@@ -1737,14 +1959,24 @@
         $('ordersFilter').addEventListener('submit', (ev) => { ev.preventDefault(); S.ordersPage = 1; loadOrders(); });
         // Brief F points 24–25 (Group E): balance filter + drill-down reset, custom-ticket form.
         $('balanceFilter').addEventListener('submit', (ev) => { ev.preventDefault(); loadBalance(); });
-        $('balanceReset').addEventListener('click', () => { S.balanceOrganizer = null; S.balanceEvent = null; loadBalance(); });
+        // Brief G item 8 (§H1): clear the stale custom-range error banner as
+        // soon as the filter state becomes valid again (range changed away
+        // from custom, or both dates filled) — do not wait for Show.
+        ['fBalanceRange', 'fBalanceFrom', 'fBalanceTo'].forEach((id) => $(id).addEventListener('change', () => { if (balanceRangeValid()) banner(''); }));
+        // Brief G item 11 (§H4): the organizer dropdown applies as soon as it is selected, like
+        // the Orders page's event filter; "All" (empty value) restores the full view.
+        $('fBalanceOrganizer').addEventListener('change', () => { S.balanceOrganizer = $('fBalanceOrganizer').value || null; S.balanceEvent = null; loadBalance(); });
+        $('balanceReset').addEventListener('click', () => { S.balanceOrganizer = null; S.balanceEvent = null; $('fBalanceOrganizer').value = ''; loadBalance(); });
         $('customTicketForm').addEventListener('submit', generateCustomTicket);
         $('ctOrganizer').addEventListener('change', loadCustomTicketEvents);
         $('ctEvent').addEventListener('change', loadCustomTicketTypes);
         $('ordersPrevBtn').addEventListener('click', () => { if (S.ordersPage > 1) { S.ordersPage--; loadOrders(); } });
         $('ordersNextBtn').addEventListener('click', () => { if (S.ordersPage < S.ordersLast) { S.ordersPage++; loadOrders(); } });
+        $('analyticsDayBtn').addEventListener('click', () => { S.analyticsView = 'day'; loadAnalytics(); });
         $('analyticsEventBtn').addEventListener('click', () => { S.analyticsView = 'event'; S.analyticsPage = 1; loadAnalytics(); });
         $('analyticsOrganizerBtn').addEventListener('click', () => { S.analyticsView = 'organizer'; S.analyticsPage = 1; loadAnalytics(); });
+        $('analyticsDays').addEventListener('change', () => { loadAnalytics(); });
+        $('analyticsEvent').addEventListener('change', () => { loadAnalytics(); });
         $('analyticsPrevBtn').addEventListener('click', () => { if (S.analyticsPage > 1) { S.analyticsPage--; loadAnalytics(); } });
         $('analyticsNextBtn').addEventListener('click', () => { if (S.analyticsPage < S.analyticsLast) { S.analyticsPage++; loadAnalytics(); } });
         $('eventsFilter').addEventListener('submit', (ev) => { ev.preventDefault(); S.eventsPage = 1; loadEvents(); });

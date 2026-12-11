@@ -180,6 +180,83 @@ class PlatformFeeDiscountTest extends TestCase
         $this->assertSame(5000, $order->fresh()->platform_fee_minor); // 10% of 50000
     }
 
+    // --------------------------------------------------------------- Brief G item 17 (§K1): discounted-events list
+
+    public function test_discounted_events_list_returns_only_discounted_events_with_total(): void
+    {
+        $org = $this->organizer();
+        [$percent] = $this->publishedEvent($org);
+        $percent->forceFill(['title' => 'Michal Jackson Live', 'platform_fee_percent_override' => 2])->save();
+        [$fixed] = $this->publishedEvent($org);
+        $fixed->forceFill(['title' => 'Winter Gala', 'platform_fee_discount_amount_minor' => 5000])->save();
+        [$plain] = $this->publishedEvent($org);
+        $plain->forceFill(['title' => 'No Discount Night'])->save();
+        [$zeroAmount] = $this->publishedEvent($org);
+        // A stored fixed amount of zero is no discount (same rule as hasDiscount).
+        $zeroAmount->forceFill(['title' => 'Zero Amount Show', 'platform_fee_discount_amount_minor' => 0])->save();
+
+        $res = $this->as($this->super())->getJson('/api/admin/events/platform-fee-discounts')->assertOk();
+        $res->assertJsonPath('total', 2);
+        $codes = collect($res->json('data'))->pluck('event_code')->all();
+        $this->assertContains($percent->public_code, $codes);
+        $this->assertContains($fixed->public_code, $codes);
+        $this->assertNotContains($plain->public_code, $codes);
+        $this->assertNotContains($zeroAmount->public_code, $codes);
+
+        $byCode = collect($res->json('data'))->keyBy('event_code');
+        $this->assertEquals(2, $byCode[$percent->public_code]['platform_fee_percent_override']);
+        $this->assertTrue($byCode[$percent->public_code]['has_discount']);
+        $this->assertSame(5000, $byCode[$fixed->public_code]['platform_fee_discount_amount_minor']);
+        $this->assertTrue($byCode[$fixed->public_code]['has_discount']);
+        // The list is computed from stored data: clearing a discount drops the event from it.
+        $this->as($this->super())->putJson("/api/admin/events/{$percent->id}/platform-fee",
+            ['platform_fee_percent_override' => null, 'platform_fee_discount_amount_minor' => null])->assertOk();
+        $this->as($this->super())->getJson('/api/admin/events/platform-fee-discounts')->assertOk()
+            ->assertJsonPath('total', 1);
+    }
+
+    public function test_discounted_events_list_is_empty_when_none_exist(): void
+    {
+        [$event] = $this->publishedEvent();
+        $this->assertNull($event->fresh()->platform_fee_percent_override);
+
+        $this->as($this->super())->getJson('/api/admin/events/platform-fee-discounts')->assertOk()
+            ->assertJsonPath('total', 0)
+            ->assertJsonPath('data', []);
+    }
+
+    public function test_discounted_events_list_is_super_admin_only(): void
+    {
+        [$event] = $this->publishedEvent();
+        $event->forceFill(['platform_fee_percent_override' => 2])->save();
+        foreach (['organizer' => $this->user(Role::ORGANIZER), 'customer' => $this->user(Role::CUSTOMER), 'admin' => $this->user(Role::ADMIN)] as $label => $u) {
+            $this->as($u)->getJson('/api/admin/events/platform-fee-discounts')->assertForbidden();
+            $this->assertSame(1, DB::table('audit_logs')->where('action', 'event.platform_fee_discount')
+                ->where('result', 'denied')->where('actor_user_id', $u->id)->count(), $label);
+        }
+        // A Super Admin still sees it.
+        $this->as($this->super())->getJson('/api/admin/events/platform-fee-discounts')->assertOk()
+            ->assertJsonPath('total', 1);
+    }
+
+    public function test_fee_page_carries_the_discounted_events_section(): void
+    {
+        // The anonymous shell holds no panel markup at all.
+        $this->assertStringNotContainsString('id="section-discounted-events"', $this->get('/admin')->assertOk()->getContent());
+        $html = $this->panelPage('/admin', $this->user(Role::SUPER_ADMIN))->assertOk()->getContent();
+        $this->assertStringContainsString('id="section-discounted-events"', $html);
+        $this->assertStringContainsString('Discounted events', $html);
+        $this->assertStringContainsString('id="discountedEventsCount"', $html);
+        $this->assertStringContainsString('id="discountedEventsBody"', $html);
+        $this->assertStringContainsString('id="discountedEventsEmpty"', $html);
+        $this->assertStringContainsString('No events on discount.', $html);
+        // The list sits at the BOTTOM of the fee page: after the discount form.
+        $this->assertLessThan(
+            strpos($html, 'id="section-discounted-events"'),
+            strpos($html, 'id="section-event-fee"')
+        );
+    }
+
     // --------------------------------------------------------------- never public
 
     public function test_discount_never_appears_in_public_or_organizer_responses(): void

@@ -63,12 +63,44 @@ final class TicketStudio
         if (isset($data['theme'])) {
             $event = ThemeSave::draft($event, $data);
         }
-        $images = [
-            'banner' => isset($data['header_preset']) ? self::presetDataUri(self::presetFile(TicketThemes::headerBackgroundPresets(), $data['header_preset']), 1200) : null,
-            'background' => isset($data['background_preset']) ? self::presetDataUri(self::presetFile(TicketThemes::backgroundPresets(), $data['background_preset']), 900) : null,
-        ];
+        $images = self::presetImages($data);
 
         return $renderer->preview($event, $class, $images, $renderer->sampleOverrides($request));
+    }
+
+    /** Validation rules for the preset picks a draft preview may carry (Sample Fest or a real event). */
+    public static function presetRules(): array
+    {
+        return [
+            'header_preset' => ['nullable', 'string', Rule::in(array_column(TicketThemes::headerBackgroundPresets(), 'key'))],
+            'background_preset' => ['nullable', 'string', Rule::in(array_column(TicketThemes::backgroundPresets(), 'key'))],
+        ];
+    }
+
+    /**
+     * The preset picks in validated query data as renderer `$images` (data URIs, downscaled with GD).
+     * Only files from the preset config are ever read. A key is present only when that preset was
+     * asked for; an unreadable preset file leaves its key out so the stored image still shows.
+     *
+     * @return array{banner?: string, background?: string}
+     */
+    public static function presetImages(array $data): array
+    {
+        $images = [];
+        if (isset($data['header_preset'])) {
+            $uri = self::presetDataUri(self::presetFile(TicketThemes::headerBackgroundPresets(), $data['header_preset']), 1200);
+            if ($uri !== null) {
+                $images['banner'] = $uri;
+            }
+        }
+        if (isset($data['background_preset'])) {
+            $uri = self::presetDataUri(self::presetFile(TicketThemes::backgroundPresets(), $data['background_preset']), 900);
+            if ($uri !== null) {
+                $images['background'] = $uri;
+            }
+        }
+
+        return $images;
     }
 
     public static function sampleRules(): array
@@ -76,10 +108,7 @@ final class TicketStudio
         $rules = ThemeSave::rules();
         $rules['theme'] = ['nullable', ...array_slice($rules['theme'], 1)];
 
-        return $rules + [
-            'header_preset' => ['nullable', 'string', Rule::in(array_column(TicketThemes::headerBackgroundPresets(), 'key'))],
-            'background_preset' => ['nullable', 'string', Rule::in(array_column(TicketThemes::backgroundPresets(), 'key'))],
-        ];
+        return $rules + self::presetRules();
     }
 
     private static function presetFile(array $presets, string $key): ?string

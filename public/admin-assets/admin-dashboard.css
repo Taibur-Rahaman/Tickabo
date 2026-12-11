@@ -8,6 +8,16 @@
 .decision select.input { width: auto; }
 #section-queues .grid2 { grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }
 
+/* Brief G item 15 (§I defect 4): the Custom Ticket Email placeholder
+   ("Leave blank if unknown — no ticket email is sent") was clipped at the
+   right edge by the browser's autofill icon inside the field — the input
+   defaulted to ~20 characters wide, far narrower than the 50-character
+   placeholder. Give the field room for the whole placeholder plus
+   clearance for the icon at the right edge. The icon is the browser's own
+   autofill affordance, not Tickabo markup, so it is cleared with padding,
+   not moved. */
+#customTicketForm #ctEmail { width: 30rem; max-width: 100%; padding-right: 36px; }
+
 /* Brief F point 19: activity-log row detail — the expanded row reads as a detail panel, and the
    metadata renders as readable preformatted text instead of one long line. */
 .activity-row { cursor: pointer; }

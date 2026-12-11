@@ -102,8 +102,10 @@ final class LayeredTicketStudioTest extends TestCase
         $this->assertStringContainsString('background:url(&quot;data:image/jpeg;base64,', $html, 'the background is embedded in the body style');
         // Layer 2: the glass veil at the demo's 10%.
         $this->assertStringContainsString('rgba(255,255,255,0.10)', $html, 'the glass layer');
-        // Layer 3: the header artwork, embedded and fitted.
-        $this->assertStringContainsString('max-height:180px;object-fit:cover', $html, 'the header artwork slot');
+        // Layer 3: the header artwork, embedded and fitted — Brief G item 4 (§D): it fills the
+        // fixed 180px overlay slot behind the title, no separate title band below it.
+        $this->assertStringContainsString('data-ticket-head', $html, 'the overlaid header');
+        $this->assertStringContainsString('height:100%;object-fit:cover', $html, 'the header artwork slot');
         // Dynamic info + server QR (an SVG from the server encoder, never a client QR library).
         $this->assertStringContainsString('<svg', $html, 'the server QR');
         $this->assertStringContainsString('Preview: this QR is not a ticket.', $html);
@@ -199,6 +201,22 @@ final class LayeredTicketStudioTest extends TestCase
         $css = file_get_contents(public_path('organizer-assets/event-theme.css'));
         $this->assertStringContainsString('body.editing .stage-col { position: sticky; top: 16px; align-self: start; }', $css, 'the preview column sticks in edit mode');
         $this->assertStringContainsString('body.editing .stage-col { position: static; }', $css, 'the stacked layout scrolls normally');
+    }
+
+    /** Brief G item 2 (§B): the admin Studio is a dedicated editor layout — viewport-locked shell,
+     *  left panel scrolls on its own, right preview fixed in place (its own pane scroll only). */
+    public function test_admin_studio_is_a_dedicated_editor_layout(): void
+    {
+        $css = file_get_contents(public_path('organizer-assets/event-theme.css'));
+        // Desktop only: at ≤900px the console stacks and the page scrolls normally.
+        $this->assertStringContainsString('@media (min-width: 901px)', $css, 'the dedicated layout is desktop-only');
+        $this->assertStringContainsString('body.editing.studio-admin .console { height: 100vh; height: 100dvh; }', $css, 'the console shell locks to the viewport in admin edit mode');
+        $this->assertStringContainsString('body.editing.studio-admin .pages.studio-pages { flex: 1; min-height: 0; display: flex; flex-direction: column; }', $css, 'the Studio pages fill the shell below the topbar');
+        $this->assertStringContainsString('body.editing.studio-admin .layout { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); align-items: stretch; }', $css, 'the grid row is pinned to the shell height so both columns stretch to it and scroll inside it (the base align-items: start + auto row would let tall columns overflow the locked shell instead)');
+        $this->assertStringContainsString('body.editing.studio-admin .stage-col { position: static; max-height: none; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }', $css, 'the preview column is fixed in place with its own scroll area');
+        $this->assertStringContainsString('body.editing.studio-admin .panels-col,', $css, 'the left panel shares the independent-scroll rule');
+        // The shared sticky rules stay for the organizer placement until item 3 rebuilds it.
+        $this->assertStringContainsString('body.editing .panels-col { position: sticky; top: 16px; align-self: start; max-height: calc(100vh - 32px); overflow-y: auto; scrollbar-gutter: stable; }', $css, 'the shared sticky rules are untouched');
     }
 
     private function pngBytes(int $w, int $h, int $r, int $g, int $b): string

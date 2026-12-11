@@ -18,6 +18,7 @@ use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event as Events;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Testing\TestResponse;
 use Tests\TestCase;
 
 /**
@@ -34,6 +35,8 @@ class PayStationGatewayTest extends TestCase
     private const PASSWORD = 'test-password-not-real';
 
     private const SANDBOX = 'https://sandbox.paystation.com.bd';
+
+    private const ORIGIN = 'https://tickabo.test';
 
     /** invoice => provider-side truth (what the Transaction Status API answers) */
     private array $ledger = [];
@@ -138,10 +141,27 @@ class PayStationGatewayTest extends TestCase
         return [$res->json('data.public_code') ? Order::query()->where('public_code', $res->json('data.public_code'))->first() : null, $res];
     }
 
-    /** The customer's browser coming back from PayStation (GET, unsigned hints only). */
+    /** The customer's browser coming back from PayStation (GET, unsigned hints only) — a plain GET, never getJson: §P redirects the browser, it does not answer JSON. */
     private function browserReturn(array $params)
     {
-        return $this->getJson('/api/payments/paystation/callback?'.http_build_query($params));
+        return $this->get('/api/payments/paystation/callback?'.http_build_query($params));
+    }
+
+    /** §P: a browser return redirects; assert the Location header, never raw JSON. */
+    private function assertBrowserRedirect(TestResponse $res, string $location): void
+    {
+        $res->assertRedirect();
+        $this->assertSame($location, (string) $res->headers->get('Location'));
+    }
+
+    private function accountTicketUrl(Order $order): string
+    {
+        return self::ORIGIN.'/account#tickets/'.$order->public_code;
+    }
+
+    private function checkoutUrl(Order $order): string
+    {
+        return self::ORIGIN.'/events/'.\App\Modules\Events\Models\Event::query()->findOrFail($order->event_id)->public_code.'/checkout?payment=failed';
     }
 
     public function test_order_to_checkout_to_confirmed_payment_to_tickets(): void
@@ -164,14 +184,20 @@ class PayStationGatewayTest extends TestCase
         $this->assertSame(0, Ticket::query()->count());
 
         $trx = $this->settle($order);
-        $this->browserReturn(['status' => 'Successful', 'invoice_number' => $order->public_code, 'trx_id' => $trx])
-            ->assertOk()->assertJson(['outcome' => 'paid']);
+        $this->assertBrowserRedirect(
+            $this->browserReturn(['status' => 'Successful', 'invoice_number' => $order->public_code, 'trx_id' => $trx]),
+            $this->accountTicketUrl($order),
+        );
         $this->assertSame(Order::STATUS_PAID, $order->fresh()->status);
         $this->assertSame(2, Ticket::query()->where('order_id', $order->id)->count());
         Http::assertSent(fn (HttpRequest $r) => $r->url() === self::SANDBOX.'/transaction-status' && $r->header('merchantId') === [self::MERCHANT]);
 
         // Repeats (another browser hit, then the Merchant IPN, POST JSON) are duplicates: no second set of tickets.
-        $this->browserReturn(['status' => 'Successful', 'invoice_number' => $order->public_code, 'trx_id' => $trx])->assertJson(['outcome' => 'duplicate']);
+        // §P: the repeated browser hit redirects to the ticket page, it does not show raw {"outcome":"duplicate"} JSON.
+        $this->assertBrowserRedirect(
+            $this->browserReturn(['status' => 'Successful', 'invoice_number' => $order->public_code, 'trx_id' => $trx]),
+            $this->accountTicketUrl($order),
+        );
         $this->postJson('/api/payments/paystation/callback', ['invoice_number' => $order->public_code, 'trx_status' => 'Success', 'trx_id' => $trx, 'trx_amount' => 1000])
             ->assertOk()->assertJson(['outcome' => 'duplicate']);
         $this->assertSame(2, Ticket::query()->where('order_id', $order->id)->count());
@@ -194,7 +220,10 @@ class PayStationGatewayTest extends TestCase
         $res->assertCreated()->assertJsonPath('data.payment.provider', 'paystation');
         Http::assertSent(fn (HttpRequest $r) => $r->url() === self::SANDBOX.'/initiate-payment' && $r['merchantId'] === self::MERCHANT && $r['password'] === self::PASSWORD);
         $trx = $this->settle($order);
-        $this->browserReturn(['invoice_number' => $order->public_code, 'trx_id' => $trx])->assertOk()->assertJson(['outcome' => 'paid']);
+        $this->assertBrowserRedirect(
+            $this->browserReturn(['invoice_number' => $order->public_code, 'trx_id' => $trx]),
+            $this->accountTicketUrl($order),
+        );
         $this->assertSame(1, Ticket::query()->where('order_id', $order->id)->count());
         $this->assertStringNotContainsString(self::PASSWORD, json_encode(DB::table('audit_logs')->get()).json_encode(DB::table('payments')->get()));
     }
@@ -227,8 +256,12 @@ class PayStationGatewayTest extends TestCase
         [$order] = $this->buy($type, 2);
         $this->ledger[$order->public_code]['trx_status'] = 'Failed';
 
-        // Even if the browser claims success, the provider's answer wins.
-        $this->browserReturn(['status' => 'Successful', 'invoice_number' => $order->public_code])->assertOk()->assertJson(['outcome' => 'failed']);
+        // Even if the browser claims success, the provider's answer wins: the order fails and the
+        // browser goes back to the checkout page it bought from (§P), with a failure message.
+        $this->assertBrowserRedirect(
+            $this->browserReturn(['status' => 'Successful', 'invoice_number' => $order->public_code]),
+            $this->checkoutUrl($order),
+        );
         $this->assertSame(Order::STATUS_PAYMENT_FAILED, $order->fresh()->status);
         $this->assertSame(0, $type->fresh()->reserved_quantity);
         $this->assertSame(0, Ticket::query()->count());
@@ -248,38 +281,55 @@ class PayStationGatewayTest extends TestCase
         // "successful" completes the order and issues the ticket.
         [$paid] = $this->buy($type);
         $trx = $this->settle($paid, 'successful');
-        $this->browserReturn(['status' => 'Successful', 'invoice_number' => $paid->public_code, 'trx_id' => $trx])
-            ->assertOk()->assertJson(['outcome' => 'paid']);
+        $this->assertBrowserRedirect(
+            $this->browserReturn(['status' => 'Successful', 'invoice_number' => $paid->public_code, 'trx_id' => $trx]),
+            $this->accountTicketUrl($paid),
+        );
         $this->assertSame(Order::STATUS_PAID, $paid->fresh()->status);
         $this->assertSame(1, Ticket::query()->where('order_id', $paid->id)->count());
 
         // "success" still works.
         [$alsoPaid] = $this->buy($type);
         $trx2 = $this->settle($alsoPaid, 'success');
-        $this->browserReturn(['invoice_number' => $alsoPaid->public_code, 'trx_id' => $trx2])->assertJson(['outcome' => 'paid']);
+        $this->assertBrowserRedirect(
+            $this->browserReturn(['invoice_number' => $alsoPaid->public_code, 'trx_id' => $trx2]),
+            $this->accountTicketUrl($alsoPaid),
+        );
 
         // Whitespace and case do not matter (" Successful " is the same success).
         [$trimmed] = $this->buy($type);
         $trx3 = $this->settle($trimmed, ' Successful ');
-        $this->browserReturn(['invoice_number' => $trimmed->public_code, 'trx_id' => $trx3])->assertJson(['outcome' => 'paid']);
+        $this->assertBrowserRedirect(
+            $this->browserReturn(['invoice_number' => $trimmed->public_code, 'trx_id' => $trx3]),
+            $this->accountTicketUrl($trimmed),
+        );
 
         // "failed" fails the order and releases the stock.
         [$failed] = $this->buy($type, 2);
         $this->ledger[$failed->public_code]['trx_status'] = 'failed';
-        $this->browserReturn(['invoice_number' => $failed->public_code])->assertOk()->assertJson(['outcome' => 'failed']);
+        $this->assertBrowserRedirect(
+            $this->browserReturn(['invoice_number' => $failed->public_code]),
+            $this->checkoutUrl($failed),
+        );
         $this->assertSame(Order::STATUS_PAYMENT_FAILED, $failed->fresh()->status);
         $this->assertSame(0, Ticket::query()->where('order_id', $failed->id)->count());
 
         // "cancelled" (live spelling) is final too: the order fails instead of staying pending.
         [$cancelled] = $this->buy($type);
         $this->ledger[$cancelled->public_code]['trx_status'] = 'cancelled';
-        $this->browserReturn(['invoice_number' => $cancelled->public_code])->assertOk()->assertJson(['outcome' => 'failed']);
+        $this->assertBrowserRedirect(
+            $this->browserReturn(['invoice_number' => $cancelled->public_code]),
+            $this->checkoutUrl($cancelled),
+        );
         $this->assertSame(Order::STATUS_PAYMENT_FAILED, $cancelled->fresh()->status);
 
         // "canceled" (demo-driver spelling) behaves the same.
         [$canceled] = $this->buy($type);
         $this->ledger[$canceled->public_code]['trx_status'] = 'canceled';
-        $this->browserReturn(['invoice_number' => $canceled->public_code])->assertOk()->assertJson(['outcome' => 'failed']);
+        $this->assertBrowserRedirect(
+            $this->browserReturn(['invoice_number' => $canceled->public_code]),
+            $this->checkoutUrl($canceled),
+        );
         $this->assertSame(Order::STATUS_PAYMENT_FAILED, $canceled->fresh()->status);
 
         // "processing" is not final: refused, the order stays pending, no tickets.
@@ -314,7 +364,7 @@ class PayStationGatewayTest extends TestCase
 
         // The real answer still completes it afterwards.
         $this->settle($order, 'success', '500.00');
-        $this->browserReturn($ok)->assertJson(['outcome' => 'paid']);
+        $this->assertBrowserRedirect($this->browserReturn($ok), $this->accountTicketUrl($order));
     }
 
     /**
@@ -333,8 +383,10 @@ class PayStationGatewayTest extends TestCase
         [, , $one] = $this->publishedEvent(priceMinor: 100);
         [$order] = $this->buy($one);
         $trx = $this->settle($order, 'success', '1.11');
-        $this->browserReturn(['invoice_number' => $order->public_code, 'trx_id' => $trx])
-            ->assertOk()->assertJson(['outcome' => 'paid']);
+        $this->assertBrowserRedirect(
+            $this->browserReturn(['invoice_number' => $order->public_code, 'trx_id' => $trx]),
+            $this->accountTicketUrl($order),
+        );
         $this->assertSame(Order::STATUS_PAID, $order->fresh()->status);
         $this->assertSame(1, Ticket::query()->where('order_id', $order->id)->count());
 
@@ -342,7 +394,10 @@ class PayStationGatewayTest extends TestCase
         [, , $fiveHundred] = $this->publishedEvent(priceMinor: 50000);
         [$big] = $this->buy($fiveHundred);
         $trx2 = $this->settle($big, 'success', '555.00');
-        $this->browserReturn(['invoice_number' => $big->public_code, 'trx_id' => $trx2])->assertJson(['outcome' => 'paid']);
+        $this->assertBrowserRedirect(
+            $this->browserReturn(['invoice_number' => $big->public_code, 'trx_id' => $trx2]),
+            $this->accountTicketUrl($big),
+        );
         $this->assertSame(Order::STATUS_PAID, $big->fresh()->status);
 
         // The confirmed (charged) totals are on the payment rows; the orders settle for their own totals.
@@ -361,7 +416,10 @@ class PayStationGatewayTest extends TestCase
         [$floatOrder] = $this->buy($floatType);
         $trx3 = $this->settle($floatOrder, 'success');
         $this->ledger[$floatOrder->public_code]['payment_amount'] = 1.11;
-        $this->browserReturn(['invoice_number' => $floatOrder->public_code, 'trx_id' => $trx3])->assertJson(['outcome' => 'paid']);
+        $this->assertBrowserRedirect(
+            $this->browserReturn(['invoice_number' => $floatOrder->public_code, 'trx_id' => $trx3]),
+            $this->accountTicketUrl($floatOrder),
+        );
         $this->assertSame(Order::STATUS_PAID, $floatOrder->fresh()->status);
     }
 
@@ -384,7 +442,7 @@ class PayStationGatewayTest extends TestCase
 
         // Exactly at the ceiling (৳1 + 25%) still completes.
         $this->settle($order, 'success', '1.25');
-        $this->browserReturn($ok)->assertJson(['outcome' => 'paid']);
+        $this->assertBrowserRedirect($this->browserReturn($ok), $this->accountTicketUrl($order));
         $this->assertSame(1, Ticket::query()->where('order_id', $order->id)->count());
     }
 
@@ -409,7 +467,10 @@ class PayStationGatewayTest extends TestCase
 
         [, , $type] = $this->publishedEvent();
         [$order] = $this->buy($type);
-        $this->browserReturn(['invoice_number' => $order->public_code, 'trx_id' => $this->settle($order)])->assertJson(['outcome' => 'paid']);
+        $this->assertBrowserRedirect(
+            $this->browserReturn(['invoice_number' => $order->public_code, 'trx_id' => $this->settle($order)]),
+            $this->accountTicketUrl($order),
+        );
         $sent = count(Http::recorded());
 
         $this->actingAs($this->user(Role::SUPER_ADMIN), 'sanctum')->postJson("/api/admin/orders/{$order->public_code}/refund", ['reason' => 'Event moved'])
@@ -474,7 +535,10 @@ class PayStationGatewayTest extends TestCase
         [, , $type] = $this->publishedEvent(capacity: 10);
         [$order] = $this->buy($type);
         $this->browserReturn(['invoice_number' => $order->public_code])->assertStatus(400);
-        $this->browserReturn(['invoice_number' => $order->public_code, 'trx_id' => $this->settle($order)])->assertJson(['outcome' => 'paid']);
+        $this->assertBrowserRedirect(
+            $this->browserReturn(['invoice_number' => $order->public_code, 'trx_id' => $this->settle($order)]),
+            $this->accountTicketUrl($order),
+        );
 
         // Switch back to simulated (rollback): new orders on an event WITHOUT a gateway list are simulated (the legacy
         // path), nothing else changes. Task 27: an event that selected PayStation keeps PayStation until the organizer

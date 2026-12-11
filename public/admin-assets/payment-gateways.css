@@ -16,3 +16,13 @@ fieldset label.check { display: flex; gap: 8px; align-items: center; color: var(
 .state-needs_reentry { color: var(--bad); font-weight: 700; }
 .state-not_configured { color: var(--muted); }
 .pw { letter-spacing: .1em; }
+/* Brief G item 20(a): the edit header note is two short lines now (hosts + last passing test); long host
+   names break instead of running past the card edge, and the test line hides when there is no passing test. */
+#editNote, #editTestNote { overflow-wrap: anywhere; }
+#editTestNote:empty { display: none; }
+/* Brief G item 20(b): the unconfigured-gateway note stays inside its own column (it wraps there, not into
+   the Sandbox test column); the Password and Sandbox test cells keep their full width on one line.
+   The width cap lives on an inner inline-block span, not on the <td>: under the table's auto layout a
+   max-width on the cell itself is ignored, so the note would still size its column to the full text. */
+.gw-table td.note .note-text { display: inline-block; max-width: 420px; overflow-wrap: anywhere; }
+.gw-table td.nowrap { white-space: nowrap; }
