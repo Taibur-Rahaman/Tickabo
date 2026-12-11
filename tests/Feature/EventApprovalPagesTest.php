@@ -46,6 +46,51 @@ class EventApprovalPagesTest extends TestCase
         $this->assertStringNotContainsString('sessionStorage', $js);
         $this->assertStringContainsString("'/admin/event-approval-requests", $js);
         $this->assertStringContainsString("'record-payment'", $js);
+        // Brief G item 33 (§N13): the page must survive the shared session script not loading —
+        // no bare TickaboSession reference may run at top level (a ReferenceError there kills the
+        // whole script before the sign-in form is wired or the stored admin sign-in mounts, so the
+        // page stays on its sign-in card despite a valid admin session elsewhere).
+        $this->assertStringContainsString('mountFallback', $js);
+        $this->assertStringContainsString('if (window.TickaboSession) TickaboSession.start(enter, signedOut);', $js);
+        $this->assertStringContainsString('if (window.TickaboSession) {', $js);
+        $this->assertStringNotContainsString("\n    TickaboSession.onMount(", $js);
+        $this->assertStringNotContainsString("portal: (window.TickaboSession && TickaboSession.portal ? TickaboSession.portal() : 'customer')", $js);
+    }
+
+    /**
+     * Brief G item 33 (§N13): a signed-in admin GETs the approvals queue on the standalone route
+     * (the exact browser flow — real login for the admin portal, then the mount request with that
+     * token), while a signed-out visitor still gets the sign-in gate, not the queue.
+     */
+    public function test_signed_in_admin_mounts_the_standalone_queue_and_signed_out_visitor_gets_the_gate(): void
+    {
+        $admin = $this->user(Role::SUPER_ADMIN);
+        $admin->password = bcrypt('secret123');
+        $admin->save();
+
+        // Signed-out visitor: the gate, no queue markup.
+        $anon = $this->get('/admin/event-approvals')->assertOk()->getContent();
+        $this->assertStringContainsString('<meta name="tickabo-session" content="shell">', $anon);
+        $this->assertStringContainsString('<section id="view-login" hidden>', $anon);
+        $this->assertStringNotContainsString('id="queueBody"', $anon);
+
+        // Signed-in admin, exactly as the browser does it: login for the admin portal, then mount.
+        $login = $this->postJson('/api/auth/login', [
+            'email' => $admin->email, 'password' => 'secret123',
+            'portal' => 'admin', 'token_name' => 'admin-dashboard',
+        ])->assertOk();
+        $this->assertSame('admin', $login->json('portal'));
+        $token = $login->json('token');
+        $this->assertNotEmpty($token);
+
+        $html = $this->withHeaders([
+            'Authorization' => 'Bearer '.$token,
+            'Accept' => 'text/html',
+            'X-Tickabo-Panel' => 'mount',
+        ])->get('/admin/event-approvals')->assertOk()->getContent();
+        $this->assertStringContainsString('<meta name="tickabo-session" content="signed-in">', $html);
+        $this->assertStringContainsString('id="queueBody"', $html);
+        $this->assertStringContainsString('id="filters"', $html);
     }
 
     public function test_organizer_approval_page_renders_a_shell_carrying_only_its_event_id(): void

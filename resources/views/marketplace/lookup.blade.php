@@ -14,6 +14,14 @@
 @section('content')
 <main id="main" class="co" tabindex="-1">
     <div class="wrap co-narrow">
+        {{-- §P: the post-payment redirect lands here with a notice (paid / review / unknown). --}}
+        @if (($payment ?? null) === 'paid')
+            <p class="co-alert" role="alert">পেমেন্ট সম্পন্ন হয়েছে। অর্ডার কোড আর ইমেইল দিয়ে টিকিট দেখুন।</p>
+        @elseif (($payment ?? null) === 'review')
+            <p class="co-alert" role="alert">আপনার পেমেন্ট যাচাই করা হচ্ছে। অর্ডার কোড আর ইমেইল দিয়ে অবস্থা দেখুন।</p>
+        @elseif (($payment ?? null) === 'unknown')
+            <p class="co-alert" role="alert">এই পেমেন্টের অর্ডার খুঁজে পাওয়া যায়নি। অর্ডার কোড আর ইমেইল দিয়ে আবার দেখুন।</p>
+        @endif
         <form class="co-panel" id="lk-form" novalidate data-api="{{ $apiBase }}">
             <h1 class="co-title">আপনার টিকিট খুঁজুন</h1>
             <p class="co-lede">অ্যাকাউন্ট ছাড়া কিনেছেন? অর্ডার কোড আর কেনার সময় দেওয়া ইমেইল ঠিকানা লিখুন।</p>

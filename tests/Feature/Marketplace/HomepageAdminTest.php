@@ -460,6 +460,38 @@ class HomepageAdminTest extends TestCase
         }
     }
 
+    public function test_the_editor_renders_inside_the_full_width_admin_shell(): void
+    {
+        // Item 34 (§N14): the editor was squeezed into the ~430px sign-in shell (.shell-main, max-width 480px)
+        // because body.console-on was only added after the data loaded and only when #topSearch existed.
+        // The signed-in page must carry the console shell (sidebar + top bar) with the editor inside it,
+        // the script must switch the shell on as soon as the editor opens, the stylesheet must keep the shell
+        // full-width whenever the console markup is present, and the asset links must be versioned so the
+        // fresh files reach the browser.
+        $signedIn = $this->panelPage('/admin/homepage', $this->super)->assertOk()->getContent();
+        $this->assertStringContainsString('<div class="console">', $signedIn, 'the admin console shell renders');
+        $this->assertStringContainsString('id="topSearch"', $signedIn, 'the console top bar renders');
+        $this->assertLessThan(strpos($signedIn, 'id="textFilter"'), strpos($signedIn, '<div class="console">'), 'the editor sits inside the console, not the narrow public container');
+        $this->assertLessThan(strpos($signedIn, 'id="textFilter"'), strpos($signedIn, '<div class="pages">'), 'the editor sits inside the console pages area');
+        foreach (['/panel-assets/console.css?v=', '/admin-assets/homepage.css?v=', '/admin-assets/homepage.js?v='] as $versioned) {
+            $this->assertStringContainsString($versioned, $signedIn, 'a versioned link, so a cached older file cannot keep the squeezed shell');
+        }
+        // The anonymous shell keeps the narrow sign-in shell: no console, no editor.
+        $this->app['auth']->forgetGuards();
+        $anon = $this->get('/admin/homepage')->assertOk()->getContent();
+        $this->assertStringNotContainsString('<div class="console">', $anon);
+        $this->assertStringNotContainsString('id="topSearch"', $anon);
+
+        $js = (string) file_get_contents(public_path('admin-assets/homepage.js'));
+        $this->assertStringNotContainsString("if ($('topSearch')) document.body.classList.add('console-on')", $js, 'the shell no longer waits on the top-search element');
+        $this->assertLessThan(strpos($js, 'await load()'), strpos($js, "document.body.classList.add('console-on')"), 'the full-width shell applies before the data loads, like /admin');
+        $this->assertStringContainsString("document.body.classList.remove('console-on')", $js, 'sign-out still drops the console shell');
+
+        $css = (string) file_get_contents(public_path('admin-assets/homepage.css'));
+        $this->assertStringContainsString('.shell-main:has(.console) { max-width: none; margin: 0; padding: 0; }', $css, 'the shell is full-width whenever the console markup is present, even if the class is never added');
+        $this->assertStringContainsString('body:has(.shell-main .console) .bar { display: none; }', $css, 'the public header hides with the console, like /admin');
+    }
+
     public function test_settings_are_read_through_one_place_and_survive_a_cold_cache(): void
     {
         // The editor stores the Bengali copy; read it back in Bengali. (A plain setLocale would

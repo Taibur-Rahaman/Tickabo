@@ -17,7 +17,9 @@ use Tests\TestCase;
  *  2. ORGANIZER SAVE OFFERED (DECISION-5) — a stale cached Studio script showed the full editor with
  *     both save controls. The blade now renders them hidden + disabled for organizers (the blade is
  *     served fresh, so this holds even while a browser still runs a cached script), and the server
- *     still refuses an organizer theme PUT with 403 + audit.
+ *     still refuses an organizer theme PUT with 403 + audit. Brief G item 3 opened the EDITOR to
+ *     organizers (Edit design button visible + enabled, same panels + fixed preview as the admin
+ *     side) while keeping save admin-only — see OrganizerStudioEditorTest.
  *  3. BROKEN TICKET PREVIEW — the preview box was an empty dark bar: the stale script threw on
  *     element ids the blade no longer has, the boot died and loadPreview() never ran. The Studio
  *     CSS/JS now carry a cache-busting stamp, and the script no longer throws on a missing element.
@@ -107,10 +109,12 @@ final class ThemePageFixTest extends TestCase
     {
         $html = $this->panelPage('/organizer/events/'.$this->event->id.'/theme', $this->host)->assertOk()->getContent();
 
+        // Brief G item 3: the organizer EDITOR is open — Edit design is visible and enabled, the
+        // same panels + fixed preview as the admin side. Only the SAVE controls stay blocked.
         preg_match('/<button[^>]*id="editBtn"[^>]*>/', $html, $edit);
         $this->assertNotEmpty($edit, 'Edit design button missing');
-        $this->assertStringContainsString('hidden', $edit[0]);
-        $this->assertStringContainsString('disabled', $edit[0]);
+        $this->assertStringNotContainsString('hidden', $edit[0]);
+        $this->assertStringNotContainsString('disabled', $edit[0]);
 
         preg_match('/<button[^>]*id="saveDesignBtn"[^>]*>/', $html, $save);
         $this->assertNotEmpty($save, 'Save template button missing');
@@ -121,7 +125,8 @@ final class ThemePageFixTest extends TestCase
         $this->assertNotEmpty($apply, 'Apply custom theme button missing');
         $this->assertStringContainsString('disabled', $apply[0]);
 
-        $this->assertStringContainsString('Preview only. The Tickabo team sets the ticket designs.', $html);
+        $this->assertStringContainsString('The Tickabo team sets the ticket designs', $html);
+        $this->assertStringContainsString('nothing you change here is saved', $html);
     }
 
     public function test_admin_page_keeps_the_save_controls_enabled(): void
@@ -136,6 +141,41 @@ final class ThemePageFixTest extends TestCase
         $this->assertNotEmpty($save, 'Save template button missing');
         $this->assertStringNotContainsString('disabled', $save[0]);
         $this->assertStringContainsString('Preview mode — only the ticket is shown.', $html);
+    }
+
+    /** Brief G item 4 (§D): the Ticket-info panel offers season / tagline / artists as preview-only fields. */
+    public function test_ticket_info_panel_offers_season_tagline_and_artists_fields(): void
+    {
+        $html = $this->panelPage('/organizer/events/'.$this->event->id.'/theme', $this->host)->assertOk()->getContent();
+        foreach (['infoSeason', 'infoTagline', 'infoArtists'] as $id) {
+            $this->assertStringContainsString('id="'.$id.'"', $html, $id.' field missing from the Ticket-info panel');
+        }
+        $js = file_get_contents(public_path('organizer-assets/event-theme.js'));
+        foreach (['sample_season', 'sample_tagline', 'sample_artists'] as $param) {
+            $this->assertStringContainsString($param, $js, $param.' is never sent to the preview');
+        }
+    }
+
+    // ------------------------------------------- Brief G item 2 (§B): dedicated admin editor layout
+
+    public function test_admin_page_carries_the_dedicated_editor_marker_and_keeps_every_section(): void
+    {
+        $html = $this->panelPage('/admin/events/'.$this->event->id.'/theme', $this->admin)->assertOk()->getContent();
+
+        $this->assertStringContainsString('<body class="studio-admin">', $html, 'admin placement is marked for the dedicated editor layout');
+        // Every section and control stays: the layout change moves nothing out of the Studio.
+        foreach (['01 — Page Background', '02 — Theme &amp; Glass Effect', '03 — Header Artwork', '04 — Page Size',
+            'Ticket info', '05 — Print &amp; Save', 'id="editPanel"', 'id="previewBox"', 'id="saveDesignBtn"',
+            'id="fullPreviewBtn"', 'id="printBtn"', 'id="copyCfgBtn"'] as $needle) {
+            $this->assertStringContainsString($needle, $html, $needle.' is still on the admin Studio page');
+        }
+    }
+
+    public function test_organizer_page_does_not_carry_the_admin_editor_marker(): void
+    {
+        $html = $this->panelPage('/organizer/events/'.$this->event->id.'/theme', $this->host)->assertOk()->getContent();
+
+        $this->assertStringNotContainsString('studio-admin', $html, 'the dedicated admin layout stays admin-only (item 3 rebuilds the organizer Studio)');
     }
 
     public function test_organizer_theme_put_is_still_refused_server_side(): void

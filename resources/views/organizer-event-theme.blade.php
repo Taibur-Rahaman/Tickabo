@@ -29,7 +29,11 @@
     <script src="/organizer-assets/event-theme.js?v={{ $assetVersion ?? '' }}" defer></script>
     @include('partials.theme')
 </head>
-<body>
+<body @class(['studio-admin' => ($studioArea ?? 'organizer') !== 'organizer'])>
+{{-- Brief G item 2 (§B): the admin placement carries the studio-admin marker so event-theme.css can
+     give it the dedicated editor layout (viewport-locked shell, left panel scrolls on its own, right
+     preview fixed in place) instead of the shared sticky rules. The organizer placement keeps the
+     shared rules until item 3 rebuilds it; the marker is admin-only. --}}
 @php $isOrganizer = ($studioArea ?? 'organizer') === 'organizer'; @endphp
 {{-- The bar is the sign-in shell's header; once signed in the console's sidebar and top bar take over (console.css). --}}
 <div class="top">
@@ -88,13 +92,15 @@
                 <a class="side-link" href="/organizer#team" data-page="team">@include('panel.icon', ['name' => 'user-plus']){{ __('panel.team') }}</a>
                 <a class="side-link" href="/organizer#settings" data-page="settings">@include('panel.icon', ['name' => 'gear']){{ __('panel.settings') }}</a>
             </nav>
+            {{-- Brief G item 39 (§O): "Collapse sidebar" — icon-only rail; see panel/sidebar-collapse. --}}
+            @include('panel.sidebar-collapse')
             <div class="side-foot">
                 <span id="sideAvatar" class="avatar" aria-hidden="true"></span>
                 <div><b id="sideName"></b><span class="muted small">{{ __('panel.organizer_account') }}</span></div>
                 <div class="actions">
                     <a class="btn small" href="/">@include('panel.icon', ['name' => 'home']){{ __('panel.home') }}</a>
                     <a class="btn small" href="/organizer/history">History</a>
-                    <button id="consoleSignOut" class="btn small" type="button">{{ __('panel.sign_out') }}</button>
+                    <button id="consoleSignOut" class="btn small" type="button">@include('panel.icon', ['name' => 'logout']){{ __('panel.sign_out') }}</button>
                 </div>
             </div>
         </aside>
@@ -137,12 +143,14 @@
                 <a class="side-link" href="/admin#staff" data-page="staff">@include('panel.icon', ['name' => 'shield']){{ __('panel.staff_scanners') }}</a>
                 <a class="side-link" href="/admin#activity" data-page="activity">@include('panel.icon', ['name' => 'activity']){{ __('panel.activity_log') }}</a>
             </nav>
+            {{-- Brief G item 39 (§O): "Collapse sidebar" — icon-only rail; see panel/sidebar-collapse. --}}
+            @include('panel.sidebar-collapse')
             <div class="side-foot">
                 <span id="sideAvatar" class="avatar" aria-hidden="true"></span>
                 <div><b id="sideName"></b><span id="sideRole" class="muted small">{{ __('panel.admin_console') }}</span></div>
                 <div class="actions">
                     <a class="btn small" href="/">@include('panel.icon', ['name' => 'home']){{ __('panel.home') }}</a>
-                    <button id="consoleSignOut" class="btn small" type="button">{{ __('panel.sign_out') }}</button>
+                    <button id="consoleSignOut" class="btn small" type="button">@include('panel.icon', ['name' => 'logout']){{ __('panel.sign_out') }}</button>
                 </div>
             </div>
         </aside>
@@ -160,10 +168,12 @@
              Edit opens the left panels; Save closes them again and the saved design shows on the ticket.
              Panel order follows the Layered Ticket demo exactly: event & category, page customise
              (01 background, 02 theme & glass, 03 header, 04 page size), ticket info, 05 print & save.
-             DECISION-5: on the organizer placement the Studio is preview-only — the Edit button and
-             both save controls render hidden + disabled here (the blade is served fresh, so this holds
-             even while a browser still runs a cached Studio script); the server still refuses an
-             organizer theme PUT with 403 + audit. --}}
+             DECISION-5: on the organizer placement the Studio is an EDITOR for the SAMPLE preview
+             only (Brief G item 3) — Edit opens the same left panels + fixed right preview as the
+             admin side, every change previews live through the server draft preview and nothing is
+             stored; the save controls render hidden + disabled here (the blade is served fresh, so
+             this holds even while a browser still runs a cached Studio script) and the server still
+             refuses an organizer theme PUT with 403 + audit. --}}
         <div class="catbar">
             <div class="catbar-row">
                 <label class="catbar-field grow">Event
@@ -183,10 +193,10 @@
                         @endforelse
                     </select>
                 </label>
-                <button id="editBtn" class="btn primary" type="button" @if($isOrganizer) hidden disabled @endif>Edit design</button>
+                <button id="editBtn" class="btn primary" type="button">Edit design</button>
                 <a id="backLink" class="muted small" href="/organizer">← Back to the dashboard</a>
             </div>
-            <p class="headtone-note" id="modeStatus" role="status">@if($isOrganizer)Preview only. The Tickabo team sets the ticket designs.@else Preview mode — only the ticket is shown. Press Edit to change the design.@endif</p>
+            <p class="headtone-note" id="modeStatus" role="status">@if($isOrganizer)Preview only — press Edit design to try changes on the sample ticket. The Tickabo team sets the ticket designs; nothing you change here is saved.@else Preview mode — only the ticket is shown. Press Edit to change the design.@endif</p>
         </div>
 
         <div class="layout">
@@ -343,8 +353,10 @@
                 {{-- Panel 3 — Ticket info: what the ticket shows. The fields below edit the PREVIEW only —
                      they change the sample ticket shown here, never a real ticket and never the event. A real
                      ticket's name, phone, ticket number and order number come from the buyer and the order.
-                     Season, tagline and artists have no slot on a real ticket, so they are not offered here;
-                     the ticket has no separate Ticket No. either — the Ticket ID is its number. --}}
+                     Brief G item 4 (§D): season, tagline and artists ARE offered here as preview-only sample
+                     fields — the demo overlays them on the artwork. A real ticket has no such data on the
+                     event, so it omits those lines; the ticket has no separate Ticket No. either — the
+                     Ticket ID is its number. --}}
                 <div class="panel">
                     <h2>Ticket info — type and the preview changes</h2>
                     <label class="catbar-field">Event
@@ -373,6 +385,15 @@
                         </label>
                         <label class="catbar-field">Date &amp; venue
                             <input id="infoDate" class="input" type="text" maxlength="120" placeholder="Event date &amp; venue" aria-label="Date and venue shown on the ticket" autocomplete="off">
+                        </label>
+                        <label class="catbar-field">Season
+                            <input id="infoSeason" class="input" type="text" maxlength="60" placeholder="SEASON 01" aria-label="Season shown on the ticket header" autocomplete="off">
+                        </label>
+                        <label class="catbar-field">Tagline
+                            <input id="infoTagline" class="input" type="text" maxlength="120" placeholder="A night under the lights" aria-label="Tagline shown on the ticket header" autocomplete="off">
+                        </label>
+                        <label class="catbar-field">Artists
+                            <input id="infoArtists" class="input" type="text" maxlength="120" placeholder="Artist One • Artist Two" aria-label="Artists shown on the ticket header" autocomplete="off">
                         </label>
                     </div>
                     <p class="hint">Preview only — typing here changes the sample ticket in the preview, not a real ticket and not the event. Gate number, gate opening time and venue come from the event automatically.</p>

@@ -51,7 +51,7 @@ final class HomepageAdminController
         // script sends one after sign-in) also gets the admin nav; nobody else gets any link.
         $navArea = $this->nav->areaFor($request->user('sanctum'), [PanelNavigation::ADMIN]);
 
-        return response()->view('admin-homepage', ['apiBase' => rtrim(url('/api'), '/'), 'navArea' => $navArea])->withHeaders([
+        return response()->view('admin-homepage', ['apiBase' => rtrim(url('/api'), '/'), 'navArea' => $navArea, 'assetVersion' => self::assetVersion()])->withHeaders([
             'Content-Security-Policy' => self::CSP,
             'X-Content-Type-Options' => 'nosniff',
             'X-Frame-Options' => 'DENY',
@@ -59,6 +59,14 @@ final class HomepageAdminController
             'Cache-Control' => $navArea === null ? 'no-cache' : 'no-store, private',
             'Vary' => 'Authorization',
         ]);
+    }
+
+    /** Cache-busting stamp for console.css / homepage.css / homepage.js (item 34: the page's links were unversioned, so a cached older homepage.js kept the squeezed shell in the browser). */
+    private static function assetVersion(): string
+    {
+        $mtimes = array_map(fn ($f) => is_file($p = public_path($f)) ? filemtime($p) : 0, ['panel-assets/console.css', 'admin-assets/homepage.css', 'admin-assets/homepage.js']);
+
+        return (string) max($mtimes);
     }
 
     public function show(Request $request): JsonResponse

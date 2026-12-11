@@ -147,4 +147,16 @@ class AccountTicketPageTest extends TestCase
         );
         $this->assertSame(1, preg_match_all('#<a\b[^>]*href="/reset-password"#', $html), 'exactly one reset link, nowhere else on the page');
     }
+
+    public function test_ticket_shell_header_groups_the_brand_and_your_ticket_pill_at_the_left(): void
+    {
+        // Item 32 (§N12): same header as /account — the "Your ticket" pill must not sit at the
+        // top-right corner under a floating widget. The shell shares /account-assets/account-ticket.css,
+        // whose header groups the brand and the pill at the left (asserted in CustomerAccountPageTest).
+        $html = $this->get("/account/tickets/{$this->ticket->public_code}")->assertOk()->getContent();
+        $this->assertStringContainsString('/account-assets/account-ticket.css', $html);
+        $this->assertStringContainsString('tk-brand__page', $html);
+        $this->assertStringContainsString('Your ticket', $html);
+        $this->assertTrue(strpos($html, 'tk-brand__page') < strpos($html, 'id="logoutBtn"'), 'pill comes before the sign-out button in the header');
+    }
 }

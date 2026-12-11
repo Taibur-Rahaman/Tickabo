@@ -510,13 +510,19 @@
 
     async function enter(token) {
         S.token = token;
+        // Item 34 (§N14): the editor lives in the admin console, like /admin — the full-width shell applies
+        // as soon as the editor opens, not only after the data loads. The old gate (add console-on only
+        // when #topSearch exists, after load()) left the whole editor inside the 480px sign-in shell
+        // (.shell-main) whenever that check did not run — sidebar rendered, editor squeezed. The dashboard
+        // adds the class unconditionally in enter(); a non-admin never gets here (load() 403s and signedOut()
+        // removes the class again).
+        document.body.classList.add('console-on');
         try {
             const me = await api('/auth/me');
             banner('');
             if (!(await load())) return;
             $('who').textContent = (me.data.data && me.data.data.name) || '';
             showWho(me.data.data || {});
-            if ($('topSearch')) document.body.classList.add('console-on'); // only when the console sidebar rendered (an account outside this area gets the plain markup, never the sidebar)
             $('view-login').hidden = true;
             $('view-editor').hidden = false;
             $('logoutBtn').hidden = false;

@@ -248,7 +248,7 @@
 
         <div class="page" data-page="studio" hidden>
             <div class="page-head"><div><h1>{{ __('panel.ticket_studio') }}</h1><p class="muted">One theme per event; every category prints on that theme with its own gradient. Open an event's Studio to pick the theme, design each category, upload the header artwork and preview the ticket.</p></div></div>
-            <div class="card table-card scroll"><table class="table"><thead><tr><th>Event</th><th>Status</th><th></th></tr></thead><tbody id="studioBody"></tbody></table></div>
+            <div class="card table-card scroll"><table class="table"><thead><tr><th>Event</th><th>Status</th><th></th></tr></thead><tbody id="studioBody"><tr><td colspan="3" class="none">Loading events…</td></tr></tbody></table></div>
             <p class="muted small">{{ __('panel.soon_studio_pdf') }}</p>
         </div>
 

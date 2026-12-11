@@ -64,8 +64,10 @@ final class ArtworkController
     {
         return response((string) Storage::disk(ArtworkStore::disk())->get($path), 200, [
             'Content-Type' => str_ends_with($path, '.webp') ? 'image/webp' : (str_ends_with($path, '.png') ? 'image/png' : 'image/jpeg'),
-            // The page links each image with ?v=<hash of the stored name>, so a new upload is a new URL.
-            'Cache-Control' => 'public, max-age=600',
+            // The page links each image with ?v=<hash of the stored name>, so a new upload is a new URL:
+            // the artwork can be cached for a year (immutable). Item 31 (§N11): the banner was
+            // re-downloaded after 10 minutes on every repeat visit, so it kept loading slowly.
+            'Cache-Control' => 'public, max-age=31536000, immutable',
             'X-Content-Type-Options' => 'nosniff',
             'Content-Security-Policy' => "default-src 'none'",
         ]);

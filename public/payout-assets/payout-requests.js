@@ -230,8 +230,11 @@
         document.body.classList.remove('console-on');
         $('view-login').hidden = false;
         $('view-queue').hidden = true;
-        $('logoutBtn').hidden = true;
-        $('who').textContent = '';
+        // Brief G item 16 (§J): the public header (with #logoutBtn / #who) is not rendered on the
+        // /admin console pages — the console sidebar carries sign-out instead. Guard, so this
+        // does not throw on a missing element there.
+        const logoutBtn = $('logoutBtn'); if (logoutBtn) logoutBtn.hidden = true;
+        const who = $('who'); if (who) who.textContent = '';
         const body = $('payoutBody'); // gone once the panel is unmounted
         if (body) body.textContent = '';
         banner(msg || '', msg ? 'warn' : '');
@@ -263,12 +266,12 @@
         }
         try {
             const me = await api('/auth/me');
-            $('who').textContent = me.ok ? (me.data.data.name || '') : '';
+            const who = $('who'); if (who) who.textContent = me.ok ? (me.data.data.name || '') : ''; // Brief G item 16 (§J): no public header on the /admin console pages
             showWho(me.ok ? me.data.data : {});
             if ($('topSearch')) document.body.classList.add('console-on'); // only when the console sidebar rendered (an account outside this area gets the plain markup, never the sidebar)
             $('view-login').hidden = true;
             $('view-queue').hidden = false;
-            $('logoutBtn').hidden = false;
+            const logoutBtn = $('logoutBtn'); if (logoutBtn) logoutBtn.hidden = false; // Brief G item 16 (§J): no public header on the /admin console pages
             banner('');
             S.page = 1;
             await loadList();
@@ -319,7 +322,7 @@
 
     document.addEventListener('DOMContentLoaded', () => {
         $('loginForm').addEventListener('submit', login);
-        $('logoutBtn').addEventListener('click', logout);
+        const logoutBtn = $('logoutBtn'); if (logoutBtn) logoutBtn.addEventListener('click', logout); // Brief G item 16 (§J): no public header on the /admin console pages
         TickaboSession.start(enter, signedOut);
         document.addEventListener('visibilitychange', () => { if (!document.hidden && S.token) loadList(); });
     });

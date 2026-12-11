@@ -87,7 +87,15 @@ class GuestFakePayStationTest extends TestCase
     {
         $this->assertStringStartsWith(self::ORIGIN.'/api/payments/fake/callback?', $location);
 
-        return $this->getJson(substr($location, strlen(self::ORIGIN)));
+        // §P: a plain browser GET, never getJson — the callback redirects, it does not answer JSON.
+        return $this->get(substr($location, strlen(self::ORIGIN)));
+    }
+
+    /** §P: a browser return redirects; assert the Location header, never raw JSON. */
+    private function assertBrowserRedirect(TestResponse $res, string $location): void
+    {
+        $res->assertRedirect();
+        $this->assertSame($location, (string) $res->headers->get('Location'));
     }
 
     private function lookup(Order $order): TestResponse
@@ -124,7 +132,8 @@ class GuestFakePayStationTest extends TestCase
         Mail::assertNothingSent();
 
         $back = $this->choose($checkout, 'pay');
-        $this->browserReturn($back)->assertOk()->assertJson(['outcome' => 'paid']);
+        // §P: the browser is redirected to the ticket page, never left on raw {"outcome":"paid"} JSON.
+        $this->assertBrowserRedirect($this->browserReturn($back), self::ORIGIN.'/tickets/lookup?code='.$order->public_code.'&payment=paid');
         Http::assertSent(fn (HttpRequest $r) => $r->url() === self::ORIGIN.'/api/fake-paystation/transaction-status' && $r['invoice_number'] === $order->public_code);
 
         $this->assertSame(Order::STATUS_PAID, $order->fresh()->status);
@@ -136,8 +145,9 @@ class GuestFakePayStationTest extends TestCase
         Mail::assertSent(TicketsIssuedMail::class, fn (TicketsIssuedMail $m) => $m->hasTo(self::EMAIL) && count($m->to) === 1
             && $m->ticketCodes() === $tickets->sortBy('sequence')->pluck('public_code')->values()->all() && $m->hasEntryPassPdf());
 
-        // A repeated return is a duplicate: no second issuance, no second email.
-        $this->browserReturn($back)->assertJson(['outcome' => 'duplicate']);
+        // A repeated return is a duplicate: no second issuance, no second email — and the browser
+        // is redirected to the ticket page again, not shown raw {"outcome":"duplicate"} JSON (§P).
+        $this->assertBrowserRedirect($this->browserReturn($back), self::ORIGIN.'/tickets/lookup?code='.$order->public_code.'&payment=paid');
         $this->assertSame(2, Ticket::query()->count());
         Mail::assertSentCount(1);
 
@@ -151,10 +161,14 @@ class GuestFakePayStationTest extends TestCase
     public function test_guest_fail_releases_stock_without_tickets_or_email_and_cancel_stays_pending_until_expiry(): void
     {
         Mail::fake();
-        [, , $type] = $this->publishedEvent(capacity: 5);
+        [$event, , $type] = $this->publishedEvent(capacity: 5);
 
         $failed = $this->orderOf($r1 = $this->buy($type, 2)->assertCreated());
-        $this->browserReturn($this->choose($r1->json('data.payment.redirect_url'), 'fail', 'nagad'))->assertOk()->assertJson(['outcome' => 'failed']);
+        // §P: the failed browser return goes back to the checkout page it bought from.
+        $this->assertBrowserRedirect(
+            $this->browserReturn($this->choose($r1->json('data.payment.redirect_url'), 'fail', 'nagad')),
+            self::ORIGIN.'/events/'.$event->public_code.'/checkout?payment=failed',
+        );
         $this->assertSame(Order::STATUS_PAYMENT_FAILED, $failed->fresh()->status);
         $this->assertSame(Payment::STATUS_FAILED, Payment::query()->where('order_id', $failed->id)->value('status'));
         $this->assertSame([0, 0], [$type->fresh()->reserved_quantity, $type->fresh()->sold_quantity]);

@@ -286,4 +286,41 @@
         /** Re-mounts with the current token (e.g. after the page changed its own URL). */
         async remount() { return current ? mount(current) : { status: 401 }; },
     };
+
+    /* Brief G item 39 (§O): "Collapse sidebar" — one toggle for every sidebar: the console sidebars
+     * (admin/organizer) and the panel-nav sidebar (customer account, admin payment gateways). This
+     * file is the toggle's home because panel.session loads it in the head of every panel page, so
+     * no page needs a new script tag and the console shells keep not loading nav.js.
+     * Collapsed form: ICON-ONLY RAIL, not hide-fully — the rail keeps the control itself on screen
+     * so the same button expands the sidebar back (see panel/sidebar-collapse.blade.php). The choice
+     * lasts for this page only, kept in memory and written nowhere: a fresh navigation opens the
+     * sidebar expanded again. That is deliberate — the panel scripts must never persist anything
+     * beside the token (PanelLoginShellTest AC3), so no remembered-across-pages state lives here.
+     * The stylesheets widen the content area while keeping the shell's side padding (console.css,
+     * /css/tickabo-ui.css). Delegated clicks cover buttons the shell swaps in later (the nav is
+     * fetched after sign-in); every button on the page is re-synced on each click. */
+    let sidebarCollapsed = false;
+
+    function syncCollapseButtons() {
+        document.body.classList.toggle('sidebar-collapsed', sidebarCollapsed);
+        document.querySelectorAll('[data-sidebar-collapse]').forEach(function (btn) {
+            const text = sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar';
+            btn.setAttribute('aria-expanded', sidebarCollapsed ? 'false' : 'true');
+            btn.setAttribute('title', text);
+            const label = btn.querySelector('[data-collapse-label]');
+            if (label) label.textContent = text;
+        });
+    }
+
+    /* The node panel-session harness stubs document without addEventListener, and this file is
+     * required at load time there; only wire the delegated toggle where a real DOM exists
+     * (every browser has it), so the harness keeps loading the session logic. */
+    if (typeof document.addEventListener === 'function') {
+        document.addEventListener('click', function (ev) {
+            const btn = ev.target && ev.target.closest ? ev.target.closest('[data-sidebar-collapse]') : null;
+            if (!btn) return;
+            sidebarCollapsed = !sidebarCollapsed;
+            syncCollapseButtons();
+        });
+    }
 })();

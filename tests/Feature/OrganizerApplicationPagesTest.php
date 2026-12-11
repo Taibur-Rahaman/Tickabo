@@ -66,6 +66,31 @@ class OrganizerApplicationPagesTest extends TestCase
         $this->assertDoesNotMatchRegularExpression('#https?://#', file_get_contents(public_path('applicant-assets/organizer-application.js')), 'no external URLs in the script');
     }
 
+    public function test_applicant_page_versions_all_three_asset_links_from_file_mtimes(): void
+    {
+        // Brief G §A: the three asset links were unversioned, so a stale cached
+        // stylesheet could hide the live 7fr/5fr two-column layout. The version
+        // is the newest filemtime of the three files, so any asset change busts
+        // the cache; .apply-wrap stays 960px (owner decision pending).
+        $expected = (string) max(array_map(
+            fn ($f) => filemtime(public_path($f)),
+            ['history-assets/history.css', 'applicant-assets/organizer-application.css', 'applicant-assets/organizer-application.js'],
+        ));
+        $this->assertNotSame('0', $expected);
+
+        $html = $this->panelPage('/organizer-application', $this->user(Role::CUSTOMER))->assertOk()->getContent();
+        $this->assertStringContainsString('/history-assets/history.css?v='.$expected, $html);
+        $this->assertStringContainsString('/applicant-assets/organizer-application.css?v='.$expected, $html);
+        $this->assertStringContainsString('/applicant-assets/organizer-application.js?v='.$expected, $html);
+        $this->assertDoesNotMatchRegularExpression('#/(history-assets/history|applicant-assets/organizer-application)\.(css|js)(?!\?v=)#', $html, 'no unversioned asset link remains');
+
+        $css = file_get_contents(public_path('applicant-assets/organizer-application.css'));
+        $this->assertStringContainsString('grid-template-columns: minmax(0, 7fr) minmax(0, 5fr)', $css, '1920px two-column layout');
+        $this->assertStringContainsString('@media (max-width: 720px)', $css);
+        $this->assertStringContainsString('grid-template-columns: minmax(0, 1fr)', $css, 'single column at phone widths');
+        $this->assertStringContainsString('.apply-wrap { max-width: 960px;', $css, 'wrap width unchanged (owner decision pending)');
+    }
+
     public function test_queue_page_renders_a_shell_with_no_data_no_cookie_and_strict_headers(): void
     {
         $res = $this->get('/admin/organizer-applications')->assertOk()->assertHeader('Content-Type', 'text/html; charset=utf-8');

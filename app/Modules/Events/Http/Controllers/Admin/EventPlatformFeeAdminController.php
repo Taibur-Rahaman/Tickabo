@@ -20,6 +20,9 @@ use Illuminate\Validation\ValidationException;
  *  GET /api/admin/events/{event}/platform-fee   the event's discount + effective fee
  *  PUT /api/admin/events/{event}/platform-fee   set a discounted percent OR a fixed amount off (not both);
  *                                                both empty clears the discount back to the default 10%
+ *  GET /api/admin/events/platform-fee-discounts  Brief G item 17 (§K1): every event currently on
+ *                                                discount (event + discounted fee % or fixed amount off),
+ *                                                with a total count — the fee page's "Discounted events" list.
  */
 final class EventPlatformFeeAdminController
 {
@@ -28,6 +31,30 @@ final class EventPlatformFeeAdminController
         private readonly AuditLogger $audit,
         private readonly PlatformFeeResolver $fees,
     ) {}
+
+    /**
+     * Brief G item 17 (§K1): the discounted-events list for the bottom of the fee page. Computed from
+     * stored data only — never hardcoded. Same Super Admin gate as show/update; the list never appears
+     * on any public page (it is an admin API, and the fee page renders it only for Super Admins).
+     */
+    public function index(Request $request): JsonResponse
+    {
+        if ($denied = $this->deny($request, 'index')) {
+            return $denied;
+        }
+        // The same "has a discount" rule as PlatformFeeResolver::hasDiscount: a stored percent override
+        // (even 0%, which makes the event fee-free) or a fixed amount off greater than zero.
+        $events = Event::query()
+            ->whereNotNull('platform_fee_percent_override')
+            ->orWhere('platform_fee_discount_amount_minor', '>', 0)
+            ->orderBy('title')
+            ->get();
+
+        return response()->json([
+            'data' => $events->map(fn (Event $event) => $this->present($event))->values()->all(),
+            'total' => $events->count(),
+        ]);
+    }
 
     public function show(Request $request, string $event): JsonResponse
     {

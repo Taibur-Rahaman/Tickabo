@@ -30,6 +30,7 @@ final class OrganizerApplicationController
     {
         return response()->view('organizer-application', [
             'apiBase' => rtrim(url('/api'), '/'),
+            'assetVersion' => self::assetVersion(),
         ])->withHeaders([
             'Content-Security-Policy' => self::CSP,
             'X-Content-Type-Options' => 'nosniff',
@@ -89,6 +90,19 @@ final class OrganizerApplicationController
         ]);
 
         return response()->json(['data' => $this->row($app)], 201);
+    }
+
+    /**
+     * Cache-busting stamp for the organizer-application assets (Brief G §A: the
+     * unversioned links let a stale cached stylesheet hide the live 7fr/5fr
+     * two-column layout). Mirrors TicketThemePageController::assetVersion().
+     */
+    private static function assetVersion(): string
+    {
+        $mtimes = array_map(fn ($f) => is_file($p = public_path($f)) ? filemtime($p) : 0,
+            ['history-assets/history.css', 'applicant-assets/organizer-application.css', 'applicant-assets/organizer-application.js']);
+
+        return (string) max($mtimes);
     }
 
     /** The signed-in user's own application (latest), if any — nothing of anyone else's. */

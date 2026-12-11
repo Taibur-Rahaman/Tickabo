@@ -49,7 +49,7 @@
         <p class="muted small">Sandbox first. A gateway can go live only after a passing sandbox test and with its live
             credentials re-entered. Events choose their own gateways from the enabled ones.</p>
         <div class="scroll">
-            <table class="table">
+            <table class="table gw-table">
                 <thead><tr><th>Gateway</th><th>State</th><th>Enabled</th><th>Mode</th><th>Password</th><th>Sandbox test</th><th></th></tr></thead>
                 <tbody id="listBody"></tbody>
             </table>
@@ -60,6 +60,7 @@
     <section id="view-edit" data-panel-part hidden>@if($signedIn)
         <h2 id="editTitle">Gateway</h2>
         <p id="editNote" class="muted small"></p>
+        <p id="editTestNote" class="muted small"></p>
         <form id="editForm" class="grid" autocomplete="off">
             <fieldset>
                 <legend>Sandbox credentials <span id="sandboxHost" class="muted small"></span></legend>
@@ -88,11 +89,17 @@
             <div class="actions">
                 <button class="btn primary" type="submit">Save</button>
                 <button id="testBtn" class="btn" type="button">Test connection (sandbox)</button>
-                <button id="testLiveBtn" class="btn" type="button">Test connection (live)</button>
+                <button id="testLiveBtn" class="btn" type="button" aria-describedby="liveTestNote">Test connection (live)</button>
                 <button id="backBtn" class="btn" type="button">Back</button>
             </div>
             <p id="testResult" class="muted small"></p>
             <p id="liveTestResult" class="muted small"></p>
+            <p id="liveTestNote" class="muted small">What "Test connection (live)" checks: a read-only
+                transaction-status lookup against the live host, using the saved live merchant ID and an invoice
+                number that can never exist. It confirms the live host is reachable and accepts the live merchant
+                ID. It does not check the live password — the lookup sends no password — never charges anything,
+                and never changes the mode. Save the live merchant ID and password first: the button stays
+                disabled until both are stored.</p>
         </form>
     @endif
     </section>

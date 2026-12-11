@@ -3,13 +3,17 @@
 namespace App\Modules\Identity\Http\Controllers\Admin;
 
 use App\Modules\Audit\Services\ActivityQuery;
+use App\Modules\Events\Models\Event;
+use App\Modules\Identity\Models\Role;
 use App\Modules\Identity\Models\User;
 use App\Modules\Identity\Models\UserRoleAssignment;
 use App\Modules\Identity\Services\AccessControl;
 use App\Modules\Identity\Services\PanelNavigation;
 use App\Modules\Orders\Models\Payment;
+use App\Modules\Orders\Services\SalesReadModel;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -32,6 +36,7 @@ final class AdminDashboardController
         private readonly PanelNavigation $nav,
         private readonly ActivityQuery $activity,
         private readonly AccessControl $access,
+        private readonly SalesReadModel $sales,
     ) {}
 
     public function page(Request $request): Response
@@ -64,6 +69,13 @@ final class AdminDashboardController
             // oldest first), so the rows are visible the moment the panel mounts; the script still
             // re-reads them live afterwards. Anonymous shells get none of this (null below).
             ...$this->usersFirstPage($request->user('sanctum')),
+            // Brief G item 25 (§N defect 5): the All Events table body was briefly EMPTY on first paint —
+            // the heading rendered, then the rows only arrived after the panel script fetched
+            // /api/admin/events. Same fix as point 20: the first page is server-rendered into the mounted
+            // HTML (same query as AdminSalesController::events, page 1, per_page 25, no filters), so the
+            // rows are visible the moment the panel mounts; the script still re-reads them live afterwards.
+            // Anonymous shells and accounts without the platform-wide events grant get none of this.
+            ...$this->eventsFirstPage($request->user('sanctum')),
         ])->withHeaders([
             'Content-Security-Policy' => self::CSP,
             'X-Content-Type-Options' => 'nosniff',
@@ -121,6 +133,40 @@ final class AdminDashboardController
             ])->all(),
             'usersTotal' => $total,
             'actorIsSuperAdmin' => $this->access->isSuperAdmin($user),
+        ];
+    }
+
+    /**
+     * First page of events for the server-rendered All Events table, or nulls for anyone who may not see it.
+     * Same gate as AdminSalesController::events (Super Admin, or an Admin with the platform-wide
+     * events.search grant) and the same query (page 1, per_page 25, no status/search filter).
+     *
+     * @return array{eventsFirstPage: list<array>|null, eventsTotal: int, eventsLastPage: int, eventsPublishedNow: int}
+     */
+    private function eventsFirstPage(?User $user): array
+    {
+        $empty = ['eventsFirstPage' => null, 'eventsTotal' => 0, 'eventsLastPage' => 1, 'eventsPublishedNow' => 0];
+        if (! $user instanceof User) {
+            return $empty;
+        }
+        $admin = $this->access->isSuperAdmin($user) || $this->access->hasRole($user, Role::ADMIN);
+        if (! $admin || ! $this->access->can($user, 'events.search', null)) {
+            return $empty;
+        }
+        $page = $this->sales->eventsQuery(null)->paginate(25);
+
+        return [
+            'eventsFirstPage' => collect($page->items())->map(function ($r) {
+                $e = SalesReadModel::presentEvent($r);
+                // Server-side date in the app timezone; the panel script re-renders these rows with the
+                // viewer's local time once /api/admin/events answers, same trade-off as the Users table.
+                $e['starts_at_display'] = $e['starts_at'] ? Carbon::parse($e['starts_at'])->format('n/j/Y, g:i:s A') : '';
+
+                return $e;
+            })->all(),
+            'eventsTotal' => $page->total(),
+            'eventsLastPage' => $page->lastPage(),
+            'eventsPublishedNow' => Event::query()->where('status', Event::STATUS_PUBLISHED)->where('ends_at', '>', now())->count(),
         ];
     }
 

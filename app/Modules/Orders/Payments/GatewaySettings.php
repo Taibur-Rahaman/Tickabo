@@ -195,6 +195,7 @@ final class GatewaySettings
                 'editable' => false, 'state' => $on ? 'configured' : 'not_configured', 'configured' => $on, 'enabled' => $on,
                 'mode' => null, 'charge_percent' => null, 'sandbox_test_passed_at' => null, 'password_configured' => false,
                 'password_source' => 'none', 'password_needs_reentry' => false, 'test_available' => false,
+                'merchant_id_hint' => null,
                 'note' => 'Task 20 demo driver (FAKE_PAYMENTS_ENABLED / PAYMENT_DRIVER=fake). Demo data only, never real money.'];
         }
         $entry = $this->catalog()[$name] ?? [];
@@ -222,6 +223,9 @@ final class GatewaySettings
             'password_configured' => (bool) ($current && $current['password'] !== null),
             'password_source' => $current['password_source'] ?? 'none',
             'password_needs_reentry' => (bool) ($current['decrypt_failed'] ?? false),
+            // Brief G item 20(c): last four characters of the current mode's stored merchant id only —
+            // enough to recognise which account the masked password belongs to, never a credential.
+            'merchant_id_hint' => ($current['merchant_id'] ?? null) !== null ? '…'.substr((string) $current['merchant_id'], -4) : null,
             'test_available' => $driver && ($entry['test_connection'] ?? null) !== null,
         ];
         if (! $driver) {

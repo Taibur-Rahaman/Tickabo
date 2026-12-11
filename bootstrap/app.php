@@ -30,10 +30,25 @@ return Application::configure(basePath: dirname(__DIR__))
             'portal' => \App\Modules\Identity\Http\Middleware\EnsurePortal::class,
         ]);
         // Bearer-token API: no redirect to a login page for unauthenticated API calls.
-        // Same for the scanner app shell (GET /scanner/app): the PWA fetches it with a
-        // bearer <redacted> never by browser navigation, so a guest gets a bare 401
-        // (the app clears the stored token on 401) instead of a redirect to '/'.
-        $middleware->redirectGuestsTo(fn (Request $request) => ($request->is('api/*') || $request->is('scanner/app')) ? null : '/');
+        // Item 38 (S-N18): the same holds for the scanner app shell (GET /scanner/app)
+        // when the PWA itself fetches it -- it sends X-Requested-With: XMLHttpRequest
+        // with an Authorization: Bearer header and clears the stored token on a bare
+        // 401 (expectsJson() already keeps that path a 401, and a request carrying a
+        // bearer token gets no redirect here either). But a staff member opening
+        // /scanner/app directly in a browser sends neither, and used to get a bare
+        // browser error page (HTTP ERROR 401); they are sent to the /scanner
+        // sign-in page instead. Nothing about the gate changes: no scanner content,
+        // option or feature is visible before sign-in.
+        $middleware->redirectGuestsTo(function (Request $request) {
+            if ($request->is('api/*')) {
+                return null;
+            }
+            if ($request->is('scanner/app')) {
+                return ($request->ajax() || $request->bearerToken() !== null) ? null : '/scanner';
+            }
+
+            return '/';
+        });
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

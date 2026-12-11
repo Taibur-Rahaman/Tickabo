@@ -165,4 +165,21 @@ class CustomerAccountPageTest extends TestCase
         $this->app['auth']->forgetGuards();
         $this->withToken($token)->getJson('/api/auth/me')->assertUnauthorized();
     }
+
+    public function test_customer_header_groups_the_brand_and_page_pill_at_the_left(): void
+    {
+        // Item 32 (§N12): the "My account" pill was the last visible flex item, so the header's
+        // space-between parked it flush at the top-right corner, where a floating widget overlaps
+        // it. The shared customer stylesheet now groups the brand and the pill at the left; only
+        // Sign out sits at the right. /account/menu redirects to /account, so this covers it too.
+        $html = $this->pageHtml();
+        $this->assertStringContainsString('/account-assets/account-ticket.css', $html);
+        $this->assertStringContainsString('tk-brand__page', $html);
+        $this->assertStringContainsString('My account', $html);
+        $this->assertTrue(strpos($html, 'tk-brand__page') < strpos($html, 'id="logoutBtn"'), 'pill comes before the sign-out button in the header');
+
+        $css = file_get_contents(public_path('account-assets/account-ticket.css'));
+        $this->assertSame(1, preg_match('/\.bar \{[^}]*justify-content: flex-start;[^}]*\}/', $css), 'header groups its content at the left');
+        $this->assertStringContainsString('.bar #logoutBtn { margin-left: auto; }', $css, 'only Sign out sits at the right');
+    }
 }

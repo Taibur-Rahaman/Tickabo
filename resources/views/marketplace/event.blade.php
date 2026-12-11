@@ -8,13 +8,22 @@
 @section('skip-href', '#event')
 @section('skip-label', 'ইভেন্টের তথ্যে যান')
 
+{{-- Item 31 (§N11): preload the hero banner — it is the page's largest image and was
+     discovered only after the stylesheet, so first paint showed a blank white hero for
+     ~2s. The preload uses the same URL as the <img> below, so the browser reuses it. --}}
+@push('head')
+    @if ($hero_image)
+        <link rel="preload" as="image" href="{{ $hero_image }}" fetchpriority="high">
+    @endif
+@endpush
+
 @section('content')
 <main id="event" class="ev" tabindex="-1" data-state="{{ $state }}">
     {{-- Brief F point 22(a): the hero is an IMAGE, not the purple colour — the event's own header
          artwork (uploaded by the organizer inside the event, or by an admin), else the site's
          header picture, else a neutral placeholder tile, never a solid colour block. --}}
     @if ($hero_image)
-        <div class="ev-hero"><img src="{{ $hero_image }}" alt=""></div>
+        <div class="ev-hero ev-hero--img"><img src="{{ $hero_image }}" alt="" fetchpriority="high" decoding="async"></div>
     @else
         <div class="ev-hero ev-hero--none" role="img" aria-label="এই ইভেন্টের কোনো ছবি আপলোড করা হয়নি"></div>
     @endif

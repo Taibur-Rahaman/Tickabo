@@ -133,6 +133,64 @@ class BalanceTest extends TestCase
             ->assertJsonCount(2, 'data.categories');
     }
 
+    /** Brief G item 11 (§H4): the Balance organizer filter — selecting one organizer scopes the
+     * summary-card totals AND the per-event/per-category breakdown to that organizer only, and
+     * "All" (no organizer_id) restores the full platform view. The page wires the same
+     * ?organizer_id= drill-down the "Events" button already used; the dropdown is the new control. */
+    public function test_admin_organizer_filter_scopes_totals_and_breakdown_and_all_restores_full_view(): void
+    {
+        $org1Id = $this->event1->organizer_id;
+
+        // Selecting one organizer: ONLY that organizer's totals + per-event breakdown.
+        $res = $this->as($this->admin)->getJson('/api/admin/balance?organizer_id='.$org1Id)->assertOk();
+        $res->assertJsonPath('data.totals.gross_minor', 200000)
+            ->assertJsonPath('data.totals.commission_minor', 20000)
+            ->assertJsonPath('data.totals.net_minor', 180000)
+            ->assertJsonPath('data.totals.balance_minor', 180000)
+            ->assertJsonPath('data.totals.orders_paid', 2)
+            ->assertJsonPath('data.totals.tickets_sold', 3)
+            ->assertJsonCount(1, 'data.events')
+            ->assertJsonPath('data.events.0.event.title', 'Dhaka Live')
+            ->assertJsonPath('data.events.0.gross_minor', 200000)
+            ->assertJsonPath('data.events.0.categories.0.ticket_type.name', 'General')
+            ->assertJsonPath('data.events.0.categories.0.tickets_sold', 2)
+            ->assertJsonPath('data.events.0.categories.0.gross_minor', 100000)
+            ->assertJsonPath('data.events.0.categories.1.ticket_type.name', 'VIP')
+            ->assertJsonPath('data.events.0.categories.1.tickets_sold', 1)
+            ->assertJsonPath('data.events.0.categories.1.gross_minor', 100000);
+        // Nothing of the other organizer leaks into the filtered view.
+        $this->assertStringNotContainsString('Org Two', $res->getContent());
+        $this->assertArrayNotHasKey('organizers', $res->json('data'));
+
+        // The filter composes with the date range: Org One has nothing in a future range.
+        $from = now()->addDay()->format('Y-m-d');
+        $to = now()->addDays(2)->format('Y-m-d');
+        $this->as($this->admin)->getJson("/api/admin/balance?organizer_id={$org1Id}&range=custom&from={$from}&to={$to}")
+            ->assertOk()
+            ->assertJsonPath('data.totals.gross_minor', 0)
+            ->assertJsonPath('data.totals.orders_paid', 0);
+
+        // "All" (no organizer_id) restores the full platform view: both organizers, platform totals.
+        $this->as($this->admin)->getJson('/api/admin/balance')
+            ->assertOk()
+            ->assertJsonPath('data.totals.gross_minor', 250000)
+            ->assertJsonPath('data.totals.orders_paid', 3)
+            ->assertJsonCount(2, 'data.organizers')
+            ->assertJsonPath('data.organizers.0.organizer.name', 'Org One')
+            ->assertJsonPath('data.organizers.1.organizer.name', 'Org Two')
+            ->assertJsonPath('data.organizers.1.gross_minor', 50000);
+    }
+
+    public function test_admin_balance_page_has_the_organizer_filter_wired_like_orders(): void
+    {
+        $html = $this->panelPage('/admin', $this->admin)->assertOk()->getContent();
+        $this->assertStringContainsString('id="fBalanceOrganizer"', $html);
+        $js = (string) file_get_contents(public_path('admin-assets/admin-dashboard.js'));
+        $this->assertStringContainsString('fillBalanceOrganizerFilter', $js);
+        $this->assertStringContainsString("fBalanceOrganizer').addEventListener('change'", $js);
+        $this->assertStringContainsString("S.balanceOrganizer = $('fBalanceOrganizer').value || null", $js);
+    }
+
     public function test_admin_date_filter_this_month_lifetime_and_custom(): void
     {
         $this->as($this->admin)->getJson('/api/admin/balance?range=this_month')
@@ -146,6 +204,20 @@ class BalanceTest extends TestCase
             ->assertJsonPath('data.organizers', []);
         $this->as($this->admin)->getJson('/api/admin/balance?range=custom&from='.$to.'&to='.$from)
             ->assertStatus(422);
+    }
+
+    public function test_custom_range_missing_a_date_is_rejected_with_the_toast_message(): void
+    {
+        // Brief G item 8 (§H1): the client clears this banner once the range
+        // becomes valid, so the server message must stay exactly this — the
+        // 422 fires only while a custom range is genuinely incomplete.
+        $from = now()->format('Y-m-d');
+        $this->as($this->admin)->getJson("/api/admin/balance?range=custom&from={$from}")
+            ->assertStatus(422)
+            ->assertJsonPath('message', 'A custom range needs both from and to dates.');
+        $this->as($this->admin)->getJson('/api/admin/balance?range=custom&to='.$from)
+            ->assertStatus(422)
+            ->assertJsonPath('message', 'A custom range needs both from and to dates.');
     }
 
     public function test_sent_payouts_reduce_the_balance_pending_ones_do_not(): void

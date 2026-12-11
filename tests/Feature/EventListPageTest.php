@@ -295,4 +295,22 @@ class EventListPageTest extends TestCase
         $this->get('/events?page=5')->assertOk()->assertSee('Crowd 51');
         $this->assertSame('/events', parse_url(route('events.page'), PHP_URL_PATH));
     }
+
+    /** Item 30 (§N10): a card renders the event's own header artwork when one was uploaded, and keeps the plain date block when there is none. */
+    public function test_card_renders_the_events_header_artwork_when_uploaded(): void
+    {
+        $withArt = $this->listEvent('Event With Artwork', '+3 days');
+        $withArt->forceFill(['artwork_header_path' => 'event-artwork/'.$withArt->id.'/header/'.str_repeat('a', 32).'.jpg'])->save();
+        $plain = $this->listEvent('Event Without Artwork', '+4 days');
+
+        $response = $this->get('/events')->assertOk();
+        $html = $response->getContent();
+
+        $this->assertSame(2, $this->cardCount($response));
+        $this->assertStringContainsString('<div class="card-poster">', $html);
+        $this->assertStringContainsString('/artwork/'.$withArt->public_code.'/header?v=', $html);
+        $this->assertStringNotContainsString('/artwork/'.$plain->public_code.'/header', $html);
+        // Only the artwork-less card keeps the date block; the date itself still shows in both card bodies.
+        $this->assertSame(1, substr_count($html, '<div class="datebox'), 'only the event without artwork keeps the date block');
+    }
 }

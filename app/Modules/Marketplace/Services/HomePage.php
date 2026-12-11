@@ -169,6 +169,14 @@ final class HomePage
 
         $first = $today->setDate($today->year, $today->month, 1);
         $last = $dayKeys === [] ? $today : CarbonImmutable::parse(end($dayKeys), self::DISPLAY_TZ);
+        // Brief G item 29 (§N9): with every listed event in this month the calendar rendered a
+        // single month, so both step buttons were disabled and no other month could be browsed.
+        // Always span at least this month and the next, so Next is usable; the six-month cap
+        // still applies.
+        $nextMonthEnd = $today->addMonths(1)->endOfMonth();
+        if ($last->lessThan($nextMonthEnd)) {
+            $last = $nextMonthEnd;
+        }
         $months = [];
         for ($m = $first; count($months) < self::CALENDAR_MAX_MONTHS && $m->format('Y-m') <= $last->format('Y-m'); $m = $m->addMonths(1)) {
             $lead = ($m->dayOfWeek + 1) % 7; // Saturday-first grid

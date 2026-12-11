@@ -48,12 +48,14 @@
         <a class="side-link" href="/admin#staff" data-page="staff"@if(($active ?? null) === 'staff') aria-current="page"@endif>@include('panel.icon', ['name' => 'shield']){{ __('panel.staff_scanners') }}<span id="navConnect" class="count" hidden></span></a>
         <a class="side-link" href="/admin#activity" data-page="activity"@if(($active ?? null) === 'activity') aria-current="page"@endif>@include('panel.icon', ['name' => 'activity']){{ __('panel.activity_log') }}</a>
     </nav>
+    {{-- Brief G item 39 (§O): "Collapse sidebar" — icon-only rail; see panel/sidebar-collapse. --}}
+    @include('panel.sidebar-collapse')
     <div class="side-foot">
         <span id="sideAvatar" class="avatar" aria-hidden="true"></span>
         <div><b id="sideName"></b><span id="sideRole" class="muted small"></span></div>
         <div class="actions">
             <a class="btn small" href="/">@include('panel.icon', ['name' => 'home']){{ __('panel.home') }}</a>
-            <button id="consoleSignOut" class="btn small" type="button">{{ __('panel.sign_out') }}</button>
+            <button id="consoleSignOut" class="btn small" type="button">@include('panel.icon', ['name' => 'logout']){{ __('panel.sign_out') }}</button>
         </div>
     </div>
 </aside>

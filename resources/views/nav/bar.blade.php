@@ -11,4 +11,8 @@
         @endforeach
     </ul>
     <button class="panel-nav__signout" type="button" data-nav-signout>Sign out</button>
+    {{-- Brief G item 39 (§O): "Collapse sidebar" — shown only where this nav IS a left sidebar (wide
+         screens, /css/tickabo-ui.css); hidden while it is a top bar (nav.css). Icon-only rail; see
+         panel/sidebar-collapse. --}}
+    @include('panel.sidebar-collapse')
 </nav>

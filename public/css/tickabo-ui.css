@@ -137,6 +137,31 @@ label { color: #344054; font-weight: 500; }
     .panel-nav__links { flex-direction: column; flex: 1; overflow: visible; gap: 2px; }
     .panel-nav__link { display: flex; width: 100%; box-sizing: border-box; border-radius: 8px; padding: 0 12px; font-weight: 500; }
     .panel-nav__signout { border-radius: 10px; }
+    /* Brief G item 39 (§O): the "Collapse sidebar" control, at the foot of the panel-nav sidebar
+     * (customer account, admin pages whose nav is this partial). Same icon-only rail as the console:
+     * the rail keeps the brand mark + this control, the links/badge/sign-out hide, and the same
+     * button expands it back. The shell keeps its side padding in the collapsed state too (item 7):
+     * body padding-left 264px -> 72px, and main keeps its own padding. */
+    body:not(.console-on):has(.panel-nav-slot:not([hidden]) .panel-nav) .panel-nav .sidebar-collapse {
+        display: flex; align-items: center; gap: 10px; width: 100%; box-sizing: border-box;
+        min-height: 40px; padding: 0 12px; border: 0; border-radius: 8px; background: none;
+        color: var(--tk-primary, #101828); font: inherit; font-weight: 500; text-align: left; cursor: pointer;
+    }
+    body:not(.console-on):has(.panel-nav-slot:not([hidden]) .panel-nav) .panel-nav .sidebar-collapse:hover { background: var(--tk-accent-soft, #F4F3FF); color: var(--tk-accent, #6941C6); }
+    body:not(.console-on):has(.panel-nav-slot:not([hidden]) .panel-nav) .panel-nav .sidebar-collapse:focus-visible { outline: 2px solid var(--tk-accent, #6941C6); outline-offset: 2px; }
+    body:not(.console-on):has(.panel-nav-slot:not([hidden]) .panel-nav) .panel-nav .sidebar-collapse svg { width: 20px; height: 20px; flex: none; }
+    body.sidebar-collapsed:not(.console-on):has(.panel-nav-slot:not([hidden]) .panel-nav) { padding-left: 72px; }
+    body.sidebar-collapsed:not(.console-on) .panel-nav-slot:not([hidden]) { width: 72px; }
+    body.sidebar-collapsed:not(.console-on) .panel-nav { padding: 18px 8px; }
+    body.sidebar-collapsed:not(.console-on) .panel-nav__links,
+    body.sidebar-collapsed:not(.console-on) .panel-nav__badge,
+    body.sidebar-collapsed:not(.console-on) .panel-nav__signout { display: none; }
+    body.sidebar-collapsed:not(.console-on) .panel-nav__brand { justify-content: center; padding: 0 0 14px; }
+    body.sidebar-collapsed:not(.console-on) .panel-nav__brand .tk-brand__text,
+    body.sidebar-collapsed:not(.console-on) .panel-nav__brand .tk-brand__page { display: none; }
+    body.sidebar-collapsed:not(.console-on) .panel-nav .sidebar-collapse { justify-content: center; padding: 0; font-size: 0; }
+    /* Mirrored: the left arrow becomes a right arrow, so the same button reads as "expand". */
+    body.sidebar-collapsed:not(.console-on) .panel-nav .sidebar-collapse svg { transform: scaleX(-1); }
 }
 
 /* ---------------------------------------------------------------- dashboards (console.css) follow the same colours */

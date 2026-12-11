@@ -7,6 +7,9 @@ use App\Modules\Identity\Models\Role;
 use App\Modules\Identity\Models\User;
 use App\Modules\Inventory\Models\TicketType;
 use App\Modules\Orders\Models\Order;
+use App\Modules\Orders\Models\Payment;
+use App\Modules\Orders\Payments\PaymentGateway;
+use App\Modules\Orders\Services\PaymentService;
 use App\Modules\Tickets\Models\Ticket;
 use App\Modules\Tickets\Services\CredentialService;
 use App\Modules\Tickets\Services\EntryPassBuilder;
@@ -16,7 +19,9 @@ use App\Modules\Tickets\Themes\BannerStore;
 use App\Support\Qr\QrEncoder;
 use App\Support\Qr\QrPng;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\Process\ExecutableFinder;
@@ -130,11 +135,81 @@ class TicketThemeTest extends TestCase
         foreach ([$this->event->title, $ticket->public_code, '৳500', $this->holder->name, $this->event->public_code] as $detail) {
             $this->assertStringContainsString(e($detail), $html);
         }
-        // Portal QA #7: no ticket code text under the stub QR. The code above is the detail
-        // grid's TICKET ID cell — the only place it is printed now.
-        $this->assertStringNotContainsString('TICKET NO.', $html);
+        // Brief G item 4 (§D) supersedes Portal QA #7's no-duplicate rule for the stub: the demo
+        // prints the ticket number vertically in the stub (QR + barcode + TICKET NO. + ADMIT ONE),
+        // so the code now appears there as well as in the detail grid's TICKET ID cell.
+        $this->assertStringContainsString('TICKET NO.', $html);
         $this->as($this->holder)->getJson("/api/tickets/{$ticket->public_code}")->assertOk()
             ->assertJsonPath('data.theme.key', 'purple-stub')->assertJsonPath('data.theme.primary', '#7C3AED')->assertJsonPath('data.theme.on_primary', '#FFFFFF');
+    }
+
+    /** Buys and pays $qty tickets in one order, in pass order (order_item, sequence). */
+    private function paidTickets(TicketType $type, int $qty): array
+    {
+        $order = $this->order($this->holder, $type, $qty);
+        /** @var PaymentGateway $gw */
+        $gw = app(PaymentGateway::class);
+        $payment = Payment::query()->where('order_id', $order->id)->firstOrFail();
+        [$payload, $sig] = $gw->buildCallback($payment->provider_payment_ref, 'succeeded', $payment->amount_minor, $payment->currency);
+        $req = Request::create('/', 'POST', server: ['CONTENT_TYPE' => 'application/json', 'HTTP_X_SIMULATED_SIGNATURE' => $sig], content: json_encode($payload));
+        app(PaymentService::class)->apply($gw->verifyCallback($req));
+
+        return Ticket::query()->where('order_id', $order->id)->orderBy('order_item_id')->orderBy('sequence')->orderBy('id')->get()->all();
+    }
+
+    /**
+     * Brief G item 4 (§D): a real ticket's header overlays the title on the artwork — no separate
+     * title band below it — with a short-date pill, N-of-M numbering and the demo's stub contents
+     * (QR + barcode + vertical ticket number + ADMIT ONE). A real ticket has no season/tagline/
+     * artists data, so no sample lines leak onto it.
+     */
+    public function test_brief_g_item_4_real_ticket_header_overlays_title_on_artwork(): void
+    {
+        $this->setTheme(['theme' => 'purple-stub'])->assertOk();
+        $type = TicketType::query()->where('event_id', $this->event->id)->firstOrFail();
+        [$ticket] = $this->paidTicket($type, $this->holder);
+        $html = $this->viewHtml($ticket);
+
+        // One overlaid header block on the artwork; the old separate title band is gone.
+        $this->assertStringContainsString('data-ticket-head', $html);
+        $this->assertStringNotContainsString('padding:14px 20px', $html, 'the old separate title band is gone');
+        $this->assertStringNotContainsString('padding:16px 20px', $html, 'the old separate title band is gone');
+        $head = strpos($html, 'data-ticket-head');
+        $pill = strpos($html, 'ENTRY PASS', $head === false ? 0 : $head);
+        $this->assertTrue($head !== false && $pill !== false, 'the overlaid header and the class pill both render');
+        // The title's first occurrence inside the header block (before the pill row) — the <title>
+        // element in <head> holds it too, so a whole-page strpos would prove nothing.
+        $headBlock = substr($html, $head, $pill - $head);
+        $this->assertStringContainsString(e($this->event->title), $headBlock, 'the title sits inside the artwork header');
+
+        // Date pill: short date only, with the calendar mark; the full date stays in the grid/footer.
+        $short = mb_strtoupper(Carbon::parse($this->event->starts_at)->setTimezone('Asia/Dhaka')->format('M j').' • '.Carbon::parse($this->event->starts_at)->setTimezone('Asia/Dhaka')->format('Y'));
+        $this->assertStringContainsString($short, $html);
+        $this->assertStringContainsString('data-date-pill', $html);
+        $this->assertStringContainsString('(Asia/Dhaka)', $html, 'the full date with time and timezone is still shown below');
+
+        // N-of-M numbering on the class pill (a one-ticket order).
+        $this->assertStringContainsString('GENERAL - ENTRY PASS - 1 of 1', $html);
+
+        // Stub: vertical ticket number + decorative barcode + ADMIT ONE.
+        $this->assertStringContainsString('TICKET NO.', $html);
+        $this->assertStringContainsString(e($ticket->public_code), $html);
+        $this->assertStringContainsString('height:26px;background:#000000', $html, 'the stub barcode bars');
+        $this->assertStringContainsString('ADMIT ONE', $html);
+
+        // No preview sample lines on a real ticket.
+        $this->assertStringNotContainsString('SEASON 01', $html);
+        $this->assertStringNotContainsString('A night under the lights', $html);
+        $this->assertStringNotContainsString('Artist One', $html);
+    }
+
+    /** Brief G item 4 (§D): each ticket of a two-ticket order carries its own number. */
+    public function test_brief_g_item_4_two_ticket_order_numbers_each_ticket(): void
+    {
+        $type = TicketType::query()->where('event_id', $this->event->id)->firstOrFail();
+        [$first, $second] = $this->paidTickets($type, 2);
+        $this->assertStringContainsString('GENERAL - ENTRY PASS - 1 of 2', $this->viewHtml($first));
+        $this->assertStringContainsString('GENERAL - ENTRY PASS - 2 of 2', $this->viewHtml($second));
     }
 
     public function test_a_custom_theme_with_colours_and_a_banner_renders(): void

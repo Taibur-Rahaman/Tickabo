@@ -121,9 +121,10 @@ final class SalesReadModel
 
     /**
      * Brief F point 13: one summary over the EXACT row set a list call returns — the same filtered query,
-     * after every filter (status, search, organizer, event, date) and before pagination. The per-organizer
-     * totals are deliberately computed before the organizer filter (they feed the dropdown), so they can
-     * describe a wider set than the rows; this summary never can.
+     * after every filter (status, search, organizer, event, date) and before pagination. The dropdown
+     * per-organizer totals are deliberately computed before the organizer filter (they feed the dropdown),
+     * so they can describe a wider set than the rows; this summary never can. The displayed breakdown
+     * (Brief G item 5) is computed from this same exact query, so it agrees with the summary too.
      *
      * @return array{orders: int, orders_paid: int, gross_minor: int, tickets: int}
      */
@@ -146,9 +147,11 @@ final class SalesReadModel
 
     /**
      * Per-organizer totals over a filtered orders query (Brief E follow-up item 1): one row per organizer that has
-     * at least one order in the filtered set, with order count, paid orders, paid gross and ticket count. The query
-     * passed in must already carry the status/search filters but NOT an organizer filter, so the totals describe
-     * every organizer the filter matches and the dropdown can show them all.
+     * at least one order in the filtered set, with order count, paid orders, paid gross and ticket count. Which
+     * filters the query carries is the caller's choice: before the organizer filter the totals describe every
+     * organizer the other filters match (the organizer dropdown source); after every filter — event, dates,
+     * organizer included — they describe exactly the row set the summary covers (Brief G item 5, §F defect 1:
+     * the displayed breakdown, so it can never contradict the header total).
      *
      * @return list<array{organizer: array{id: string, name: string}, orders: int, orders_paid: int, gross_minor: int, tickets: int}>
      */

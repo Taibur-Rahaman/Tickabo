@@ -23,8 +23,12 @@ use Illuminate\Validation\Rule;
  *                               ?status= one order status, ?q= an order code (OR-…) or a ticket code (TK-…),
  *                               ?organizer_id= one organizer (Brief E follow-up item 1). The response also
  *                               carries organizer_totals: per-organizer order count, paid orders, paid gross and
- *                               ticket count over the same status/search filters (before the organizer filter),
- *                               so the admin sees each organizer's totals separately.
+ *                               ticket count over the same status/search filters (before the organizer filter)
+ *                               — the organizer dropdown source, so it still offers every organizer the other
+ *                               filters match. Brief G item 5 (§F defect 1): `organizer_breakdown` is the same
+ *                               four numbers per organizer over the EXACT row set the call returns (after every
+ *                               filter, like `summary`), so the displayed breakdown can never contradict the
+ *                               header total the way organizer_totals did under an event/date filter.
  *                               Brief F point 13: ?event_id= one event and ?from=/?to= (dates, UTC days) narrow
  *                               the rows further; `summary` is the same four numbers over the EXACT row set the
  *                               call returns (after every filter), so the summary can never disagree with the
@@ -33,6 +37,10 @@ use Illuminate\Validation\Rule;
  *                               Event view: per event tickets sold, revenue (paid orders only), check-ins and gate
  *                               usage. Organizer view: per organizer events, tickets sold, revenue, check-ins.
  *                               Real numbers from the live records; nothing is invented.
+ *  GET /api/admin/sales         (Brief G item 21, §N1) ?days=1..90 (default 30), ?event=<uuid>: daily gross
+ *                               from PAID orders, platform-wide (every day present, 0 when nothing sold) — the
+ *                               day-wise view + bar chart the #analytics page was missing. Same SalesReadModel
+ *                               dailyGross the organizer sales endpoint reads, so the numbers agree.
  *  GET /api/admin/events       every event INCLUDING cancelled ones (the homepage events source excludes them).
  *                               Platform-wide events.search grant. ?status=draft|published|cancelled, ?q= title or EV code.
  *  GET /api/admin/organizers   every organizer with events, paid orders and paid gross. admin.users.view grant.
@@ -73,7 +81,8 @@ final class AdminSalesController
             $query->where(fn ($w) => $w->where('o.public_code', $q)
                 ->orWhereExists(fn ($t) => $t->from('tickets')->whereColumn('tickets.order_id', 'o.id')->where('tickets.public_code', $q)));
         }
-        // Per-organizer totals over the status/search filters, before the organizer filter narrows the list.
+        // Per-organizer totals over the status/search filters, before the organizer filter narrows the list:
+        // the dropdown source — it must still offer every organizer the other filters match.
         $totals = $this->sales->organizerTotals(clone $query);
         if (! empty($data['organizer_id'])) {
             $query->where('e.organizer_id', $data['organizer_id']);
@@ -90,11 +99,16 @@ final class AdminSalesController
         // Brief F point 13: the summary is computed from this exact filtered query, so it always
         // matches the rows below it — whatever filters are on.
         $summary = $this->sales->ordersSummary(clone $query);
+        // Brief G item 5 (§F defect 1): the displayed per-organizer breakdown is computed from the
+        // SAME exact filtered query as the summary — not the wider dropdown set above — so the
+        // breakdown can never contradict the header total under an event/date/organizer filter.
+        $breakdown = $this->sales->organizerTotals(clone $query);
         $page = $query->paginate($data['per_page'] ?? 25);
 
         return response()->json([
             'data' => collect($page->items())->map(fn ($r) => SalesReadModel::presentOrder($r))->all(),
             'organizer_totals' => $totals,
+            'organizer_breakdown' => $breakdown,
             'summary' => $summary,
             'meta' => $this->meta($page),
         ]);
@@ -122,6 +136,36 @@ final class AdminSalesController
             'data' => $out['data'],
             'meta' => $out['meta'],
         ]);
+    }
+
+    /**
+     * Brief G item 21 (§N1): the platform-wide daily sales series behind the admin #analytics day-wise view
+     * and bar chart. Same read model and same definitions as GET /api/organizer/sales (daily gross from
+     * PAID orders only, bucketed by paid date in Asia/Dhaka, every day of the window present); the scope
+     * here is platform-wide (null) and an optional ?event= narrows the series to that one event.
+     */
+    public function sales(Request $request): JsonResponse
+    {
+        if ($denied = $this->deny($request, 'orders.view', 'admin.sales.list')) {
+            return $denied;
+        }
+        $data = $request->validate([
+            'days' => ['nullable', 'integer', 'min:1', 'max:90'],
+            'event' => ['nullable', 'uuid', Rule::exists('events', 'id')],
+        ]);
+        $days = (int) ($data['days'] ?? 30);
+        $eventId = $data['event'] ?? null;
+        $series = $this->sales->dailyGross(null, $days, $eventId);
+
+        return response()->json(['data' => [
+            'days' => $days,
+            'event_id' => $eventId,
+            'time_zone' => SalesReadModel::ZONE,
+            'currency' => 'BDT',
+            'series' => $series,
+            'total_minor' => array_sum(array_column($series, 'gross_minor')),
+            'source' => 'paid orders (orders.status = paid), bucketed by paid date',
+        ]]);
     }
 
     public function events(Request $request): JsonResponse

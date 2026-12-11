@@ -166,7 +166,9 @@ final class BriefFGroupBTest extends TestCase
         $html = $this->get('/events/'.$event->public_code)->assertOk()->getContent();
 
         // No event upload: the site's header picture is the hero (never a solid colour).
-        $this->assertStringContainsString('class="ev-hero"', $html);
+        // Item 31 (§N11): the hero div now carries ev-hero--img, which reserves the box
+        // at first paint — the exact class attribute is 'ev-hero ev-hero--img'.
+        $this->assertStringContainsString('class="ev-hero ev-hero--img"', $html);
         $this->assertStringContainsString('marketplace-assets/artwork/default-header.svg', $html);
         $this->assertStringNotContainsString('ev-hero--none', $html);
 

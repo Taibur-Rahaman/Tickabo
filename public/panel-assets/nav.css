@@ -32,6 +32,11 @@
 .panel-nav__link:focus-visible, .panel-nav__signout:focus-visible { outline: 2px solid #0a0a0a; outline-offset: 2px; }
 .panel-nav__link[aria-current="page"]:focus-visible { outline-offset: 3px; }
 
+/* Brief G item 39 (§O): the "Collapse sidebar" control. Hidden here: this stylesheet's nav is a top
+ * bar, and a collapse control means nothing on a top bar. It only appears where the shell turns this
+ * nav into a left sidebar (wide screens, /css/tickabo-ui.css). */
+.panel-nav .sidebar-collapse { display: none; }
+
 /* Phones: label and sign-out stay on the first row, the links take the full second row and scroll sideways. */
 @media (max-width: 560px) {
     .panel-nav { flex-wrap: wrap; padding: 8px; }

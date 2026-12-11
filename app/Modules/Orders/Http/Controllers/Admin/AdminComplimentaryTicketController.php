@@ -107,8 +107,14 @@ final class AdminComplimentaryTicketController
                 ->map(fn ($e) => ['id' => $e->id, 'code' => $e->public_code, 'title' => $e->title, 'status' => $e->status])->all();
         }
         if (! empty($data['event_id'])) {
+            // Brief G item 14 (§I3): only offer categories that can actually be generated —
+            // on sale (sale window open) AND with stock left. available() alone counts stock
+            // and ignores the window, so an off-sale category used to show "1 left" and
+            // generation then refused it with 409 (InventoryService::reserve).
             $out['ticket_types'] = TicketType::query()->where('event_id', $data['event_id'])
                 ->orderBy('name')->get()
+                ->filter(fn (TicketType $t) => $t->isOnSale() && $t->available() > 0)
+                ->values()
                 ->map(fn (TicketType $t) => [
                     'id' => $t->id, 'name' => $t->name, 'price_minor' => $t->price_minor,
                     'is_complimentary' => $t->is_complimentary, 'status' => $t->status,

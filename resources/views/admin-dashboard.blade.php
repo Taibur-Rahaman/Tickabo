@@ -75,8 +75,8 @@
                 <section id="section-kpis" hidden>
                     <div class="kpis">
                         <div id="kpiEventsCard" class="kpi" hidden><div class="kpi-top">{{ __('panel.total_events') }}<span class="kpi-icon">@include('panel.icon', ['name' => 'calendar'])</span></div><span class="kpi-num" id="kpiEvents">—</span><span class="muted small" id="kpiEventsNote">Every event except cancelled ones.</span></div>
-                        <div id="kpiOrganizersCard" class="kpi" hidden><div class="kpi-top">{{ __('panel.total_organizers') }}<span class="kpi-icon">@include('panel.icon', ['name' => 'users'])</span></div><span class="kpi-num" id="kpiOrganizers">—</span><span class="muted small">Accounts holding the organizer role.</span></div>
-                        <div id="kpiOrdersCard" class="kpi" hidden><div class="kpi-top">{{ __('panel.total_orders') }}<span class="kpi-icon">@include('panel.icon', ['name' => 'cart'])</span></div><span class="kpi-num" id="kpiOrders">—</span><span class="muted small">Paid orders across the platform.</span></div>
+                        <div id="kpiOrganizersCard" class="kpi" hidden><div class="kpi-top">{{ __('panel.total_organizers') }}<span class="kpi-icon">@include('panel.icon', ['name' => 'users'])</span></div><span class="kpi-num" id="kpiOrganizers">—</span><span class="muted small">Organizer accounts in the system.</span></div>
+                        <div id="kpiOrdersCard" class="kpi" hidden><div class="kpi-top">{{ __('panel.total_orders') }}<span class="kpi-icon">@include('panel.icon', ['name' => 'cart'])</span></div><span class="kpi-num" id="kpiOrders">—</span><span class="muted small">All orders across the platform.</span></div>
                         <div id="kpiRevenueCard" class="kpi" hidden><div class="kpi-top">{{ __('panel.gross_revenue') }}<span class="kpi-icon">@include('panel.icon', ['name' => 'wallet'])</span></div><span class="kpi-num" id="kpiRevenue">—</span><span class="muted small" id="kpiRevenueNote">Paid orders only, before the platform fee.</span></div>
                         <div id="kpiSkel" class="skel-card" aria-hidden="true" hidden><div class="skel skel-line skel-w60"></div><div class="skel skel-line skel-w80"></div></div>
                     </div>
@@ -170,26 +170,49 @@
                 </section>
             </div>
 
-            {{-- ============================================================ Analytics (Brief E follow-up items 3-4) --}}
+            {{-- ============================================================ Analytics (Brief E follow-up items 3-4; Brief G item 21: day-wise view + bar chart) --}}
             <div class="page" data-page="analytics" hidden>
                 <div class="page-head"><div><h1>{{ __('panel.analytics') }}</h1><p id="analyticsInfo" class="muted"></p></div></div>
                 <div class="filters" role="group" aria-label="Analytics view">
                     <div class="actions">
+                        <button id="analyticsDayBtn" class="btn" type="button">By day</button>
                         <button id="analyticsEventBtn" class="btn primary" type="button">By event</button>
                         <button id="analyticsOrganizerBtn" class="btn" type="button">By organizer</button>
                     </div>
                 </div>
+                <div class="filters" id="analyticsDayFilters" hidden>
+                    <label>Days <select id="analyticsDays" class="input" aria-label="Day range">
+                        <option value="7">Last 7 days</option>
+                        <option value="30" selected>Last 30 days</option>
+                        <option value="90">Last 90 days</option>
+                    </select></label>
+                    <label>Event <select id="analyticsEvent" class="input" aria-label="Event for analytics"></select></label>
+                </div>
+                <div class="card" id="section-analytics-chart">
+                    <h2 id="analyticsChartTitle">Sales by event</h2>
+                    <div class="chart" aria-hidden="true">
+                        <div class="chart-axis"><span id="analyticsChartMax">৳0</span><span id="analyticsChartMid"></span><span>৳0</span></div>
+                        <div class="chart-bars" id="analyticsChartBars"></div>
+                        <div class="chart-labels"><span id="analyticsChartFrom"></span><span id="analyticsChartTo"></span></div>
+                    </div>
+                    <p class="muted small" id="analyticsChartInfo" role="status">Gross from paid orders.</p>
+                </div>
+                <div class="card table-card scroll" id="section-analytics-day" hidden>
+                    <table class="table"><thead><tr><th>Date</th><th class="num">Orders</th><th class="num">Tickets</th><th class="num">Gross</th></tr></thead>
+                        <tbody id="analyticsDayBody"></tbody></table>
+                    <p class="muted small">Daily gross from paid orders (Asia/Dhaka, by paid date). Every day in the window is listed, ৳0 when nothing sold.</p>
+                </div>
                 <div class="card table-card scroll" id="section-analytics-event">
                     <table class="table"><thead><tr><th>Event</th><th>Organizer</th><th class="num">Tickets sold</th><th class="num">Revenue</th><th class="num">Check-ins</th><th>Gate usage</th></tr></thead>
                         <tbody id="analyticsEventBody"></tbody></table>
-                    <p class="table-note">Source: GET /api/admin/analytics?view=event — revenue is paid orders only; check-ins count distinct tickets with a valid scan.</p>
+                    <p class="table-note">Revenue is paid orders only; check-ins count distinct tickets with a valid scan.</p>
                 </div>
                 <div class="card table-card scroll" id="section-analytics-organizer" hidden>
                     <table class="table"><thead><tr><th>Organizer</th><th class="num">Events</th><th class="num">Tickets sold</th><th class="num">Revenue</th><th class="num">Check-ins</th></tr></thead>
                         <tbody id="analyticsOrganizerBody"></tbody></table>
-                    <p class="table-note">Source: GET /api/admin/analytics?view=organizer — revenue is paid orders only; check-ins count distinct tickets with a valid scan.</p>
+                    <p class="table-note">Revenue is paid orders only; check-ins count distinct tickets with a valid scan.</p>
                 </div>
-                <div class="pager"><button id="analyticsPrevBtn" class="btn" type="button">Previous</button><button id="analyticsNextBtn" class="btn" type="button">Next</button></div>
+                <div class="pager" id="analyticsPager"><button id="analyticsPrevBtn" class="btn" type="button">Previous</button><button id="analyticsNextBtn" class="btn" type="button">Next</button></div>
             </div>
 
             {{-- ============================================================ All organizers --}}
@@ -228,7 +251,7 @@
 
             {{-- ============================================================ All events --}}
             <div class="page" data-page="events" hidden>
-                <div class="page-head"><div><h1>{{ __('panel.all_events') }}</h1><p id="eventsInfo" class="muted"></p></div></div>
+                <div class="page-head"><div><h1>{{ __('panel.all_events') }}</h1><p id="eventsInfo" class="muted">@if($eventsFirstPage !== null){{ $eventsTotal ? 'Page 1 of '.$eventsLastPage.' · '.$eventsTotal.' events · '.$eventsPublishedNow.' published now' : 'No events match.' }}@endif</p></div></div>
                 <form id="eventsFilter" class="filters" autocomplete="off">
                     <label>Status <select id="fEventStatus"><option value="">All, cancelled included</option><option value="draft">Draft</option><option value="published">Published</option><option value="cancelled">Cancelled</option></select></label>
                     <label>Title or EV code <input id="fEventQ" class="input" type="text" maxlength="100"></label>
@@ -236,8 +259,33 @@
                 </form>
                 <div class="card table-card scroll" id="section-events">
                     <table class="table"><thead><tr><th>Event</th><th>Date &amp; time</th><th>Organizer · venue</th><th>Tickets</th><th>Approval</th><th>Status</th><th></th></tr></thead>
-                        <tbody id="eventsBody"></tbody></table>
-                    <p class="table-note">Source: GET /api/admin/events — every event, cancelled ones included.</p>
+                        {{-- Brief G item 25 (§N defect 5): when the server rendered the first page (signed-in
+                             admin with the events grant), the rows are in the HTML from the first paint — no
+                             empty flash while /api/admin/events is still in flight. The script still re-reads
+                             the list and replaces these rows. Anyone else gets skeleton rows instead. --}}
+                        <tbody id="eventsBody">
+                            @if($eventsFirstPage !== null)
+                                @foreach($eventsFirstPage as $e)
+                                <tr>
+                                    <td><b>{{ $e['title'] }}</b><span class="sub mono">{{ $e['code'] }}</span></td>
+                                    <td>{{ $e['starts_at_display'] }}</td>
+                                    <td>{{ $e['organizer']['name'] }}{{ $e['venue'] ? ' · '.$e['venue'] : '' }}</td>
+                                    <td>{{ $e['sold'] }} sold of {{ $e['capacity'] }}</td>
+                                    <td>{{ $e['approval_status'] ?? '—' }}</td>
+                                    @php($st = $e['status'] === 'cancelled' ? ['cancelled', 'Cancelled'] : ($e['ended'] ? ['ended', 'Ended'] : [$e['status'], $e['status'] === 'published' ? 'Published' : 'Draft']))
+                                    <td class="status-{{ $st[0] }}">{{ $st[1] }}</td>
+                                    <td><a class="btn small" href="/admin/events/{{ $e['id'] }}/theme">Studio</a></td>
+                                </tr>
+                                @endforeach
+                                @if(empty($eventsFirstPage))
+                                <tr><td colspan="7" class="muted">No events match.</td></tr>
+                                @endif
+                            @else
+                                <tr class="skel-row" aria-hidden="true"><td colspan="7"><div class="skel skel-line"></div></td></tr>
+                                <tr class="skel-row" aria-hidden="true"><td colspan="7"><div class="skel skel-line"></div></td></tr>
+                            @endif
+                        </tbody></table>
+                    <p class="table-note">Every event, cancelled ones included.</p>
                 </div>
                 <div class="pager"><button id="eventsPrevBtn" class="btn" type="button">Previous</button><button id="eventsNextBtn" class="btn" type="button">Next</button></div>
             </div>
@@ -278,6 +326,8 @@
                 <div class="page-head"><div><h1>Balance</h1><p id="balanceInfo" class="muted">Money held on the platform, after the platform commission. Paid orders only.</p></div></div>
                 <form id="balanceFilter" class="filters" autocomplete="off">
                     <label>Range <select id="fBalanceRange"><option value="lifetime">Lifetime</option><option value="this_month">This month</option><option value="custom">Custom range</option></select></label>
+                    {{-- Brief G item 11 (§H4): Organizer filter, same pattern as the Orders page's Organizer filter. --}}
+                    <label>Organizer <select id="fBalanceOrganizer"><option value="">All</option></select></label>
                     <label>From <input id="fBalanceFrom" class="input" type="date"></label>
                     <label>To <input id="fBalanceTo" class="input" type="date"></label>
                     <div class="actions"><button class="btn primary" type="submit">Show</button><button id="balanceReset" class="btn" type="button">All organizers</button></div>
@@ -364,6 +414,20 @@
                         </div>
                     </form>
                     <p id="eventFeeInfo" class="muted small"></p>
+                </section>
+                {{-- Brief G item 17 (§K1): "Discounted events" list at the BOTTOM of the fee page, with a total
+                     count. Computed from stored discounts only — the only way to find discounted events used to
+                     be selecting each event in the dropdown one by one. Same Super Admin gate as the discount
+                     form above: the section stays hidden until loadSettings succeeds, and the list API 403s
+                     for anyone else. Admin-only: never on a public page. --}}
+                <section id="section-discounted-events" class="panel" hidden>
+                    <h3>Discounted events</h3>
+                    <p id="discountedEventsCount" class="muted small"></p>
+                    <div class="card table-card scroll" id="discountedEventsTableWrap" hidden>
+                        <table class="table"><thead><tr><th>Event</th><th>Discounted fee</th></tr></thead>
+                            <tbody id="discountedEventsBody"></tbody></table>
+                    </div>
+                    <p id="discountedEventsEmpty" class="muted small" hidden>No events on discount.</p>
                 </section>
             </div>
 

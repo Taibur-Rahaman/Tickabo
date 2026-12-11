@@ -245,9 +245,12 @@
         S.listPath = null;
         $('view-login').hidden = false;
         $('view-queue').hidden = true;
-        $('logoutBtn').hidden = true;
+        // Brief G item 16 (§J): the public header (with #logoutBtn / #who) is not rendered on the
+        // /admin console pages — the console sidebar carries sign-out instead. Guard, so this
+        // does not throw on a missing element there.
+        const logoutBtn = $('logoutBtn'); if (logoutBtn) logoutBtn.hidden = true;
         if (window.TickaboPanelNav) window.TickaboPanelNav.hide(); // Phase 3.6: the nav goes with the sign-in
-        $('who').textContent = '';
+        const who = $('who'); if (who) who.textContent = '';
         banner(msg || '', msg ? 'warn' : '');
     }
 
@@ -274,7 +277,7 @@
         try {
             const me = await api('/auth/me');
             if (me.status === 401) return expiredOut();
-            $('who').textContent = me.ok ? (me.data.data.name || '') : '';
+            const who = $('who'); if (who) who.textContent = me.ok ? (me.data.data.name || '') : ''; // Brief G item 16 (§J): no public header on the /admin console pages
             const roles = (me.ok && me.data.data.roles) || [];
             // Brief E §5: the sign-in's portal decides the list (an admin sign-in never reads the organizer list).
             const portal = me.ok ? me.data.data.portal : null;
@@ -292,7 +295,7 @@
             if ($('topSearch')) document.body.classList.add('console-on'); // only when the console sidebar rendered (an account outside this area gets the plain markup, never the sidebar)
             $('view-login').hidden = true;
             $('view-queue').hidden = false;
-            $('logoutBtn').hidden = false;
+            const logoutBtn = $('logoutBtn'); if (logoutBtn) logoutBtn.hidden = false; // Brief G item 16 (§J): no public header on the /admin console pages
             // Phase 3.6 (OD-037): the server answers with this account's own area nav (or none).
             if (window.TickaboPanelNav) window.TickaboPanelNav.show(S.token, logout);
             banner('');
@@ -346,7 +349,7 @@
 
     document.addEventListener('DOMContentLoaded', () => {
         $('loginForm').addEventListener('submit', login);
-        $('logoutBtn').addEventListener('click', logout);
+        const logoutBtn = $('logoutBtn'); if (logoutBtn) logoutBtn.addEventListener('click', logout); // Brief G item 16 (§J): no public header on the /admin console pages
         TickaboSession.start(enter, signedOut);
         document.addEventListener('visibilitychange', () => { if (!document.hidden && S.token) loadQueue(); });
     });
