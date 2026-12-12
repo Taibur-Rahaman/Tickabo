@@ -182,42 +182,73 @@ class StaffConnectRequestTest extends TestCase
         $stranger = $this->user(Role::CUSTOMER);
 
         $knownId = $this->ask($known, $this->phone())->assertCreated()->json('data.id');
-        $this->ask($stranger, $this->phone())->assertCreated();
+        $strangerId = $this->ask($stranger, $this->phone())->assertCreated()->json('data.id');
 
-        $this->listed()->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $knownId)->assertJsonPath('data.0.requested_event', null);
+        // Brief H H-D1: BOTH unaddressed requests are listed — the known person's, and the first-timer
+        // stranger's (no event, no code). What still distinguishes them is the addressed case below.
+        $this->listed()->assertOk()->assertJsonCount(2, 'data');
+        $this->assertEqualsCanonicalizing([$knownId, $strangerId], array_column($this->listed()->json('data'), 'id'));
+        $byId = collect($this->listed()->json('data'))->keyBy('id');
+        $this->assertSame(null, $byId[$knownId]['requested_event']);
 
         // If that person asked for ANOTHER organizer's event, it is theirs to answer, not this organizer's.
         $otherOrg = $this->organizer('Other Org');
         [$otherEvent] = $this->publishedEvent($otherOrg);
         $this->as($known)->deleteJson('/api/scanner/connect-requests/current')->assertOk()->assertJsonPath('data.status', 'cancelled');
         $this->ask($known, $this->phone(), ['event_id' => $otherEvent->id])->assertCreated();
-        $this->listed()->assertOk()->assertJsonCount(0, 'data');
+        $this->listed()->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $strangerId);
     }
 
-    public function test_a_strangers_request_is_found_only_with_the_code_on_their_phone(): void
+    /**
+     * Brief H H-D1 (DECISION-1 decided): a stranger's request from plain /scanner is listed for the organizer
+     * WITHOUT the code — the code is no longer the only way in. The organizer approves it for their own event
+     * (with or without the code; the code now only confirms the match), and the phone finishes the setup.
+     */
+    public function test_a_first_timer_from_plain_scanner_is_listed_without_a_code_and_can_be_approved(): void
     {
         $stranger = $this->user(Role::CUSTOMER);
         $phone = $this->phone();
         $asked = $this->ask($stranger, $phone)->assertCreated()->json('data');
 
-        $this->listed()->assertOk()->assertJsonCount(0, 'data');
-        $this->listed(null, null, '?code=SC-AAAAAA')->assertOk()->assertJsonCount(0, 'data')->assertJsonPath('meta.code_found', false);
-        $this->listed(null, null, '?code=nonsense')->assertOk()->assertJsonCount(0, 'data')->assertJsonPath('meta.code_found', false);
-        // Typed the way people type: lower case, without the prefix, with spaces.
+        $this->listed()->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.id', $asked['id'])
+            ->assertJsonPath('data.0.requested_event', null);
+
+        // The code still reads forgivingly and still confirms the match — but it is not required any more.
         $typed = strtolower(substr($asked['code'], 3, 3).' '.substr($asked['code'], 6));
         $this->listed(null, null, '?code='.urlencode($typed))->assertOk()->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.id', $asked['id'])->assertJsonPath('meta.code_found', true);
+        $this->listed(null, null, '?code=SC-AAAAAA')->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('meta.code_found', false);
 
-        // Knowing the id is not enough: without the code the request does not exist for this organizer.
-        $this->approve($asked['id'])->assertNotFound();
-        $this->approve($asked['id'], null, ['code' => 'SC-AAAAAA'])->assertNotFound();
-        $this->approve($asked['id'], null, ['code' => $asked['code']])->assertOk()->assertJsonPath('data.status', 'approved')
+        // Approve with a wrong code, or with no code at all: the request is visible either way.
+        $this->approve($asked['id'], null, ['code' => 'SC-AAAAAA'])->assertOk()->assertJsonPath('data.status', 'approved')
             ->assertJsonPath('data.gate.name', 'Gate A')->assertJsonPath('data.decided_by', $this->host->name);
 
         // Once approved for this event it is listed there (waiting for the phone), no code needed.
         $this->listed()->assertOk()->assertJsonCount(1, 'data')->assertJsonPath('data.0.status', 'approved')->assertJsonPath('data.0.event.code', $this->event->public_code);
         $this->finish($stranger, $phone, $asked['id'])->assertCreated();
         $this->listed()->assertOk()->assertJsonCount(0, 'data');
+    }
+
+    /**
+     * Brief H H-D1 v2 (guard 2): the per-event Staff tab masks an unaddressed request the same way the
+     * inbox does — name + masked email, no device — while an addressed request shows the full details.
+     */
+    public function test_the_per_event_list_masks_an_unaddressed_request_but_not_an_addressed_one(): void
+    {
+        $stranger = $this->user(Role::CUSTOMER);
+        $strangerId = $this->ask($stranger, $this->phone(), ['device_name' => 'Stranger phone'])->assertCreated()->json('data.id');
+        $known = $this->user(Role::CUSTOMER);
+        $knownId = $this->ask($known, $this->phone(), ['event_id' => $this->event->id, 'device_name' => 'Known phone'])->assertCreated()->json('data.id');
+
+        $rows = $this->listed()->assertOk()->assertJsonCount(2, 'data')->json('data');
+        $byId = collect($rows)->keyBy('id');
+        $this->assertSame(mb_substr($stranger->email, 0, 1).'***@'.substr(strrchr($stranger->email, '@'), 1), $byId[$strangerId]['user']['email']);
+        $this->assertSame($stranger->name, $byId[$strangerId]['user']['name']);
+        $this->assertNull($byId[$strangerId]['device_name']);
+        $this->assertFalse($byId[$strangerId]['has_device_key']);
+        $this->assertSame($known->email, $byId[$knownId]['user']['email']);
+        $this->assertSame('Known phone', $byId[$knownId]['device_name']);
+        $this->assertTrue($byId[$knownId]['has_device_key']);
     }
 
     public function test_reference_codes_are_read_forgivingly_and_nothing_else_is_a_code(): void

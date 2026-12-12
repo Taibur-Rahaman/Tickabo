@@ -144,7 +144,9 @@ final class OrganizerStudioEditorTest extends TestCase
         $this->assertStringContainsString('Only the Tickabo team can save a ticket design.', $js);
         // Uploads that would persist are refused in the script for an organizer.
         $this->assertStringContainsString('The full-page background is set by the Tickabo team.', $js);
-        $this->assertStringContainsString('Header images are set by the Tickabo team.', $js);
+        // G10 (OD-042): header uploads are allowed for an organizer — the server route exists and
+        // the script no longer refuses them (only the background upload stays refused).
+        $this->assertStringNotContainsString('Header images are set by the Tickabo team.', $js);
     }
 
     public function test_studio_list_shows_a_loading_state_instead_of_an_empty_table(): void

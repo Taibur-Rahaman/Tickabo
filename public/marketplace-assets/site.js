@@ -39,6 +39,29 @@
     var c = document.querySelector('.cal');
     if (c) calendar(c);
 
+    /* Brief H, H-F1b v2 (F1b-2): a long event description is clamped to ~6 lines (CSS
+       .ev-about-text); show the "আরও পড়ুন" button only when the text is actually clamped,
+       and let it expand/collapse the full text. Checked now and again on load, so a late
+       font swap cannot leave the button hidden while the text is clamped. */
+    function aboutClamp() {
+        var text = document.getElementById('evAboutText');
+        var more = document.getElementById('evAboutMore');
+        if (!text || !more) return;
+        if (text.scrollHeight > text.clientHeight + 2) {
+            more.hidden = false;
+            if (!more.dataset.wired) {
+                more.dataset.wired = '1';
+                more.addEventListener('click', function () {
+                    var open = text.classList.toggle('is-expanded');
+                    more.textContent = open ? 'কম দেখুন' : 'আরও পড়ুন';
+                    more.setAttribute('aria-expanded', open ? 'true' : 'false');
+                });
+            }
+        }
+    }
+    aboutClamp();
+    window.addEventListener('load', aboutClamp);
+
     document.addEventListener('keydown', function (e) {
         if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
         var t = e.target;

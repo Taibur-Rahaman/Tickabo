@@ -90,7 +90,7 @@ return [
     'soon_seating' => 'Tickabo does not have a seating or capacity-map model yet. Capacity is set per ticket type (see Ticket Types).',
     'soon_coupons' => 'Tickabo does not have coupons or discounts yet. Promo codes are not approved for v1 (DECISION-7), so nothing here takes or gives a discount.',
     'soon_promotions' => 'Tickabo does not have a promotions module yet. Promo codes are not approved for v1 (DECISION-7).',
-    'soon_studio_pdf' => 'Test PDF download, template versions and T&C editing are not built yet (Coming Soon).',
+    'soon_studio_pdf' => 'Test PDF download and template versions are not built yet (Coming Soon).',
 
     // settings
     'language' => 'Language',

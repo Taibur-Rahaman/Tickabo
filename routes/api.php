@@ -103,6 +103,10 @@ Route::post('newsletter/subscribe', [\App\Modules\Marketplace\Http\Controllers\N
 Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::post('auth/logout', [AuthController::class, 'logout'])->name('auth.logout');
     Route::post('auth/logout/all', [AuthController::class, 'logoutAll'])->name('auth.logout.all');
+    // Brief H H-F2: swap this sign-in for another portal's token without a fresh sign-in.
+    // The role is re-resolved fresh from the database, so a role granted since the token was
+    // issued (e.g. an approved organizer application) takes effect here.
+    Route::post('auth/portal', [AuthController::class, 'switchPortal'])->middleware('throttle:30,1')->name('auth.portal.switch');
     Route::get('auth/me', [AccountController::class, 'me'])->name('auth.me');
     // Phase 4 language: the caller's own stored language (en|bn). The choice lives on the user
     // record, so it survives sign-out/sign-in; the response also sets the tickabo_locale cookie.
@@ -205,6 +209,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         // admin-only Terms & Conditions, the event dropdown and the Sample Fest preview.
         Route::post('events/{event}/ticket-theme/background/preset', [\App\Modules\Tickets\Http\Controllers\Admin\AdminTicketThemeController::class, 'usePresetBackground'])->name('admin.ticket-theme.background.preset');
         Route::put('events/{event}/ticket-terms', [\App\Modules\Tickets\Http\Controllers\Admin\AdminTicketThemeController::class, 'updateTerms'])->name('admin.ticket-terms.update');
+        Route::put('events/{event}/ticket-header-lines', [\App\Modules\Tickets\Http\Controllers\Admin\AdminTicketThemeController::class, 'updateHeaderLines'])->name('admin.ticket-header-lines.update');
         Route::get('ticket-studio/events', [\App\Modules\Tickets\Http\Controllers\Admin\AdminTicketThemeController::class, 'studioEvents'])->name('admin.ticket-studio.events');
         Route::get('ticket-studio/sample-preview', [\App\Modules\Tickets\Http\Controllers\Admin\AdminTicketThemeController::class, 'samplePreview'])->name('admin.ticket-studio.sample');
         // OD-046: the home page editor. Super Admin, or Admin with a platform-wide homepage.manage grant (403 + audit otherwise).

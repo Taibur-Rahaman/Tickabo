@@ -658,7 +658,7 @@
         $('connectBtn').disabled = !!S.working;
         // Step 3
         const waiting = st.key === 'waiting';
-        $('approvalNote').textContent = waiting ? 'আয়োজককে নিচের কোডটা দেখাও, অথবা একটু অপেক্ষা করো। অনুমোদন এলে এই ফোন নিজে থেকেই পরের স্টেপে চলে যাবে।'
+        $('approvalNote').textContent = waiting ? 'রিকোয়েস্ট আয়োজকের ইনবক্সে গেছে — অনুমোদন এলে এই ফোন নিজে থেকেই পরের স্টেপে চলে যাবে। প্রয়োজনে আয়োজককে নিচের কোডটা দেখাও।'
             : (st.step > 3 ? 'অনুমোদন পাওয়া গেছে।' : '');
         $('codeBox').hidden = !waiting;
         $('connectCode').textContent = waiting ? S.connect.code : '';

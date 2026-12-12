@@ -20,7 +20,9 @@ use Throwable;
 
 final class AccountController
 {
-    private const GENERIC_REGISTER_ERROR = 'Registration could not be completed. If you already have an account, sign in or reset your password.';
+    // Brief H item H-I2: a taken email is named plainly — the applicant is told the email is
+    // already registered and to sign in or reset the password, instead of a generic refusal.
+    private const DUPLICATE_EMAIL_ERROR = 'This email is already registered — sign in or reset your password.';
 
     public function __construct(private readonly AuditLogger $audit, private readonly ProfilePresenter $profiles) {}
 
@@ -41,12 +43,12 @@ final class AccountController
         ]);
         $email = strtolower(trim($data['email']));
 
-        // Generic error for a taken email (no "email already taken" message). The unique index is the final guard.
+        // H-I2: the duplicate email is named (see DUPLICATE_EMAIL_ERROR). The unique index is the final guard.
         if (User::query()->where('email', $email)->exists()) {
             Hash::make($data['password']); // keep timing close to the success path
             $this->audit->record('auth.register', 'failure', null, 'user', null, ['reason' => 'duplicate_email']);
 
-            return response()->json(['message' => self::GENERIC_REGISTER_ERROR], 422);
+            return response()->json(['message' => self::DUPLICATE_EMAIL_ERROR], 422);
         }
 
         try {
@@ -70,7 +72,7 @@ final class AccountController
                 return $user;
             });
         } catch (UniqueConstraintViolationException) {
-            return response()->json(['message' => self::GENERIC_REGISTER_ERROR], 422);
+            return response()->json(['message' => self::DUPLICATE_EMAIL_ERROR], 422);
         }
 
         $this->audit->record('auth.register', 'success', $user->id, 'user', $user->id);

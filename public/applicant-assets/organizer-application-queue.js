@@ -37,10 +37,23 @@
         return { status: res.status, ok: res.ok, data: data || {}, res };
     }
 
+    // H-I3: a 422's `message` is Laravel's generic "The given data was invalid." — the clear
+    // reason (e.g. "ID proof required before approval.") lives in `errors`, so show its first
+    // entry; that also names the already-decided case instead of the generic text.
+    function firstError(data) {
+        const errors = data && data.errors;
+        if (!errors) return null;
+        for (const key of Object.keys(errors)) {
+            const list = errors[key];
+            if (Array.isArray(list) && list.length) return list[0];
+        }
+        return null;
+    }
+
     function handleError(r) {
         if (r.status === 401) { expiredOut(); return true; }
         if (r.status === 403) { banner((r.data && r.data.message) || 'This account cannot review organizer applications.', 'bad'); return true; }
-        if (r.status === 422) { banner((r.data && r.data.message) || 'Check the request.', 'warn'); return true; }
+        if (r.status === 422) { banner(firstError(r.data) || (r.data && r.data.message) || 'Check the request.', 'warn'); return true; }
         if (r.status === 429) { banner('Too many requests. Wait a minute.', 'warn'); return true; }
         if (!r.ok) { banner('Something went wrong (' + r.status + ').', 'bad'); return true; }
         return false;
@@ -84,6 +97,9 @@
             const tr = body.insertRow();
             cell(tr, localTime(app.submitted_at));
             cell(tr, app.applicant ? (app.applicant.name + ' · ' + app.applicant.email) : '');
+            // Brief H item H-G: the applicant's account UID, visible on every row. The API
+            // already returns applicant.id; the queue just never displayed it.
+            cell(tr, app.applicant ? (app.applicant.id || '') : (app.id || ''), 'uid');
             cell(tr, TYPE_LABELS[app.document_type] || app.document_type);
             const statusTd = cell(tr, app.status);
             statusTd.className = 'status-' + app.status;
@@ -141,7 +157,7 @@
         const row = document.createElement('tr');
         row.id = 'decisionRow';
         const td = document.createElement('td');
-        td.colSpan = 6;
+        td.colSpan = 7;
         td.className = 'decision';
         const label = document.createElement('div');
         label.className = 'muted small';

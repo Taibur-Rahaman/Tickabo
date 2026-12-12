@@ -12,10 +12,13 @@ use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
 
 /**
- * P1: shapes one published event for the public event page (GET /events/{public_code}). No queries.
+ * P1: shapes one published event for the public event page (GET /events/{public_code}). No queries
+ * of its own: the controller eager-loads the organizer, so the organizer name below costs no extra query.
  *
  * The page shows title, date/time in the event's own timezone (OD-023: stored UTC, displayed in event tz), venue,
- * ticket types with prices, and one buy button. Nothing else.
+ * ticket types with prices, and one buy button. Brief H, H-F1: it also shows the event description (when one is
+ * stored — the column did not exist before this fix, so no event could carry one) and the organizer's name
+ * (the organizers table stores name + status only, so the name is the whole organizer info available).
  *
  * State rules are the home card's (HomeEventCards), not new ones: a type has stock when available() > 0 and can be
  * bought when it also isOnSale(); the event is buyable only in STATE_ON_SALE. One state is added on top, because the
@@ -65,6 +68,12 @@ final class EventPage
             'code' => $event->public_code,
             'title' => $event->title,
             'venue' => $event->venue,
+            // Brief H, H-F1: the stored description, or null when none is stored (blank counts as
+            // none). The blade renders the section only when this is non-null — no invented copy.
+            'description' => ($description = trim((string) $event->description)) !== '' ? $description : null,
+            // Brief H, H-F1: the real organizer record's name. Null when the relation is missing
+            // (cannot happen for a stored event: organizer_id is a required foreign key).
+            'organizer_name' => $event->organizer?->name,
             // Brief F point 22(a): the hero is an IMAGE, not the purple colour — the event's
             // own header artwork when the organizer or an admin uploaded one, else the site's
             // header picture, else null (the blade renders a neutral placeholder tile).

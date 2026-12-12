@@ -57,6 +57,7 @@
         if (!app) {
             box.hidden = true;
             none.hidden = false;
+            $('openOrganizerBtn').hidden = true;
             form.hidden = false;
             return;
         }
@@ -75,9 +76,11 @@
             reasonRow.hidden = true;
         }
         if (app.status === 'approved') {
-            $('statusNote').textContent = 'Approved — your account is now an organizer. You can open the organizer dashboard from your account.';
+            $('statusNote').textContent = 'Approved — your account is now an organizer. Open the organizer dashboard below — no need to sign in again.';
+            $('openOrganizerBtn').hidden = false;
             form.hidden = true;
         } else if (app.status === 'pending') {
+            $('openOrganizerBtn').hidden = true;
             // A signup-filed request has no ID proof yet: the form stays open so the applicant
             // can attach it; the admin queue shows the same request either way.
             if (app.document_type === 'not_submitted') {
@@ -90,8 +93,45 @@
                 form.hidden = true;
             }
         } else {
+            $('openOrganizerBtn').hidden = true;
             $('statusNote').textContent = 'This application was not approved. You may submit ID proof again below.';
             form.hidden = false;
+        }
+    }
+
+    // Brief H H-F2: an approved applicant opens the organizer panel with the sign-in they
+    // already have — no fresh Organizer-side sign-in. The existing (customer) token is swapped
+    // for an organizer-portal token; the role is re-resolved fresh on the server, so the
+    // approval that just landed takes effect. The organizer token is stored by the shared
+    // session (one sign-in per portal), then the browser navigates to /organizer.
+    async function openOrganizer() {
+        const btn = $('openOrganizerBtn');
+        btn.disabled = true;
+        try {
+            const r = await api('/auth/portal', { method: 'POST', body: { portal: 'organizer' } });
+            if (r.status === 401) { expiredOut(); return; }
+            if (r.status === 403) {
+                banner('Your organizer access is not ready yet. The Tickabo team may still be reviewing your application.', 'warn');
+                btn.disabled = false;
+                return;
+            }
+            if (!r.ok || !r.data.token) {
+                banner('Something went wrong (' + r.status + ').', 'bad');
+                btn.disabled = false;
+                return;
+            }
+            if (window.TickaboSession) {
+                const s = await TickaboSession.adopt(r.data);
+                if (s.status !== 200) {
+                    banner(TickaboSession.refusal(s.status), 'warn');
+                    btn.disabled = false;
+                    return;
+                }
+            }
+            location.href = '/organizer';
+        } catch (e) {
+            banner('No connection.', 'warn');
+            btn.disabled = false;
         }
     }
 
@@ -216,6 +256,7 @@
     document.addEventListener('DOMContentLoaded', () => {
         $('loginForm').addEventListener('submit', login);
         $('logoutBtn').addEventListener('click', logout);
+        $('openOrganizerBtn').addEventListener('click', openOrganizer);
         if (window.TickaboSession) TickaboSession.start(enter, signedOut);
         else signedOut('');
     });

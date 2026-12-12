@@ -10,8 +10,10 @@ canvas, 3D, tilt or marquee). MASTER v2's stage colours and hero effects stay on
 
 ## What the page shows
 
-Title, date and time, venue, ticket types with prices, one buy button. Nothing else: no cover, no calendar menu, no
-organizer details, no related events, no form.
+Title, date and time, venue, ticket types with prices, one buy button. Brief H, H-F1: also the
+event description (only when one is stored — nothing renders when none is stored) and the
+organizer's name from the event's organizer record, both below the venue block. Nothing else:
+no cover, no calendar menu, no related events, no form.
 
 ## Colour
 

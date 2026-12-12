@@ -15,6 +15,7 @@ use App\Modules\Identity\Services\AccessControl;
 use App\Modules\Identity\Services\DeviceService;
 use App\Support\PublicCode;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -27,9 +28,19 @@ use Illuminate\Validation\ValidationException;
  *
  * Who is allowed to do what:
  *  - Asking costs nothing and grants nothing. One open request per person.
- *  - An organizer sees a waiting request only when it was sent from the staff link of one of the organizer's own
- *    events, when the person has worked one of the organizer's events before, or when the organizer types the
- *    reference code shown on that person's phone. An admin with the platform-wide staff.manage grant sees all.
+ *  - An organizer sees a waiting request when it was sent from the staff link of one of the organizer's own
+ *    events, when the person has worked one of the organizer's events before, when the organizer types the
+ *    reference code shown on that person's phone, or — Brief H H-D1, DECISION-1 decided by the owner
+ *    (voice call 2026-12-12 ~16:29) — when it is a first-timer's request from plain /scanner with no event
+ *    named: it is listed in every organizer's inbox as an unaddressed request, and the organizer who answers
+ *    it picks one of their own events + an active gate for it. An admin with the platform-wide staff.manage
+ *    grant sees all.
+ *    Brief H H-D1 v2 (owner decision 2026-12-13, PM judgment on his blanket order) puts two guards on the
+ *    unaddressed pool: (1) an organizer declining an unaddressed request declines only for their own
+ *    organizer scope (recorded in staff_connect_request_declines; the request stays pending for every other
+ *    organizer until someone approves it), and (2) an unaddressed request shows the organizer a masked email
+ *    and no device detail until it is approved, when the approving organizer sees the full details. The
+ *    admin list is untouched by either guard.
  *  - Approving fixes the event and the gate and records who approved. Nothing else happens yet.
  *  - Only the phone that asked can finish: it proves it with a signature from its own device key over
  *    PROOF_LABEL + request id + account id. Finishing does what a Gate Code join does, in one transaction: staff
@@ -99,6 +110,9 @@ final class StaffConnectService
                                 'public_key' => $key, 'device_name' => $deviceName ?? $open->device_name,
                                 'requested_event_id' => $hint ?? $open->requested_event_id, 'expires_at' => $this->pendingExpiry(),
                             ])->save();
+                            // Brief H H-D1 v2: a fresh ask is a fresh ask — an organizer who declined the
+                            // earlier ask sees the request again (the person may now name that organizer's event).
+                            DB::table('staff_connect_request_declines')->where('staff_connect_request_id', $open->id)->delete();
                         }
 
                         return [$open, false, null];
@@ -319,10 +333,11 @@ final class StaffConnectService
      * Open requests an organizer may see across ALL of their own events — the dashboard inbox (Phase 4, read-only).
      * The same visibility rule as visibleFor(), applied to the organizer's whole event set instead of one event:
      * addressed to one of their events, or from someone who worked for them (and did not ask for another
-     * organizer's event), or found with the SC- code. DECISION-1 is still undecided, so a first-timer from plain
-     * /scanner — no event carried, no prior work, no code shown — stays invisible here; only the admin list sees
-     * them. $organizerIds null is the platform-wide grant (same convention as OrganizerEventController::index);
-     * an empty list sees nothing.
+     * organizer's event), or found with the SC- code, or — Brief H H-D1 — a first-timer's request from plain
+     * /scanner with no event named: it is listed as an unaddressed request ("No event yet") and the organizer
+     * who answers it picks one of their own events + gate. Once approved for an event it belongs to that
+     * event's organizer only. $organizerIds null is the platform-wide grant (same convention as
+     * OrganizerEventController::index); an empty list sees nothing.
      */
     public function visibleForOrganizer(?array $organizerIds, ?string $code = null): Builder
     {
@@ -347,7 +362,10 @@ final class StaffConnectService
      * The one visibility rule, for one event ($eventId set) or for a whole organizer set ($eventId null, in which
      * case an addressed request counts when it names any of those organizers' events). $organizerIds null is the
      * platform-wide grant: every event is theirs. Kept as one method so the per-event list, the organizer inbox
-     * and the admin-facing rule cannot drift apart.
+     * and the admin-facing rule cannot drift apart. Brief H H-D1 adds the fourth arm: a pending request with no
+     * event named (plain /scanner, first-timer) is visible to every organizer in scope until somebody answers it.
+     * The arms sit in one nested OR group so the H-D1 v2 decline exclusion below ANDs over all of them — an
+     * `and` written after an `orWhere` would bind to the last arm only.
      */
     private function visibilityScoped(Builder $q, ?array $organizerIds, ?string $eventId, ?string $code): void
     {
@@ -362,20 +380,45 @@ final class StaffConnectService
             $knownPeople->whereIn('se.organizer_id', $organizerIds);
         }
 
-        // Waiting, and addressed to this event (or one of these organizers' events), or sent by someone who has
-        // worked for this organizer (and did not ask for another organizer's event).
-        $q->where(fn (Builder $w) => $w->where('status', StaffConnectRequest::STATUS_PENDING)->where('expires_at', '>', $now)
-            ->where(fn (Builder $v) => $v
-                ->where(fn (Builder $a) => $eventId !== null ? $a->where('requested_event_id', $eventId) : $a->whereIn('requested_event_id', $ownEvents))
-                ->orWhere(fn (Builder $k) => $k->whereIn('user_id', $knownPeople)
-                    ->where(fn (Builder $h) => $h->whereNull('requested_event_id')->orWhereIn('requested_event_id', $ownEvents)))));
-        // Approved for this event (or one of these organizers' events) and not finished by the phone yet.
-        $q->orWhere(fn (Builder $w) => $w->where('status', StaffConnectRequest::STATUS_APPROVED)->where('expires_at', '>', $now)
-            ->where(fn (Builder $a) => $eventId !== null ? $a->where('event_id', $eventId) : $a->whereIn('event_id', $ownEvents)));
-        // The person showed their phone: the reference code finds a waiting request whoever it was addressed to.
-        $normalized = self::normalizeCode($code);
-        if ($normalized !== null) {
-            $q->orWhere(fn (Builder $w) => $w->where('status', StaffConnectRequest::STATUS_PENDING)->where('expires_at', '>', $now)->where('ref_code', $normalized));
+        $q->where(function (Builder $g) use ($now, $ownEvents, $knownPeople, $eventId, $organizerIds, $code) {
+            // Waiting, and addressed to this event (or one of these organizers' events), or sent by someone who has
+            // worked for this organizer (and did not ask for another organizer's event).
+            $g->where(fn (Builder $w) => $w->where('status', StaffConnectRequest::STATUS_PENDING)->where('expires_at', '>', $now)
+                ->where(fn (Builder $v) => $v
+                    ->where(fn (Builder $a) => $eventId !== null ? $a->where('requested_event_id', $eventId) : $a->whereIn('requested_event_id', $ownEvents))
+                    ->orWhere(fn (Builder $k) => $k->whereIn('user_id', $knownPeople)
+                        ->where(fn (Builder $h) => $h->whereNull('requested_event_id')->orWhereIn('requested_event_id', $ownEvents)))));
+            // Brief H H-D1 (DECISION-1 decided): a first-timer's request from plain /scanner names no event, so no
+            // single organizer owns it — it is listed for every organizer in scope as an unaddressed request, and the
+            // organizer who answers it picks one of their own events + gate (the per-event approve/decline endpoints
+            // still enforce own-event access, and approve() still needs an active gate of an open event, so an
+            // organizer can only ever claim the person for their own event). An empty scope still sees nothing.
+            if ($organizerIds !== []) {
+                $g->orWhere(fn (Builder $w) => $w->where('status', StaffConnectRequest::STATUS_PENDING)->where('expires_at', '>', $now)
+                    ->whereNull('requested_event_id'));
+            }
+            // Approved for this event (or one of these organizers' events) and not finished by the phone yet.
+            $g->orWhere(fn (Builder $w) => $w->where('status', StaffConnectRequest::STATUS_APPROVED)->where('expires_at', '>', $now)
+                ->where(fn (Builder $a) => $eventId !== null ? $a->where('event_id', $eventId) : $a->whereIn('event_id', $ownEvents)));
+            // The person showed their phone: the reference code finds a waiting request whoever it was addressed to.
+            $normalized = self::normalizeCode($code);
+            if ($normalized !== null) {
+                $g->orWhere(fn (Builder $w) => $w->where('status', StaffConnectRequest::STATUS_PENDING)->where('expires_at', '>', $now)->where('ref_code', $normalized));
+            }
+        });
+        // Brief H H-D1 v2 (guard 1): a pending unaddressed request an organizer in scope has declined is
+        // invisible to that organizer — for every arm above (addressed, known-person, code, unaddressed).
+        // It stays visible to every other organizer until someone approves it. The exclusion is scoped to
+        // pending + unaddressed rows, so an approval — including an admin approving for an event whose
+        // organizer declined — still reaches that event's organizer. The platform-wide grant (null scope)
+        // is untouched: an admin sees all.
+        if ($organizerIds !== null) {
+            // whereNotExists hands the closure the base query builder, not the Eloquent one.
+            $q->whereNotExists(fn (QueryBuilder $sub) => $sub->select(DB::raw(1))->from('staff_connect_request_declines as d')
+                ->whereColumn('d.staff_connect_request_id', 'staff_connect_requests.id')
+                ->whereIn('d.organizer_id', $organizerIds)
+                ->where('staff_connect_requests.status', StaffConnectRequest::STATUS_PENDING)
+                ->whereNull('staff_connect_requests.requested_event_id'));
         }
     }
 
@@ -425,13 +468,30 @@ final class StaffConnectService
         return $approved->fresh();
     }
 
-    /** Refuses a waiting request, or takes back an approval the phone has not used yet. */
-    public function decline(StaffConnectRequest $request, User $actor, ?string $reason, bool $byAdmin): StaffConnectRequest
+    /**
+     * Refuses a waiting request, or takes back an approval the phone has not used yet.
+     *
+     * Brief H H-D1 v2 (guard 1): when an organizer declines a PENDING request that names no event, the decline
+     * is theirs alone — one row in staff_connect_request_declines for their organizer scope, and the request
+     * stays pending for every other organizer. $organizerId is the declining organizer scope (the event's
+     * organizer_id on the organizer route; null on the admin route, which always closes the shared record).
+     * Addressed requests and approvals taken back still close the shared record.
+     */
+    public function decline(StaffConnectRequest $request, User $actor, ?string $reason, bool $byAdmin, ?string $organizerId = null): StaffConnectRequest
     {
-        $declined = DB::transaction(function () use ($request, $actor, $reason) {
+        $declined = DB::transaction(function () use ($request, $actor, $reason, $byAdmin, $organizerId) {
             $locked = StaffConnectRequest::query()->lockForUpdate()->findOrFail($request->id);
             if (! $locked->isOpen()) {
                 throw ValidationException::withMessages(['request' => 'This request is already closed.']);
+            }
+            if (! $byAdmin && $organizerId !== null && $locked->status === StaffConnectRequest::STATUS_PENDING
+                && $locked->requested_event_id === null) {
+                DB::table('staff_connect_request_declines')->insertOrIgnore([
+                    'id' => (string) Str::uuid(), 'staff_connect_request_id' => $locked->id, 'organizer_id' => $organizerId,
+                    'declined_by' => $actor->id, 'decline_reason' => $reason, 'created_at' => now(), 'updated_at' => now(),
+                ]);
+
+                return $locked;
             }
             $locked->forceFill([
                 'status' => StaffConnectRequest::STATUS_DECLINED, 'open_user_id' => null,
@@ -443,6 +503,7 @@ final class StaffConnectService
 
         $this->audit->record('staff.connect_declined', 'success', $actor->id, 'staff_connect_request', $declined->id, [
             'event_id' => $declined->event_id, 'user_id' => $declined->user_id, 'reason' => $reason, 'by_admin' => $byAdmin,
+            'organizer_id' => $organizerId,
         ]);
 
         return $declined->fresh();
@@ -450,8 +511,15 @@ final class StaffConnectService
 
     // ---------------------------------------------------------------- presenting
 
-    /** For the organizer and admin lists: who asked, from which phone, for what. Never a key or a token. */
-    public static function presentMany(iterable $requests): array
+    /**
+     * For the organizer and admin lists: who asked, from which phone, for what. Never a key or a token.
+     *
+     * Brief H H-D1 v2 (guard 2): with $maskUnaddressed, an unaddressed request that is still pending shows
+     * the organizer the applicant's name and a masked email (first character + *** + @domain) and no device
+     * detail. Once approved, the approving organizer sees the full email and device. The admin list never
+     * masks (it calls this without the flag).
+     */
+    public static function presentMany(iterable $requests, bool $maskUnaddressed = false): array
     {
         $rows = collect($requests);
         $users = DB::table('users')->whereIn('id', $rows->pluck('user_id')->merge($rows->pluck('decided_by'))->filter()->unique()->all())->get(['id', 'name', 'email'])->keyBy('id');
@@ -460,21 +528,37 @@ final class StaffConnectService
         $gates = DB::table('gates')->whereIn('id', $rows->pluck('gate_id')->filter()->unique()->all())->pluck('name', 'id');
         $event = fn (?string $id) => $id && isset($events[$id]) ? ['id' => $id, 'code' => $events[$id]->public_code, 'title' => $events[$id]->title] : null;
 
-        return $rows->map(fn (StaffConnectRequest $r) => [
-            'id' => $r->id,
-            'code' => $r->ref_code,
-            'status' => $r->state(),
-            'user' => ['id' => $r->user_id, 'name' => $users[$r->user_id]->name ?? null, 'email' => $users[$r->user_id]->email ?? null],
-            'device_name' => $r->device_name,
-            'has_device_key' => $r->public_key !== null,
-            'requested_event' => $event($r->requested_event_id),
-            'event' => $event($r->event_id),
-            'gate' => $r->gate_id ? ['id' => $r->gate_id, 'name' => $gates[$r->gate_id] ?? null] : null,
-            'decided_by' => $r->decided_by ? ($users[$r->decided_by]->name ?? null) : null,
-            'decided_at' => $r->decided_at?->toIso8601ZuluString(),
-            'created_at' => $r->created_at?->toIso8601ZuluString(),
-            'expires_at' => $r->expires_at->toIso8601ZuluString(),
-        ])->values()->all();
+        return $rows->map(function (StaffConnectRequest $r) use ($maskUnaddressed, $users, $gates, $event) {
+            $masked = $maskUnaddressed && $r->requested_event_id === null && $r->status === StaffConnectRequest::STATUS_PENDING;
+            $email = $users[$r->user_id]->email ?? null;
+
+            return [
+                'id' => $r->id,
+                'code' => $r->ref_code,
+                'status' => $r->state(),
+                'user' => ['id' => $r->user_id, 'name' => $users[$r->user_id]->name ?? null, 'email' => $masked ? self::maskEmail($email) : $email],
+                'device_name' => $masked ? null : $r->device_name,
+                'has_device_key' => $masked ? false : $r->public_key !== null,
+                'requested_event' => $event($r->requested_event_id),
+                'event' => $event($r->event_id),
+                'gate' => $r->gate_id ? ['id' => $r->gate_id, 'name' => $gates[$r->gate_id] ?? null] : null,
+                'decided_by' => $r->decided_by ? ($users[$r->decided_by]->name ?? null) : null,
+                'decided_at' => $r->decided_at?->toIso8601ZuluString(),
+                'created_at' => $r->created_at?->toIso8601ZuluString(),
+                'expires_at' => $r->expires_at->toIso8601ZuluString(),
+            ];
+        })->values()->all();
+    }
+
+    /** First character of the local part, then ***, then the domain: taibur.trial@gmail.com -> t***@gmail.com. */
+    public static function maskEmail(?string $email): ?string
+    {
+        if ($email === null || ! str_contains($email, '@')) {
+            return $email;
+        }
+        [$local, $domain] = explode('@', $email, 2);
+
+        return mb_substr($local, 0, 1).'***@'.$domain;
     }
 
     /** For the phone that asked: its own request. No names of other people, no reason text. */

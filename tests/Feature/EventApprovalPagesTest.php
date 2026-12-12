@@ -36,6 +36,9 @@ class EventApprovalPagesTest extends TestCase
         $html = $this->panelPage('/admin/event-approvals', $this->user(Role::SUPER_ADMIN))->assertOk()->getContent();
         $this->assertStringContainsString('<meta name="tickabo-session" content="signed-in">', $html);
         $this->assertStringContainsString('id="queueBody"', $html);
+        // Brief H item H-G: the queue header carries a UID column; the rows themselves are
+        // rendered by the script from the API, so the shell holds the header only, no UUIDs.
+        $this->assertStringContainsString('<th>UID</th>', $html);
         $this->assertStringContainsString('/approval-assets/event-approvals.js', $html);
         $this->assertStringContainsString('/approval-assets/event-approvals.css', $html);
         $this->assertStringContainsString('Forgot your password?', $html);
@@ -46,6 +49,14 @@ class EventApprovalPagesTest extends TestCase
         $this->assertStringNotContainsString('sessionStorage', $js);
         $this->assertStringContainsString("'/admin/event-approval-requests", $js);
         $this->assertStringContainsString("'record-payment'", $js);
+        // Brief H item H-G: every row renders the event's UID (its public code) in the UID
+        // column, and a Details button beside Approve/Reject opens the event's details inline.
+        $this->assertStringContainsString('req.event.public_code', $js);
+        $this->assertStringContainsString("'uid'", $js);
+        $this->assertStringContainsString("'Details'", $js);
+        $this->assertStringContainsString('toggleDetails', $js);
+        $this->assertStringContainsString('detailsRow', $js);
+        $this->assertStringContainsString('td.colSpan = 10;', $js);
         // Brief G item 33 (§N13): the page must survive the shared session script not loading —
         // no bare TickaboSession reference may run at top level (a ReferenceError there kills the
         // whole script before the sign-in form is wired or the stored admin sign-in mounts, so the

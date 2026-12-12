@@ -20,9 +20,17 @@ use Illuminate\Support\Str;
  * Organizer (own events, staff.manage; same access rule and 403 convention as the staff endpoints):
  *  GET  /api/organizer/connect-requests[?code=SC-XXXXXX]
  *       the dashboard inbox: the same visible rows as the per-event list, across ALL of the organizer's own
- *       events, read-only. DECISION-1 visibility is unchanged — a first-timer with no event and no code stays
- *       invisible here. Answering still happens from the event's Staff tab (approve/decline below).
+ *       events, read-only. Brief H H-D1: a first-timer's request from plain /scanner (no event named) is listed
+ *       here as an unaddressed request — the organizer picks one of their own events + a gate to answer it
+ *       (the inbox already has the event/gate pickers for "No event yet"). Answering still happens through
+ *       the per-event approve/decline endpoints below.
+ *       Brief H H-D1 v2: two guards on the unaddressed pool — an organizer declining an unaddressed request
+ *       declines only for their own scope (the request stays pending for every other organizer), and an
+ *       unaddressed request shows a masked email and no device detail until it is approved. The admin list
+ *       is untouched by either guard.
  *  GET  /api/organizer/events/{event}/connect-requests[?code=SC-XXXXXX]
+ *       also lists unaddressed requests (Brief H H-D1), so the organizer can claim one from the event's
+ *       Staff tab with that event's gate.
  *  POST /api/organizer/events/{event}/connect-requests/{connectRequest}/approve   { gate_id, code? }
  *  POST /api/organizer/events/{event}/connect-requests/{connectRequest}/decline   { reason?, code? }
  * A request the organizer may not see answers 404, exactly like one that does not exist.
@@ -62,7 +70,7 @@ final class StaffConnectRequestController
         $normalized = StaffConnectService::normalizeCode($code);
 
         return response()->json([
-            'data' => StaffConnectService::presentMany($rows),
+            'data' => StaffConnectService::presentMany($rows, true),
             'meta' => [
                 // Null when no code was sent; otherwise whether that code found a waiting request.
                 'code_found' => $code === null ? null : ($normalized !== null && $rows->contains('ref_code', $normalized)),
@@ -79,7 +87,7 @@ final class StaffConnectRequestController
         $normalized = StaffConnectService::normalizeCode($code);
 
         return response()->json([
-            'data' => StaffConnectService::presentMany($rows),
+            'data' => StaffConnectService::presentMany($rows, true),
             'meta' => [
                 // Null when no code was sent; otherwise whether that code found a waiting request.
                 'code_found' => $code === null ? null : ($normalized !== null && $rows->contains('ref_code', $normalized)),
@@ -97,7 +105,7 @@ final class StaffConnectRequestController
         abort_unless($target !== null, 404);
         $approved = $this->connect->approve($target, $request->user(), $model, $data['gate_id'], false);
 
-        return response()->json(['data' => StaffConnectService::presentMany([$approved])[0]]);
+        return response()->json(['data' => StaffConnectService::presentMany([$approved], true)[0]]);
     }
 
     public function decline(Request $request, string $event, string $connectRequest): JsonResponse
@@ -106,9 +114,11 @@ final class StaffConnectRequestController
         $data = $request->validate(['reason' => ['nullable', 'string', 'min:3', 'max:500'], 'code' => ['nullable', 'string', 'max:20']]);
         $target = $this->connect->findVisible($model, $connectRequest, $data['code'] ?? null);
         abort_unless($target !== null, 404);
-        $declined = $this->connect->decline($target, $request->user(), $data['reason'] ?? null, false);
+        // Brief H H-D1 v2: the declining organizer scope is this event's organizer — an unaddressed request
+        // declined here is hidden only for that organizer.
+        $declined = $this->connect->decline($target, $request->user(), $data['reason'] ?? null, false, $model->organizer_id);
 
-        return response()->json(['data' => StaffConnectService::presentMany([$declined])[0]]);
+        return response()->json(['data' => StaffConnectService::presentMany([$declined], true)[0]]);
     }
 
     // ---- Admin: every request ----

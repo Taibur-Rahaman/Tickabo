@@ -109,7 +109,14 @@
     // Layered Ticket demo Image fitting: Crop = cover, Fit = contain, Stretch fills the page exactly
     // (background-size 100% 100%) and the header image with object-fit fill.
     $bodyBg = $hasBg ? 'url("' . $background . '") ' . $bgPos . ' / ' . ($bgFit === 'contain' ? 'contain' : ($bgFit === 'stretch' ? '100% 100%' : 'cover')) . ' no-repeat' : $pageBg;
-    $headerFit = $bgFit === 'stretch' ? 'fill' : 'cover';
+    // Brief H, H-B1 (gap G2): the header `fit` — 'image' shows the whole artwork, so the
+    // header slot's height follows the artwork's own aspect (120–320px); 'page' keeps the
+    // fixed 180px slot and fills it (cover-crop), as before. When the aspect is unknown the
+    // whole artwork still shows (contain in the fixed slot). Stretch still forces fill.
+    $headW = $layout === 'stub' ? 480 : 640;
+    $fitImage = ($t['fit'] ?? 'image') === 'image' && $bgFit !== 'stretch';
+    $headH = $fitImage && isset($bannerAspect) && $bannerAspect > 0 ? (int) min(max(round($headW * $bannerAspect), 120), 320) : 180;
+    $headerFit = $bgFit === 'stretch' ? 'fill' : ($fitImage && ! isset($bannerAspect) ? 'contain' : 'cover');
     // Layered Ticket demo: a custom theme's hand-picked header-box background (head_bg) wins when
     // there is no full-page background; with a background the header stays transparent (layer 3).
     $headerBg = $hasBg ? 'transparent' : ($t['head_bg'] ?? $grad);
@@ -118,8 +125,9 @@
     $headerFg = in_array($t['display_options']['header_text_tone'] ?? 'auto', ['light', 'dark'], true) ? ($t['text_color_on_header'] ?? $onGrad) : $onGrad;
     // Brief G item 4 (§D): the header overlay — title, season, tagline, artists and date pill ON
     // the artwork (demo shape), one string so the stub and banner layouts render the same lines.
-    // The overlay sits in a fixed 180px artwork slot, so the separate title band below the artwork
-    // is gone and the header is the artwork only.
+    // The overlay sits in the artwork slot ($headH: 180px, or the artwork's own height when fit
+    // is 'image'), so the separate title band below the artwork is gone and the header is the
+    // artwork only.
     $headTitleSize = $layout === 'stub' ? 30 : 32;
     $headOverlay = '<div style="'.$titleStyle.'font-size:'.$headTitleSize.'px;line-height:1.15;">'.e($ticket['event_title']).'</div>';
     if (! empty($season)) {
@@ -176,11 +184,11 @@
     <tr>
         <td style="padding:0;border:1px solid {{ $t['accent'] }};border-radius:12px 0 0 12px;background:{{ $headerBg }};color:{{ $headerFg }};">
             {{-- Brief G item 4 (§D): title / season / tagline / artists / date pill sit ON the artwork
-                 (fixed 180px slot, artwork absolutely filled behind the text) — no separate title band
+                 (artwork slot, artwork absolutely filled behind the text) — no separate title band
                  below it, so the header is the artwork only. Without a banner the same lines sit on the
                  gradient. The overlay table centres the lines vertically (table-cell centring, so it
                  also holds where absolute positioning is ignored). --}}
-            <div data-ticket-head style="position:relative;height:180px;overflow:hidden;border-radius:12px 0 0 0;">
+            <div data-ticket-head style="position:relative;height:{{ $headH }}px;overflow:hidden;border-radius:12px 0 0 0;">
                 @if ($banner)
                 <img src="{{ $banner }}" alt="" width="480" style="position:absolute;left:0;top:0;display:block;width:100%;height:100%;object-fit:{{ $headerFit }};object-position:{{ $headerPos }};border:0;">
                 @endif
@@ -190,7 +198,7 @@
         <td width="140" valign="top" style="width:140px;padding:0;border:1px solid {{ $t['accent'] }};border-left:3px dashed {{ $t['accent'] }};border-radius:0 12px 12px 0;background:{{ $stubBg }};color:{{ $pageFg }};">
             {{-- Brief G item 4 (§D): the stub carries the demo's contents — QR, decorative barcode,
                  vertical ticket number and the ADMIT ONE strip — in one row, so the stub stays within
-                 the 180px header height. The ticket number runs in two short vertical columns (label /
+                 the header height. The ticket number runs in two short vertical columns (label /
                  code, demo shape) instead of one tall one. --}}
             <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="height:100%;border-collapse:collapse;">
                 <tr>
@@ -216,8 +224,8 @@
     @else
     <tr><td style="padding:0;border:1px solid {{ $t['accent'] }};border-radius:12px;background:{{ $headerBg }};color:{{ $headerFg }};">
         {{-- Brief G item 4 (§D): same overlaid header as the stub layout — title / season / tagline /
-             artists / date pill ON the artwork in a fixed 180px slot, no separate title band. --}}
-        <div data-ticket-head style="position:relative;height:180px;overflow:hidden;border-radius:12px 12px 0 0;">
+             artists / date pill ON the artwork in the artwork slot, no separate title band. --}}
+        <div data-ticket-head style="position:relative;height:{{ $headH }}px;overflow:hidden;border-radius:12px 12px 0 0;">
             @if ($banner)
             <img src="{{ $banner }}" alt="" width="640" style="position:absolute;left:0;top:0;display:block;width:100%;height:100%;object-fit:{{ $headerFit }};object-position:{{ $headerPos }};border:0;">
             @endif
@@ -257,23 +265,12 @@
                 <td valign="top" style="padding:12px;">
                     <div style="font-size:16px;font-weight:bold;color:{{ $t['accent'] }};margin-bottom:8px;">Terms &amp; Conditions</div>
                     <ul style="margin:0;padding-left:18px;font-size:13px;line-height:1.55;color:{{ $termsFg }};">
-                        {{-- Phase 6: the event's own terms when an admin has set them (admin-only edit), else the standard ten. --}}
-                        @if (!empty($ticket['terms']))
-                        @foreach ($ticket['terms'] as $term)
+                        {{-- Phase 6 + Brief H, H-B1 (gap G4): the event's own terms when an admin has set
+                             them (admin-only edit), else the standard ten from the one server-side list
+                             (TicketRenderer::STANDARD_TERMS) — the same ten the PDF prints. --}}
+                        @foreach ($ticket['terms'] ?? \App\Modules\Tickets\Services\TicketRenderer::STANDARD_TERMS as $term)
                         <li>{{ $term }}</li>
                         @endforeach
-                        @else
-                        <li>One ticket admits one person only.</li>
-                        <li>Age limit: 16+. Valid ticket and photo ID required.</li>
-                        <li>Tickets are non-transferable, non-refundable &amp; non-resalable.</li>
-                        <li>Weapons, alcohol, drugs, tobacco/vapes, outside food &amp; drinks are prohibited.</li>
-                        <li>Bags, power banks, chargers &amp; Bluetooth speakers are not allowed.</li>
-                        <li>Security checks may be conducted at entry.</li>
-                        <li>No refund unless the event is cancelled.</li>
-                        <li>Management reserves the right to refuse entry or remove anyone causing disturbance or posing a security risk.</li>
-                        <li>CCTV, photography and videography will be in operation at the venue.</li>
-                        <li>Tickabo is responsible only for ticketing services. All event-related matters, including event management and decisions, are the responsibility of the Event Management Company.</li>
-                        @endif
                     </ul>
                 </td>
                 @if ($qr)

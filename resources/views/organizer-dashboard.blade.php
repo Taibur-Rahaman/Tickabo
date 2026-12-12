@@ -219,6 +219,13 @@
                 <label>Starts <input id="createStarts" class="input" type="datetime-local" required></label>
                 <label>Ends <input id="createEnds" class="input" type="datetime-local" required></label>
                 <label class="span">Venue <input id="createVenue" class="input" type="text" maxlength="200" placeholder="e.g. Bangabandhu International Conference Center, Dhaka"></label>
+                {{-- Brief H, H-F1b: the event description — optional. Shown on the public event page under
+                     "ইভেন্ট সম্পর্কে" when filled in; blank stays empty and the page shows nothing. --}}
+                <label class="span">Event description (optional)
+                    <textarea id="createDescription" class="input" rows="4" maxlength="5000" placeholder="e.g. Three days of winter music — gates open at 5pm."></textarea>
+                    <span class="muted small" id="createDescriptionCount">0 / 5,000</span>
+                    <span class="muted small">Shown on the public event page. Leave it blank if you have nothing to add yet — you can add it later from the event page.</span>
+                </label>
                 <details class="advanced span">
                     <summary>Advanced settings</summary>
                     <div class="advanced-body">
@@ -247,7 +254,7 @@
         </div>
 
         <div class="page" data-page="studio" hidden>
-            <div class="page-head"><div><h1>{{ __('panel.ticket_studio') }}</h1><p class="muted">One theme per event; every category prints on that theme with its own gradient. Open an event's Studio to pick the theme, design each category, upload the header artwork and preview the ticket.</p></div></div>
+            <div class="page-head"><div><h1>{{ __('panel.ticket_studio') }}</h1><p class="muted">One theme per event; every category prints on that theme with its own gradient. Open an event's Studio to pick the theme, design each category, try header artwork on the sample ticket and preview the ticket.</p></div></div>
             <div class="card table-card scroll"><table class="table"><thead><tr><th>Event</th><th>Status</th><th></th></tr></thead><tbody id="studioBody"><tr><td colspan="3" class="none">Loading events…</td></tr></tbody></table></div>
             <p class="muted small">{{ __('panel.soon_studio_pdf') }}</p>
         </div>
@@ -478,6 +485,21 @@
         </form>
             </div>
         </details>
+
+        {{-- Brief H, H-F1b: the event description, edited here after creation. Saved through the same
+             existing PATCH /api/organizer/events/{event}; blank clears it and the public page then shows nothing.
+             H-F1b v2 (F1b-3, F1b-4): moved OUT of the Advanced settings details above so it is always
+             visible — the create-form hint says "you can add it later from the event page", and inside
+             the folded details it could not be found. Stacked (class "card", not "card inline") so the
+             4-row textarea, button and hint are not squeezed into one flex row. --}}
+        <form id="descriptionForm" class="card" autocomplete="off">
+            <label>Event description (optional)
+                <textarea id="evDescription" class="input" rows="4" maxlength="5000" placeholder="e.g. Three days of winter music — gates open at 5pm."></textarea>
+            </label>
+            <span class="muted small" id="evDescriptionCount">0 / 5,000</span>
+            <button class="btn" type="submit">Save description</button>
+            <span class="muted small">Shown on the public event page under "ইভেন্ট সম্পর্কে". Leave it blank to show nothing there.</span>
+        </form>
 
         {{-- ticket types --}}
         <div class="panel" id="panel-types" hidden>
@@ -712,11 +734,11 @@
             <h2>Pictures</h2>
             <div class="for-event"><b>Uploading for this event only</b><p class="muted small" id="artworkFor"></p></div>
             <div class="slots">
-                <form class="slot" data-slot="header" autocomplete="off"><div class="slot-art" id="artHeader"><b>Header artwork</b><span class="muted small">Event page hero image</span></div><input class="input" type="file" accept="image/png,image/jpeg" aria-label="Header artwork"><div class="actions"><button class="btn primary" type="submit">Upload</button><button class="btn ghost" type="button" data-remove hidden>Remove</button></div></form>
-                <form class="slot" data-slot="footer" autocomplete="off"><div class="slot-art" id="artFooter"><b>Footer strip</b><span class="muted small">Thin banner under the ticket</span></div><input class="input" type="file" accept="image/png,image/jpeg" aria-label="Footer strip"><div class="actions"><button class="btn primary" type="submit">Upload</button><button class="btn ghost" type="button" data-remove hidden>Remove</button></div></form>
-                <form class="slot" data-slot="promo" autocomplete="off"><div class="slot-art" id="artPromo"><b>Promo poster</b><span class="muted small">Share &amp; social artwork</span></div><input class="input" type="file" accept="image/png,image/jpeg" aria-label="Promo poster"><div class="actions"><button class="btn primary" type="submit">Upload</button><button class="btn ghost" type="button" data-remove hidden>Remove</button></div></form>
+                <form class="slot" data-slot="header" autocomplete="off"><div class="slot-art" id="artHeader"><b>Header artwork</b><span class="muted small">Event page hero image</span></div><input class="input" type="file" accept="image/png,image/jpeg,image/webp" aria-label="Header artwork"><div class="actions"><button class="btn primary" type="submit">Upload</button><button class="btn ghost" type="button" data-remove hidden>Remove</button></div></form>
+                <form class="slot" data-slot="footer" autocomplete="off"><div class="slot-art" id="artFooter"><b>Footer strip</b><span class="muted small">Thin banner under the ticket</span></div><input class="input" type="file" accept="image/png,image/jpeg,image/webp" aria-label="Footer strip"><div class="actions"><button class="btn primary" type="submit">Upload</button><button class="btn ghost" type="button" data-remove hidden>Remove</button></div></form>
+                <form class="slot" data-slot="promo" autocomplete="off"><div class="slot-art" id="artPromo"><b>Promo poster</b><span class="muted small">Share &amp; social artwork</span></div><input class="input" type="file" accept="image/png,image/jpeg,image/webp" aria-label="Promo poster"><div class="actions"><button class="btn primary" type="submit">Upload</button><button class="btn ghost" type="button" data-remove hidden>Remove</button></div></form>
             </div>
-            <p class="muted small">PNG or JPG. Keep important text in the middle of the picture. A picture shows publicly once the event is published.</p>
+            <p class="muted small">PNG, JPEG or WebP. Keep important text in the middle of the picture. A picture shows publicly once the event is published.</p>
         </div>
 
         {{-- ticket theme --}}

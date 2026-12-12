@@ -22,7 +22,7 @@
     function startSyncPoll() {
         stopSyncPoll();
         S.pollTimer = setInterval(() => {
-            if (S.token && !document.hidden && !document.getElementById('decisionRow')) loadQueue();
+            if (S.token && !document.hidden && !document.getElementById('decisionRow') && !document.getElementById('detailsRow')) loadQueue();
         }, 30000);
     }
 
@@ -92,6 +92,10 @@
         rows.forEach((req) => {
             const tr = body.insertRow();
             cell(tr, localTime(req.created_at));
+            // Brief H item H-G: the event's UID (its public code, EV-XXXXXX), visible on
+            // every row. The API already returns event.public_code; the queue just never
+            // displayed it. Fall back to the request id when the event is gone.
+            cell(tr, req.event && req.event.public_code ? req.event.public_code : (req.id || ''), 'uid');
             cell(tr, req.event ? (req.event.title || '') : '');
             cell(tr, req.organizer ? req.organizer.name : '');
             cell(tr, req.fee_amount_bdt, 'num');
@@ -101,6 +105,16 @@
             statusTd.className = 'status-' + req.status;
             cell(tr, req.review_reason || '');
             const actions = document.createElement('td');
+            // Brief H item H-G: Event Details sits beside Approve/Reject (and on decided
+            // rows too, where there is nothing left to decide). It opens the event's
+            // details inline, from the row data already fetched — no new endpoint, and no
+            // link to the public event page, which 404s for a request that is still pending.
+            const det = document.createElement('button');
+            det.className = 'btn small';
+            det.type = 'button';
+            det.textContent = 'Details';
+            det.addEventListener('click', () => toggleDetails(tr, req));
+            actions.appendChild(det);
             if (req.status === 'pending') {
                 const pay = document.createElement('button');
                 pay.className = 'btn small';
@@ -117,18 +131,66 @@
                 rj.type = 'button';
                 rj.textContent = 'Reject';
                 rj.addEventListener('click', () => openDecision(tr, req, 'reject'));
-                actions.append(pay, ' ', ap, ' ', rj);
+                actions.append(' ', pay, ' ', ap, ' ', rj);
             }
             tr.appendChild(actions);
         });
     }
 
+    function detailRow(card, label, value) {
+        const row = document.createElement('div');
+        row.className = 'row';
+        const b = document.createElement('b');
+        b.textContent = label;
+        const span = document.createElement('span');
+        span.textContent = value === null || value === undefined || value === '' ? '—' : String(value);
+        row.append(b, span);
+        card.appendChild(row);
+    }
+
+    // Brief H item H-G: Event Details, beside Approve/Reject. One click opens the event's
+    // details as an inline row (same expansion pattern as the decision row); a second click
+    // closes it again. Everything shown comes from the row data already fetched.
+    function toggleDetails(tr, req) {
+        const next = tr.nextElementSibling;
+        if (next && next.id === 'detailsRow') { next.remove(); return; }
+        closeDetails();
+        closeDecision();
+        const row = document.createElement('tr');
+        row.id = 'detailsRow';
+        const td = document.createElement('td');
+        td.colSpan = 10;
+        const card = document.createElement('div');
+        card.className = 'card';
+        detailRow(card, 'Event', req.event ? req.event.title : '');
+        detailRow(card, 'Public code', req.event ? req.event.public_code : '');
+        detailRow(card, 'Event UID', req.event ? req.event.id : '');
+        detailRow(card, 'Request UID', req.id);
+        detailRow(card, 'Organizer', req.organizer ? req.organizer.name : '');
+        detailRow(card, 'Organizer UID', req.organizer ? req.organizer.id : '');
+        detailRow(card, 'Fee (BDT)', req.fee_amount_bdt);
+        detailRow(card, 'Fee paid', req.fee_paid_at ? localTime(req.fee_paid_at) : '');
+        detailRow(card, 'Payment note', req.fee_payment_note);
+        detailRow(card, 'Status', req.status);
+        detailRow(card, 'Review reason', req.review_reason);
+        detailRow(card, 'Requested', localTime(req.created_at));
+        td.appendChild(card);
+        row.appendChild(td);
+        tr.after(row);
+    }
+
+    function closeDetails() {
+        const old = document.getElementById('detailsRow');
+        if (old) old.remove();
+    }
+
     function openDecision(tr, req, kind) {
         closeDecision();
+        closeDetails();
         const row = document.createElement('tr');
         row.id = 'decisionRow';
         const td = document.createElement('td');
-        td.colSpan = 9;
+        td.colSpan = 10;
         td.className = 'decision';
         const label = document.createElement('div');
         label.className = 'muted small';

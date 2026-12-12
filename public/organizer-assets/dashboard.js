@@ -240,15 +240,60 @@
     // Brief F point 8: a signed-in user who is not an organizer yet gets a visible way forward
     // instead of only a refusal — the organizer sign-up entry, linking to /organizer-application.
     // The text names the pending state when the account has a pending application.
-    function showBecomeOrganizer(status) {
+    // Brief H item H-I2: a rejected application names its reason, so the applicant can tell
+    // their state instead of reading generic gate text; the card links to /organizer-application
+    // (the re-apply path) in every state.
+    function showBecomeOrganizer(status, reason) {
         const card = $('becomeOrganizer');
         if (!card) return;
         $('becomeOrganizerText').textContent = status === 'pending'
             ? 'Your organizer application is still pending review. You can see its status on the application page.'
             : (status === 'rejected'
-                ? 'Your organizer application was not approved. You can apply again on the application page.'
+                ? 'Your organizer application was not approved.' + (reason ? ' Reason: ' + reason : '') + ' You can apply again on the application page.'
                 : 'This account is not an organizer account yet. Apply to become an organizer — send your ID proof and the Tickabo team will check it.');
         card.hidden = false;
+    }
+
+    // Brief H item H-I2: the application-aware banner for a refused organizer panel, in the
+    // same words the login API 403 already carries — pending, rejected (with reason), or no
+    // application (with the apply path). Never the generic gate text.
+    function applicationStatusMessage(status, reason) {
+        if (status === 'pending') return 'Your organizer application is still pending review. The Tickabo team will check your ID proof and contact you. You can see the status on the organizer application page.';
+        if (status === 'rejected') return 'Your organizer application was not approved.' + (reason ? ' Reason: ' + reason : '') + ' You can apply again on the organizer application page.';
+        return 'This account is not an organizer account yet. Apply to become an organizer on the organizer application page.';
+    }
+
+    // Brief H item H-I2: the caller's own application (latest), via the existing
+    // GET /api/organizer-applications/mine — readable with the customer token the panel gate
+    // just refused, so a stored sign-in that cannot open the panel can still be told its state.
+    // Returns { status, review_reason } or null when the call fails.
+    async function loadApplicationStatus(token) {
+        if (!token) return null;
+        let res;
+        try {
+            res = await fetch(API + '/organizer-applications/mine', {
+                headers: { Accept: 'application/json', Authorization: 'Bearer ' + token },
+                credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
+            });
+        } catch (e) { return null; }
+        if (!res.ok) return null;
+        let data = null;
+        try { data = await res.json(); } catch (e) { /* empty body */ }
+        const app = data && data.data;
+        if (!app) return { status: null, review_reason: null };
+        return { status: app.status || null, review_reason: app.review_reason || null };
+    }
+
+    // Brief H item H-I2: a refused panel shows the application-aware message and the
+    // become-an-organizer card for this account's own state, instead of generic gate text.
+    // The caller signs out first (signedOut hides the card), so this renders after it.
+    async function showGateDenial(token) {
+        const app = await loadApplicationStatus(token);
+        const status = app ? app.status : null;
+        const reason = app ? app.review_reason : null;
+        signedOut();
+        banner(applicationStatusMessage(status, reason), 'bad');
+        showBecomeOrganizer(status, reason);
     }
 
     function route() {
@@ -298,9 +343,9 @@
                 return;
             }
             // PATCH-13: refuse the panel but keep the browser's shared sign-in (this account may use /account).
-            signedOut();
-            banner('This account cannot use the organizer panel. Sign in with an organizer account.', 'bad');
-            showBecomeOrganizer(null);
+            // H-I2: the refusal names this account's application state (pending / rejected + reason /
+            // no application + apply path) instead of generic gate text.
+            await showGateDenial(S.token);
             return;
         }
         S.organizer = true;
@@ -328,14 +373,14 @@
                 banner(r.status === 429 ? 'Too many attempts. Wait a minute and try again.' : (r.status === 403 && r.data && r.data.message ? r.data.message : 'Sign-in failed. Check the email and password.'), 'bad');
                 // Brief F point 8: a 403 here means "not an organizer account" — show the sign-up
                 // entry (or the pending-application status) instead of leaving a dead end.
-                if (r.status === 403) showBecomeOrganizer(r.data && r.data.application_status ? r.data.application_status : null);
+                // H-I2: the rejected reason travels in the 403 body too (review_reason).
+                if (r.status === 403) showBecomeOrganizer(r.data && r.data.application_status ? r.data.application_status : null, r.data && r.data.review_reason ? r.data.review_reason : null);
                 return;
             }
             const s = await TickaboSession.adopt(r.data);
             if (s.status === 403) {
-                signedOut();
-                banner('This account cannot use the organizer panel. Sign in with an organizer account.', 'bad');
-                showBecomeOrganizer(null);
+                // H-I2: the panel mount refused this sign-in — name its application state.
+                await showGateDenial(r.data.token);
                 return;
             }
             if (s.status !== 200) { signedOut(TickaboSession.refusal(s.status)); return; }
@@ -520,6 +565,8 @@
             const r = await api('/organizer/events', { method: 'POST', body: {
                 organizer_id: $('createOrg').value,
                 title: $('createTitle').value.trim(),
+                // Brief H, H-F1b: the description the public page renders; blank stays null.
+                description: $('createDescription').value.trim() || null,
                 venue: $('createVenue').value.trim() || null,
                 starts_at: starts, ends_at: ends,
                 category: $('createCategory').value || null,
@@ -731,6 +778,9 @@
         status.hidden = false;
         $('evMeta').textContent = range(e.starts_at, e.ends_at) + (e.venue ? ', ' + e.venue : '');
         $('evCategory').value = e.category || '';
+        // Brief H, H-F1b: prefill the description edit field from the stored description.
+        $('evDescription').value = e.description || '';
+        refreshDescriptionCounts();
         renderPublishCard();
         S.wizard = WIZARD.indexOf(new URLSearchParams(location.search).get('wizard')) >= 0 ? new URLSearchParams(location.search).get('wizard') : null;
         if (S.wizard) await wizardStep(S.wizard);
@@ -751,6 +801,9 @@
         status.hidden = false;
         $('evMeta').textContent = range(e.starts_at, e.ends_at) + (e.venue ? ', ' + e.venue : '');
         $('evCategory').value = e.category || '';
+        // Brief H, H-F1b: keep the description edit field in step with the stored description.
+        $('evDescription').value = e.description || '';
+        refreshDescriptionCounts();
         renderPublishCard();
         // Step 5 of the wizard: keep the checklist in step with the event (e.g. after publishing).
         if (S.wizard === 'publish') await renderPublishChecklist();
@@ -843,6 +896,34 @@
             S.ev.data.category = r.data.data.category || null;
             banner(S.ev.data.category ? 'Category saved.' : 'Category removed.', 'ok');
         });
+    }
+
+    /** Brief H, H-F1b: the event description, through the same existing event update endpoint.
+        H-F1b v2 (F1b-1): on failure leave the textarea exactly as the organizer typed it —
+        fail() already shows the error banner. Resetting to the stored text would wipe their
+        work (e.g. on a weak mobile connection). Only overwrite on success (prefill below). */
+    async function saveDescription(ev) {
+        ev.preventDefault();
+        if (!S.ev || !S.ev.data) return;
+        await busy($('descriptionForm'), async () => {
+            const r = await api(eventApi(), { method: 'PATCH', body: { description: $('evDescription').value.trim() || null } });
+            if (fail(r)) return;
+            S.ev.data.description = r.data.data.description || null;
+            banner(S.ev.data.description ? 'Description saved.' : 'Description removed.', 'ok');
+        });
+    }
+
+    /** Brief H, H-F1b v2 (F1b-5): "1,240 / 5,000" counter under a description field. */
+    function refreshDescriptionCounts() {
+        [['createDescription', 'createDescriptionCount'], ['evDescription', 'evDescriptionCount']].forEach(([ta, out]) => {
+            const t = $(ta); const o = $(out);
+            if (t && o) o.textContent = t.value.length.toLocaleString('en-US') + ' / 5,000';
+        });
+    }
+
+    function bindDescriptionCounts() {
+        ['createDescription', 'evDescription'].forEach((id) => { const t = $(id); if (t) t.addEventListener('input', refreshDescriptionCounts); });
+        refreshDescriptionCounts();
     }
 
     const loaders = {
@@ -1264,8 +1345,9 @@
 
     /** The same visible rows as the per-event Staff tab and the admin console, across all of the organizer's own
         events. Re-read on every open and on Refresh, so a request answered in the admin console (or another tab) does
-        not sit stale here. DECISION-1 visibility is unchanged (pending decision): a first-timer with no event and no
-        code stays invisible here. Approve / Decline call the existing per-event endpoints — the one shared record. */
+        not sit stale here. Brief H H-D1: a first-timer's request from plain /scanner (no event named) is listed here
+        as "No event yet" — pick one of your events + a gate to approve it. Approve / Decline call the existing
+        per-event endpoints — the one shared record. */
     async function loadInbox() {
         const r = await api('/organizer/connect-requests' + (S.inboxCode ? '?code=' + encodeURIComponent(S.inboxCode) : ''));
         if (fail(r)) return false;
@@ -2073,7 +2155,7 @@
 
     async function uploadArtwork(form) {
         const file = form.querySelector('input[type=file]').files[0];
-        if (!file) { banner('Choose a PNG or JPG first.', 'warn'); return; }
+        if (!file) { banner('Choose a PNG, JPEG or WebP picture first.', 'warn'); return; }
         const data = new FormData();
         data.append('image', file);
         await busy(form, async () => {
@@ -2231,6 +2313,8 @@
         });
 
         $('categoryForm').addEventListener('submit', saveCategory);
+        $('descriptionForm').addEventListener('submit', saveDescription);
+        bindDescriptionCounts();
         $('staffForm').addEventListener('submit', addStaff);
         $('connectFind').addEventListener('submit', findConnect);
         $('connectRefresh').addEventListener('click', () => { banner(''); loadStaff(); });
@@ -2307,9 +2391,16 @@
         $('logoutBtn').addEventListener('click', logout);
         window.addEventListener('popstate', () => { banner(''); render(); });
         window.addEventListener('hashchange', () => { if (S.token && route().name === 'dashboard') { showPage(pageFromHash()); loadPageData(S.page); } });
-        TickaboSession.start(enter, (msg) => {
+        TickaboSession.start(enter, async (msg) => {
+            // H-I2: a stored sign-in the panel mount refused (403) is a gate denial, not a
+            // first visit — name this account's application state. The token is captured
+            // before signedOut() revokes it, so the status lookup still authenticates.
+            if (msg && msg === TickaboSession.refusal(403)) {
+                await showGateDenial(window.TickaboSession ? TickaboSession.token() : null);
+                return;
+            }
             signedOut();
-            if (msg) banner(msg === TickaboSession.refusal(403) ? 'This account cannot use the organizer panel. Sign in with an organizer account.' : msg, msg === TickaboSession.refusal(401) ? 'warn' : 'bad');
+            if (msg) banner(msg, msg === TickaboSession.refusal(401) ? 'warn' : 'bad');
         });
     });
 })();

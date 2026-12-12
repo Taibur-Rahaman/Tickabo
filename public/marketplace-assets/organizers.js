@@ -198,7 +198,10 @@
                     var fields = serverProblems(reply.json.errors);
                     if (fields.length) { failFields(fields); return; }
                 }
-                if (reply.status === 422) { fail(copy.msgRefused); showExisting(); return; }
+                // H-I2: a 422 without field errors is a duplicate email — show the server's
+                // clear message ("already registered — sign in or reset your password"), falling
+                // back to the page's own wording only when the server sent none.
+                if (reply.status === 422) { fail((reply.json && reply.json.message) || copy.msgRefused); showExisting(); return; }
                 if (reply.status === 429) { fail(copy.msgThrottled.replace('{n}', bnNumber(parseInt(reply.json.retry_after, 10) || 60))); return; }
                 fail(copy.msgServer);
             }, function () {

@@ -33,6 +33,17 @@ class OrganizerApplication extends Model
 
     protected $fillable = ['user_id', 'document_type', 'document_path', 'status', 'reviewed_by', 'review_reason'];
 
+    /**
+     * H-I3 (OD-037): an ID proof is attached only when a real document type was filed AND the
+     * file path is set. Signup-filed applications carry DOCUMENT_TYPE_NOT_SUBMITTED with a null
+     * path; a valid type with a missing file (deleted / never stored) is no proof either.
+     */
+    public function hasIdProof(): bool
+    {
+        return in_array($this->document_type, self::DOCUMENT_TYPES, true)
+            && is_string($this->document_path) && $this->document_path !== '';
+    }
+
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);

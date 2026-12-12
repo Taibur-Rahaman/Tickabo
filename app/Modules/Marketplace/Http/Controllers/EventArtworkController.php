@@ -7,10 +7,12 @@ use App\Modules\Events\Models\Event;
 use App\Modules\Events\Services\OrganizerEventAccess;
 use App\Modules\Identity\Services\AccessControl;
 use App\Modules\Marketplace\Artwork\ArtworkStore;
+use App\Support\ImageUploads;
 use App\Support\PublicCode;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 /**
  * OD-046: an event's home page artwork (three slots: header 1400x560, footer strip 1400x100, promo poster
@@ -119,7 +121,14 @@ final class EventArtworkController
 
     private function upload(Request $request, Event $event, string $slot, string $via): JsonResponse
     {
-        $request->validate(['image' => ['required', 'file']]); // type, size and pixels are checked from the bytes by ArtworkStore
+        // H-I1: name a failed upload itself before the `file` rule answers with the generic "failed to upload".
+        if (($file = $request->file('image')) !== null
+            && ($message = ImageUploads::uploadErrorMessage($file, (int) config('homepage.artwork.max_kb', 2048))) !== null) {
+            throw ValidationException::withMessages(['image' => $message]);
+        }
+        // H-I1: when no file arrives at all, say so plainly instead of "The image field is required."
+        $request->validate(['image' => ['required', 'file']],
+            ['image.required' => 'No image was received. Choose a PNG, JPEG or WebP image and try again.']); // type, size and pixels are checked from the bytes by ArtworkStore
         $file = $request->file('image');
         $size = @getimagesize((string) $file->getRealPath()) ?: [null, null];
         $this->store->store($event, $slot, $file);
@@ -158,6 +167,15 @@ final class EventArtworkController
             'title' => $event->title,
             'status' => $event->status,
             'published' => $event->isPublished(),
+            // H-I1: the limits the server enforces, so the Studio can check an artwork file in the
+            // browser before uploading it (same values ArtworkStore validates against).
+            'limits' => [
+                'types' => ['png', 'jpeg', 'webp'],
+                'max_kb' => (int) config('homepage.artwork.max_kb', 2048),
+                'min_px' => (int) config('ticket_themes.banner.min_px'),
+                'max_px' => (int) config('ticket_themes.banner.max_px'),
+                'max_pixels' => (int) config('ticket_themes.banner.max_pixels'),
+            ],
             'slots' => $slots,
         ];
     }

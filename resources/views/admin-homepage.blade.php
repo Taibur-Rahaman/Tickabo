@@ -88,11 +88,11 @@
         {{-- ---------- Images ---------- --}}
         <div id="tab-images" class="tab-panel" hidden>
             <h3>Site images</h3>
-            <p class="muted small">The hero background sits behind the search area. The other three are the pictures shown when the first featured event has no picture of its own for that place. PNG, JPEG or WebP, up to <span id="maxKb">2048</span> KB. Any size works; the recommended size looks best.</p>
+            <p class="muted small">The hero background sits behind the search area. The other three are the pictures shown when an event has no picture of its own for that place. PNG, JPEG or WebP, up to <span id="maxKb">2048</span> KB. Any size works; the recommended size looks best.</p>
             <div id="siteSlots" class="slot-grid"></div>
 
             <h3>One event's own images</h3>
-            <p class="muted small">Pick an event, then change its header artwork (the hero picture and its slide), its footer strip and its promo poster (its card and the promo card). The home page takes the hero picture, promo picture and footer strip from the first featured event.</p>
+            <p class="muted small">Pick an event, then change its header artwork (its event-page hero picture and its featured slide), its footer strip and its promo poster (its card). An event's own pictures never replace the site pictures above.</p>
             <form id="eventFind" class="toolbar" autocomplete="off">
                 <label class="grow">Event code or title
                     <input id="eventQuery" class="input" type="search" placeholder="EV-XXXXXX, or part of the title" maxlength="100">

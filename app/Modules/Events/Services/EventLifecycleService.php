@@ -28,9 +28,15 @@ final class EventLifecycleService
 {
     public function __construct(private readonly AuditLogger $audit, private readonly EventAdminCreated $adminCreated, private readonly TicketTypeGateService $gates) {}
 
-    /** @param  array<string,mixed>  $changes  validated subset of title, venue, timezone, starts_at, ends_at, validation_grace_minutes, category */
+    /** @param  array<string,mixed>  $changes  validated subset of title, description, venue, timezone, starts_at, ends_at, validation_grace_minutes, category */
     public function update(Event $event, User $actor, array $changes): Event
     {
+        // Brief H, H-F1b: trim the description; a blank description stores null, never
+        // whitespace, so the public page renders no description section for it.
+        if (array_key_exists('description', $changes)) {
+            $changes['description'] = is_string($changes['description']) && trim($changes['description']) !== '' ? trim($changes['description']) : null;
+        }
+
         return DB::transaction(function () use ($event, $actor, $changes) {
             [$event, $sold] = $this->lockWithSales($event);
             $this->assertNotCancelled($event);
@@ -38,8 +44,12 @@ final class EventLifecycleService
             $dirty = array_keys(array_filter($changes, fn ($v, $k) => $this->differs($event, $k, $v), ARRAY_FILTER_USE_BOTH));
             // The validation grace (OD-032) is a gate setting, not a term of sale, so it stays editable after sales.
             // So is the discovery category (OD-046): it only decides where the event is listed.
-            if ($sold > 0 && array_diff($dirty, ['venue', 'timezone', 'validation_grace_minutes', 'category'])) {
-                throw ValidationException::withMessages(['event' => 'Tickets have been sold for this event; only venue and timezone can be changed.']);
+            // So is the description (Brief H, H-F1b): display copy on the public page, not a term of sale.
+            if ($sold > 0 && array_diff($dirty, ['venue', 'timezone', 'validation_grace_minutes', 'category', 'description'])) {
+                // Brief H, H-F1b v2 (F1b-6): the message must list everything that stays editable —
+                // the old text said only venue and timezone, but grace minutes, category and the
+                // description can also change after sales.
+                throw ValidationException::withMessages(['event' => 'Tickets have been sold for this event; only venue, timezone, validation grace, category and description can be changed.']);
             }
 
             $starts = array_key_exists('starts_at', $changes) ? Utc::parse($changes['starts_at']) : $event->starts_at;

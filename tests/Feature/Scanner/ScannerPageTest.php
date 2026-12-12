@@ -77,6 +77,30 @@ class ScannerPageTest extends TestCase
      * sign-in page instead of a bare 401; the PWA's own fetch (JSON/XHR, or a bearer
      * token) still gets the bare 401 so it clears the stored token.
      */
+    /**
+     * Brief H H-D1: the signed-in scanner app says, at step 2, that there is no separate staff account
+     * signup — staff join via a gate code or a connect request. The note lives in the app shell only;
+     * the anonymous sign-in shell must not carry it (login gate: nothing usable before sign-in).
+     */
+    public function test_scanner_app_says_there_is_no_separate_staff_account_signup(): void
+    {
+        $html = $this->appShell($this->user(Role::CUSTOMER));
+        $doc = new \DOMDocument;
+        @$doc->loadHTML('<?xml encoding="utf-8"?>'.$html);
+        $x = new \DOMXPath($doc);
+        $note = $x->query('//li[@data-step="2"]//*[@id="noStaffAccountNote"]');
+        $this->assertSame(1, $note->length, 'the note sits at step 2');
+        $text = trim($note->item(0)->textContent);
+        $this->assertStringContainsString('আলাদা অ্যাকাউন্ট খুলতে হয় না', $text);
+        $this->assertStringContainsString('No separate staff account', $text);
+        $this->assertStringContainsString('গেট কোড', $text);
+        $this->assertStringContainsString('কানেক্ট রিকোয়েস্ট', $text);
+
+        $anon = $this->get('/scanner')->assertOk()->getContent();
+        $this->assertStringNotContainsString('id="noStaffAccountNote"', $anon);
+        $this->assertStringNotContainsString('No separate staff account', $anon);
+    }
+
     public function test_scanner_app_shell_requires_a_valid_token(): void
     {
         $this->get('/scanner/app')->assertRedirect('/scanner');

@@ -232,6 +232,10 @@ class EventApprovalRequestTest extends TestCase
             ->getJson('/api/admin/event-approval-requests')->assertOk()->json('data');
         $this->assertSame([$id, $id2], array_column($list, 'id'));
         $this->assertSame('Dhaka Jazz Night', $list[0]['event']['title']);
+        // Brief H item H-G: the list row carries the event UID the queue displays (its public
+        // code) plus the internal event id the Details expansion shows.
+        $this->assertSame($event->public_code, $list[0]['event']['public_code']);
+        $this->assertSame($event->id, $list[0]['event']['id']);
 
         $granted = $this->user(Role::ADMIN, null, ['events.approval']);
         $this->actingAs($granted, 'sanctum')

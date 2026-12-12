@@ -33,10 +33,10 @@ final class EntryPassBackdrop
 
     private float $scale;
 
-    private function __construct($img)
+    private function __construct($img, float $pageWidth = self::PAGE_W)
     {
         $this->img = $img;
-        $this->scale = imagesx($img) / self::PAGE_W;
+        $this->scale = imagesx($img) / $pageWidth;
     }
 
     public static function available(): bool
@@ -48,10 +48,12 @@ final class EntryPassBackdrop
      * Layer 1: an uploaded background image flattened to an opaque RGB PNG at the page aspect. `cover` fills
      * the page and crops the overflow, keeping the part named by $position (center | top | bottom);
      * `contain` fits the whole image and fills the rest with $pageBg; `stretch` fills the page exactly,
-     * distorting the aspect (the Layered Ticket demo's Stretch fit). Null when GD is missing or the bytes
+     * distorting the aspect (the Layered Ticket demo's Stretch fit). $pageAspect is the page's
+     * height/width (A4 and A3 share it; Legal is taller) — without it a Legal backdrop would be
+     * flattened at the A4 aspect and stretched on the page. Null when GD is missing or the bytes
      * are not an image — the caller then renders the solid-colour page.
      */
-    public static function flatten(string $bytes, string $fit = 'cover', string $position = 'center', string $pageBg = '#FFFFFF'): ?string
+    public static function flatten(string $bytes, string $fit = 'cover', string $position = 'center', string $pageBg = '#FFFFFF', ?float $pageAspect = null): ?string
     {
         if (! self::available()) {
             return null;
@@ -68,7 +70,7 @@ final class EntryPassBackdrop
             return null;
         }
         $tw = self::WIDTH_PX;
-        $th = self::HEIGHT_PX;
+        $th = $pageAspect !== null && $pageAspect > 0 ? (int) round($tw * $pageAspect) : self::HEIGHT_PX;
         $out = imagecreatetruecolor($tw, $th);
         [$r, $g, $b] = self::rgb($pageBg);
         imagefilledrectangle($out, 0, 0, $tw, $th, imagecolorallocate($out, $r, $g, $b));
@@ -104,8 +106,10 @@ final class EntryPassBackdrop
         return self::encode($out);
     }
 
-    /** Opens a flattened layer-1 PNG for the veil and panels. Null if it cannot be read. */
-    public static function open(string $png): ?self
+    /** Opens a flattened layer-1 PNG for the veil and panels. Null if it cannot be read. $pageWidth is the
+     *  page the backdrop was flattened for (A4 by default) — the veil/panel rectangles are mapped from
+     *  PDF points to pixels at that width. */
+    public static function open(string $png, float $pageWidth = self::PAGE_W): ?self
     {
         if (! self::available()) {
             return null;
@@ -119,7 +123,7 @@ final class EntryPassBackdrop
         }
         imagealphablending($img, true);
 
-        return new self($img);
+        return new self($img, $pageWidth);
     }
 
     /**

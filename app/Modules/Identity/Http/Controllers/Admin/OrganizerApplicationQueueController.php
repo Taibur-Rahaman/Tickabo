@@ -32,6 +32,9 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  *  GET  /api/admin/organizer-applications                     pending first
  *  GET  /api/admin/organizer-applications/{id}/document       admin-only download of the ID file
  *  POST /api/admin/organizer-applications/{id}/approve        creates Organizer + grants organizer role
+ *      (H-I3, OD-037: blocked with 422 "ID proof required before approval." while no ID proof
+ *      is attached — document_type 'not_submitted' or no file — so an admin can only approve
+ *      an application they have actually verified the proof for)
  *  POST /api/admin/organizer-applications/{id}/reject         requires a reason, no role granted
  */
 final class OrganizerApplicationQueueController
@@ -101,6 +104,13 @@ final class OrganizerApplicationQueueController
                 $locked = OrganizerApplication::query()->lockForUpdate()->findOrFail($app->id);
                 if ($locked->status !== OrganizerApplication::STATUS_PENDING) {
                     throw ValidationException::withMessages(['organizer_application' => 'This application has already been decided.']);
+                }
+                // H-I3 (OD-037): the admin verifies the ID proof and then approves. Approving
+                // with no proof attached (signup-filed 'not_submitted', or a missing file) is
+                // refused here, inside the transaction and on the locked row, so nothing is
+                // created and the application stays pending for the proof to arrive.
+                if (! $locked->hasIdProof()) {
+                    throw ValidationException::withMessages(['organizer_application' => 'ID proof required before approval.']);
                 }
                 $applicant = User::query()->findOrFail($locked->user_id);
                 $organizer = Organizer::create(['name' => $applicant->name, 'status' => 'active']);

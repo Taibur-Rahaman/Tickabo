@@ -20,6 +20,29 @@ use Illuminate\Support\Facades\Validator;
  */
 final class TicketRenderer
 {
+    /**
+     * Brief H, H-B1 (gap G4/G12): the standard ten Rules & Regulations — the ONE server-side
+     * source of truth. They used to live only in the Studio JS ("Fill in the standard terms")
+     * and as a hardcoded fallback in the HTML ticket, while the PDF printed a different
+     * 3-sentence generic line. Both renderers now read this list when an event has no custom
+     * terms, so the buyer holds the same Rules in HTML and in PDF. Worded verbatim; do not
+     * reword one copy — edit this list and both renderers follow.
+     *
+     * @var list<string>
+     */
+    public const STANDARD_TERMS = [
+        'One ticket admits one person only.',
+        'Age limit: 16+. Valid ticket and photo ID required.',
+        'Tickets are non-transferable, non-refundable & non-resalable.',
+        'Weapons, alcohol, drugs, tobacco/vapes, outside food & drinks are prohibited.',
+        'Bags, power banks, chargers & Bluetooth speakers are not allowed.',
+        'Security checks may be conducted at entry.',
+        'No refund unless the event is cancelled.',
+        'Management reserves the right to refuse entry or remove anyone causing disturbance or posing a security risk.',
+        'CCTV, photography and videography will be in operation at the venue.',
+        'Tickabo is responsible only for ticketing services. All event-related matters, including event management and decisions, are the responsibility of the Event Management Company.',
+    ];
+
     public function __construct(private readonly CredentialService $credentials) {}
 
     public function render(Ticket $ticket, string $qrFormat = 'svg'): string
@@ -59,15 +82,18 @@ final class TicketRenderer
         // being saved; General when no class is given. Category names are the event's own
         // (OD-031), so any clean name is accepted; the controllers pass only names the event knows.
         $class = TicketThemes::cleanClassName($class) ?? 'General';
+        // Brief H, H-B1: the event's own stored header lines are real data, so the preview shows
+        // them when set; the demo sample values are only the fallback when nothing is stored.
+        $stored = TicketThemes::headerLines($event);
         $sample = [
             'event_title' => $event->title, 'venue' => $event->venue, 'starts_at' => $this->when($event->starts_at, $event->timezone),
             'ticket_type' => $class, 'price' => '৳1,500', 'holder' => 'Sample Holder', 'phone' => '01XXXXXXXXX', 'code' => 'TK-PREVIEW00',
             'order_code' => 'OR-PREVIEW00', 'event_code' => $event->public_code ?? 'EV-DRAFT', 'notice' => 'Preview: this QR is not a ticket.',
             'terms' => self::termLines($event),
-            // Brief G item 4 (§D): the demo's Sample Fest header lines, preview-only sample values —
-            // the same pattern as 'Sample Holder' / 'TK-PREVIEW00' above. A real event carries none of
-            // these, so a real ticket omits the lines (see details()).
-            'season' => 'SEASON 01', 'tagline' => 'A night under the lights', 'artists' => 'Artist One • Artist Two',
+            // Brief G item 4 (§D) + Brief H, H-B1: the demo's Sample Fest header lines, preview-only
+            // sample values — the same pattern as 'Sample Holder' / 'TK-PREVIEW00' above. They render
+            // only when the event has no stored lines of its own (see details()).
+            'season' => $stored['season'] ?? 'SEASON 01', 'tagline' => $stored['tagline'] ?? 'A night under the lights', 'artists' => $stored['artists'] ?? 'Artist One • Artist Two',
             'date_short' => $this->shortWhen($event->starts_at, $event->timezone),
             // One sample ticket: "1 of 1" — the numbering rule, not the demo's "1 of 2" (that order
             // really had two tickets; this preview has one).
@@ -129,12 +155,15 @@ final class TicketRenderer
     }
 
     /**
-     * Phase 6: the event's own Terms & Conditions (admin-set, one per line), or null = the standard ten.
-     * Read from the raw attributes so an event without the column never throws.
+     * Phase 6: the event's own Terms & Conditions (admin-set, one per line), or the standard
+     * ten when the event has none. Read from the raw attributes so an event without the column
+     * never throws. Brief H, H-B1 (gap G4): the standard ten are no longer a null the callers
+     * interpret differently — this returns the list itself, so the HTML ticket and the PDF
+     * print the same Rules.
      *
-     * @return list<string>|null
+     * @return list<string>
      */
-    public static function termLines(Event $event): ?array
+    public static function termLines(Event $event): array
     {
         return self::termLinesFrom($event->getAttributes()['terms'] ?? null);
     }
@@ -142,18 +171,18 @@ final class TicketRenderer
     /**
      * Portal QA #6 (Phase 6): the same split, from a terms string already frozen in a ticket
      * snapshot — the HTML ticket view renders the terms the ticket was sold with, not the event's
-     * live terms. Null = the standard ten.
+     * live terms. Null/empty = the standard ten.
      *
-     * @return list<string>|null
+     * @return list<string>
      */
-    public static function termLinesFrom(mixed $raw): ?array
+    public static function termLinesFrom(mixed $raw): array
     {
         if (! is_string($raw) || trim($raw) === '') {
-            return null;
+            return self::STANDARD_TERMS;
         }
         $lines = array_values(array_filter(array_map(fn ($l) => trim(ltrim(trim($l), "•-* \t")), preg_split('/\R/u', $raw) ?: []), fn ($l) => $l !== ''));
 
-        return $lines === [] ? null : $lines;
+        return $lines === [] ? self::STANDARD_TERMS : $lines;
     }
 
     public function details(Ticket $ticket, Event $event): array
@@ -175,23 +204,24 @@ final class TicketRenderer
         };
 
         // Brief G item 4 (§D): the header date pill shows the SHORT date ("19 DEC • 2026", no time or
-        // timezone — the full date stays in the detail grid and footer). Season / tagline / artists
-        // have no columns on the event, so a real ticket carries none of them: the header renders
-        // those lines only when present (the Studio preview supplies sample values). The N-of-M
-        // numbering is this ticket's position among its order's tickets, in the same order the
-        // entry pass lists them (order_item, sequence).
+        // timezone — the full date stays in the detail grid and footer). Brief H, H-B1: season /
+        // tagline / artists now come from the event's own columns, frozen in the ticket's
+        // sale-time snapshot — a real ticket carries them when the admin set them, and omits them
+        // when empty (never sample values). The N-of-M numbering is this ticket's position among
+        // its order's tickets, in the same order the entry pass lists them (order_item, sequence).
         $orderTickets = DB::table('tickets')->where('order_id', $ticket->order_id)
             ->orderBy('order_item_id')->orderBy('sequence')->orderBy('id')->pluck('id')->all();
         $position = array_search($ticket->id, $orderTickets, true);
+        $lines = TicketThemes::headerLinesForTicket($ticket->theme_snapshot, $event);
 
         return [
             'event_title' => $event->title,
             'venue' => $event->venue,
             'starts_at' => $this->when($event->starts_at, $event->timezone),
             'date_short' => $this->shortWhen($event->starts_at, $event->timezone) ?? '',
-            'season' => null,
-            'tagline' => null,
-            'artists' => null,
+            'season' => $lines['season'],
+            'tagline' => $lines['tagline'],
+            'artists' => $lines['artists'],
             'ticket_index' => $position === false ? 1 : $position + 1,
             'ticket_total' => max(1, count($orderTickets)),
             'ticket_type' => $r->type,
@@ -225,19 +255,14 @@ final class TicketRenderer
     }
 
     /**
-     * Brief G item 4 (§D): the header date pill — short date only, demo shape "SEP 26 • 2026"
-     * (no time, no timezone). Null when the value does not parse (a free-text preview override),
-     * so the caller can keep the event's short date instead. Never throws.
+     * Brief G item 4 (§D) + Brief H, H-B1: the header date pill — short date only, demo shape
+     * "SEP 26 • 2026" (no time, no timezone). One rule for both renderers, in
+     * TicketThemes::datePill. Null when the value does not parse (a free-text preview
+     * override), so the caller can keep the event's short date instead. Never throws.
      */
     private function shortWhen(mixed $at, ?string $tz): ?string
     {
-        try {
-            $d = Carbon::parse($at)->setTimezone($tz ?: 'Asia/Dhaka');
-        } catch (\Throwable) {
-            return null;
-        }
-
-        return mb_strtoupper($d->format('M j').' • '.$d->format('Y'));
+        return TicketThemes::datePill($at, $tz);
     }
 
     private function html(array $ticket, array $theme, ?string $banner, ?string $background, ?string $qrValue, string $qrFormat): string
@@ -252,6 +277,17 @@ final class TicketRenderer
             $qr = ['markup' => $markup];
         }
 
+        // Brief H, H-B1 (gap G2): the header artwork's own aspect (height/width), read off the
+        // banner data URI when it decodes — the preview's header slot follows it when fit is
+        // 'image', so the whole artwork shows. Null = unknown, the fixed 180px slot stays.
+        $bannerAspect = null;
+        if ($banner !== null && preg_match('#^data:image/[a-z]+;base64,(.+)$#s', $banner, $m)) {
+            $size = @getimagesizefromstring((string) base64_decode($m[1]));
+            if ($size !== false && $size[0] > 0 && $size[1] > 0) {
+                $bannerAspect = $size[1] / $size[0];
+            }
+        }
+
         // Phase 6 contrast guard: text sitting on a full-page background follows the background as seen
         // through the glass (not the theme's page colour, which the background covers).
         $onBackground = null;
@@ -262,6 +298,6 @@ final class TicketRenderer
             }
         }
 
-        return view('tickets.themed', ['ticket' => $ticket, 'theme' => $theme, 'banner' => $banner, 'background' => $background, 'qr' => $qr, 'onBackground' => $onBackground])->render();
+        return view('tickets.themed', ['ticket' => $ticket, 'theme' => $theme, 'banner' => $banner, 'background' => $background, 'qr' => $qr, 'onBackground' => $onBackground, 'bannerAspect' => $bannerAspect])->render();
     }
 }

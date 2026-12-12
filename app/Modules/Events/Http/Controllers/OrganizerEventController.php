@@ -46,6 +46,9 @@ final class OrganizerEventController
         $data = $request->validate([
             'organizer_id' => ['required', 'uuid'],
             'title' => ['required', 'string', 'max:200'],
+            // Brief H, H-F1b: the event description the public page renders (H-F1). Optional:
+            // blank (or absent) stores null, so the page renders no description section.
+            'description' => ['nullable', 'string', 'max:5000'],
             'venue' => ['nullable', 'string', 'max:200'],
             'timezone' => ['nullable', 'timezone:all'],
             'starts_at' => ['required', 'date'],
@@ -65,6 +68,8 @@ final class OrganizerEventController
             $created = Event::create([
                 'organizer_id' => $data['organizer_id'],
                 'title' => $data['title'],
+                // Brief H, H-F1b: trim; a blank description stores null, never whitespace.
+                'description' => isset($data['description']) && trim($data['description']) !== '' ? trim($data['description']) : null,
                 'venue' => $data['venue'] ?? null,
                 'timezone' => $data['timezone'] ?? 'Asia/Dhaka',
                 'starts_at' => Utc::parse($data['starts_at']),
@@ -92,6 +97,9 @@ final class OrganizerEventController
             'public_code' => $e->public_code,
             'organizer_id' => $e->organizer_id,
             'title' => $e->title,
+            // Brief H, H-F1b: the stored description (null when none), so the dashboard can
+            // prefill the edit field on the event page.
+            'description' => $e->description,
             'venue' => $e->venue,
             'timezone' => $e->timezone,
             'starts_at' => $e->starts_at?->toIso8601String(),

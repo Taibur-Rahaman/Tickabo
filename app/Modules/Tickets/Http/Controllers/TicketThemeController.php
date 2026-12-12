@@ -10,11 +10,13 @@ use App\Modules\Tickets\Themes\BannerStore;
 use App\Modules\Tickets\Themes\ThemeSave;
 use App\Modules\Tickets\Themes\TicketStudio;
 use App\Modules\Tickets\Themes\TicketThemes;
+use App\Support\ImageUploads;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 /**
  * OD-031 (Task 15): the organizer views how its event's tickets look. Same access rule as editing the
@@ -45,7 +47,7 @@ final class TicketThemeController
             'header_background_presets' => TicketThemes::headerBackgroundPresets(),
             'background_presets' => TicketThemes::backgroundPresets(),
             'asset_specs' => TicketThemes::assetSpecs(),
-            'custom' => ['layouts' => TicketThemes::layouts(), 'colors' => 'hex #RRGGBB', 'banner' => $this->bannerRules()],
+            'custom' => ['layouts' => TicketThemes::layouts(), 'colors' => 'hex #RRGGBB', 'banner' => $this->bannerRules(), 'background' => $this->backgroundRules()],
         ]]);
     }
 
@@ -103,7 +105,16 @@ final class TicketThemeController
     public function uploadBanner(Request $request, string $event): JsonResponse
     {
         $model = $this->events->event($request->user(), $event, 'events.update', 'ticket_theme.banner');
-        $request->validate(['banner' => ['required', 'file']]); // type/size/pixels are checked from the bytes by BannerStore
+        // H-I1: name a failed upload itself (e.g. interrupted) before the `file` rule answers with
+        // the generic "failed to upload" — the store reports the same wording for the same failure.
+        if (($file = $request->file('banner')) !== null
+            && ($message = ImageUploads::uploadErrorMessage($file, (int) config('ticket_themes.banner.max_kb'))) !== null) {
+            throw ValidationException::withMessages(['banner' => $message]);
+        }
+        // H-I1: when no file arrives at all (nothing chosen, or the file was rejected by the server
+        // before PHP handed it over), say so plainly instead of "The banner field is required."
+        $request->validate(['banner' => ['required', 'file']],
+            ['banner.required' => 'No image was received. Choose a PNG, JPEG or WebP image and try again.']); // type/size/pixels are checked from the bytes by BannerStore
         $this->banners->store($model, $request->file('banner'));
         $this->audit->record('event.ticket_banner_uploaded', 'success', $request->user()->id, 'event', $model->id,
             ['bytes' => $request->file('banner')->getSize()]);
@@ -160,6 +171,14 @@ final class TicketThemeController
     {
         $c = (array) config('ticket_themes.banner');
 
-        return ['types' => ['png', 'jpeg', 'webp'], 'max_kb' => $c['max_kb'], 'min_px' => $c['min_px'], 'max_px' => $c['max_px'], 'stored_max_width' => $c['store_max_width']];
+        return ['types' => ['png', 'jpeg', 'webp'], 'max_kb' => $c['max_kb'], 'min_px' => $c['min_px'], 'max_px' => $c['max_px'], 'max_pixels' => $c['max_pixels'], 'stored_max_width' => $c['store_max_width']];
+    }
+
+    /** H-I1: the background limits, so the Studio can check a background file before uploading it. */
+    private function backgroundRules(): array
+    {
+        $c = (array) config('ticket_themes.background');
+
+        return ['types' => ['png', 'jpeg', 'webp'], 'max_kb' => $c['max_kb'], 'min_px' => $c['min_px'], 'max_px' => $c['max_px'], 'max_pixels' => $c['max_pixels'], 'stored_max_width' => $c['store_max_width']];
     }
 }

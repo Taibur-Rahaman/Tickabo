@@ -1,7 +1,8 @@
 /* Ticket Studio (Phase 6, Brief D; OD-042; rebuilt Brief E follow-up item 5 to the owner-approved
  * "Layered Ticket" demo, same-to-same: same panels, same order, same controls — in the Brief E
- * console shell (sidebar + top bar, light panel palette). No scaling of the ticket anywhere: the
- * page canvas is the true page width, and it scrolls on narrow screens rather than shrink. */
+ * console shell (sidebar + top bar, light panel palette). Brief H-A1 v2: the preview frame renders
+ * at the true 794px page width and only shrinks on screen (transform: scale, set by the frame
+ * script from the preview column width), so the render matches the printed ticket. */
 :root { --studio-accent: #7c3aed; }
 /* The Studio's pages run wider than the console default (1180px) so the 794px ticket canvas keeps
  * its full width next to the 360px panels column in edit mode. */
@@ -17,9 +18,11 @@
 .catbar-field.grow { flex: 1; min-width: 200px; }
 .headtone-note { font-size: 12.5px; color: var(--muted); margin: 8px 0 0; }
 
-/* Layout: preview alone until Edit opens the 360px panels column (the demo's .layout). */
+/* Layout: preview alone until Edit opens the panels column (the demo's .layout). Brief H-A1: in
+ * edit mode the preview takes 1/3 of the screen and the work area (mandatory three + Advanced
+ * folders + bottom Save) takes the other 2/3. */
 .layout { display: grid; grid-template-columns: 1fr; gap: 20px; margin-top: 20px; align-items: start; }
-body.editing .layout { grid-template-columns: 360px 1fr; }
+body.editing .layout { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
 /* Owner instruction 2026-12-09 (voice call): the left panel is very long, so it scrolls down with the
  * page while the ticket preview on the right stays fixed in place. */
 body.editing .stage-col { position: sticky; top: 16px; align-self: start; }
@@ -52,6 +55,20 @@ body.editing .panels-col { position: sticky; top: 16px; align-self: start; max-h
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
 .panel h2 { font-size: 15px; margin: 0 0 10px; letter-spacing: .02em; }
 .panel + .panel { margin-top: 16px; }
+/* Brief H-A1: Advanced folders — one open at a time, the rest folded away (event-theme.js closes
+ * the others when one opens; leaving edit mode folds them all away again). */
+.adv-title { font-size: 15px; margin: 20px 0 0; letter-spacing: .02em; }
+.adv-hint { margin-top: 6px; }
+.adv-section { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px 16px; margin-top: 12px; }
+.adv-section summary { cursor: pointer; font-size: 15px; font-weight: 700; letter-spacing: .02em; list-style: none; display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 44px; }
+.adv-section summary::-webkit-details-marker { display: none; }
+.adv-section summary::after { content: '+'; font-size: 20px; font-weight: 400; color: var(--muted); flex: none; }
+.adv-section[open] summary::after { content: '\2212'; }
+.adv-section > summary + * { margin-top: 12px; }
+.adv-sub { font-size: 13.5px; margin: 0; }
+/* Brief H-A1: the unmistakable Save at the bottom of the work area (same save as §05). */
+.bottom-save { margin-top: 16px; }
+.bottom-save-btn { width: 100%; min-height: 48px; font-size: 15px; }
 .panel .hint { margin-top: 10px; }
 
 /* Theme pill buttons (the demo's .theme-btn). */
@@ -116,7 +133,11 @@ body.editing .panels-col { position: sticky; top: 16px; align-self: start; max-h
 .stage-head span { font-size: 13px; color: var(--muted); }
 .stage { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 3.4% 4.8% 3.8%; overflow: hidden; position: relative; }
 .preview-box { min-height: 200px; }
-.page-frame { display: block; width: 794px; max-width: none; aspect-ratio: 210 / 297; border: 0; margin: 0 auto; background: #fff; box-shadow: 0 6px 24px rgba(0, 0, 0, .45); }
+/* Brief H-A1 v2 (A1-3): the frame renders at the TRUE 794px page width — the render is identical
+ * to the printed ticket. It only shrinks on screen: event-theme.js sets transform: scale() to the
+ * preview column's width / 794, with the origin at the top left, and sizes the wrapper to the
+ * scaled frame, so nothing is cut off at the bottom and no gap is left below it. */
+.page-frame { display: block; width: 794px; max-width: none; aspect-ratio: 210 / 297; border: 0; margin: 0 auto; background: #fff; box-shadow: 0 6px 24px rgba(0, 0, 0, .45); transform-origin: top left; }
 .page-frame.legal { aspect-ratio: 216 / 356; }
 .page-frame.a3 { aspect-ratio: 297 / 420; }
 .stage-scroll { overflow-x: auto; }

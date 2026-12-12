@@ -11,6 +11,7 @@ use App\Modules\Tickets\Themes\BannerStore;
 use App\Modules\Tickets\Themes\ThemeSave;
 use App\Modules\Tickets\Themes\TicketStudio;
 use App\Modules\Tickets\Themes\TicketThemes;
+use App\Support\ImageUploads;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -98,7 +99,14 @@ final class AdminTicketThemeController
             return $denied;
         }
         $model = $this->event($event);
-        $request->validate(['banner' => ['required', 'file']]);
+        // H-I1: name a failed upload itself before the `file` rule answers with the generic "failed to upload".
+        if (($file = $request->file('banner')) !== null
+            && ($message = ImageUploads::uploadErrorMessage($file, (int) config('ticket_themes.banner.max_kb'))) !== null) {
+            throw ValidationException::withMessages(['banner' => $message]);
+        }
+        // H-I1: when no file arrives at all, say so plainly instead of "The banner field is required."
+        $request->validate(['banner' => ['required', 'file']],
+            ['banner.required' => 'No image was received. Choose a PNG, JPEG or WebP image and try again.']);
         $this->banners->store($model, $request->file('banner'));
         $this->audit->record('event.ticket_banner_uploaded', 'success', $request->user()->id, 'event', $model->id,
             ['bytes' => $request->file('banner')->getSize(), 'by_admin' => true]);
@@ -153,7 +161,14 @@ final class AdminTicketThemeController
         $model = $this->event($event);
         // Optional `class`: the background is saved for that ticket category only and wins for it
         // at render; without it this is the event-level background, as before.
-        $data = $request->validate(['background' => ['required', 'file'], 'class' => ThemeSave::classRule()]);
+        // H-I1: name a failed upload itself before the `file` rule answers with the generic "failed to upload".
+        if (($file = $request->file('background')) !== null
+            && ($message = ImageUploads::uploadErrorMessage($file, (int) config('ticket_themes.background.max_kb'))) !== null) {
+            throw ValidationException::withMessages(['background' => $message]);
+        }
+        // H-I1: when no file arrives at all, say so plainly instead of "The background field is required."
+        $data = $request->validate(['background' => ['required', 'file'], 'class' => ThemeSave::classRule()],
+            ['background.required' => 'No image was received. Choose a PNG, JPEG or WebP image and try again.']);
         $class = isset($data['class']) ? TicketThemes::cleanClassName($data['class']) : null;
         if ($class !== null && TicketThemes::classLimitReached($model->ticket_theme_colors, $class)) {
             throw ValidationException::withMessages(['class' => 'This event already has '.TicketThemes::CLASS_DESIGNS_MAX.' saved category designs.']);
@@ -225,6 +240,34 @@ final class AdminTicketThemeController
         $model->forceFill(['terms' => $terms])->save();
         $this->audit->record('event.ticket_terms_updated', 'success', $request->user()->id, 'event', $model->id,
             ['by_admin' => true, 'lines' => count($lines)]);
+
+        return response()->json(['data' => $this->present($model->fresh())]);
+    }
+
+    /**
+     * Brief H, H-B1: the event's header lines (season / tagline / artists), ADMIN ONLY (the
+     * organizer API has no such route). Empty = the line does not render. Printed on the PDF
+     * and the HTML ticket from the event's columns, frozen into a ticket's snapshot at sale.
+     */
+    public function updateHeaderLines(Request $request, string $event): JsonResponse
+    {
+        if ($denied = $this->deny($request, 'ticket_header_lines.update')) {
+            return $denied;
+        }
+        $model = $this->event($event);
+        $data = $request->validate([
+            'season_line' => ['nullable', 'string', 'max:60'],
+            'tagline' => ['nullable', 'string', 'max:120'],
+            'artists_line' => ['nullable', 'string', 'max:120'],
+        ]);
+        $clean = fn (mixed $v): ?string => is_string($v) && trim($v) !== '' ? trim($v) : null;
+        $model->forceFill([
+            'season_line' => $clean($data['season_line'] ?? null),
+            'tagline' => $clean($data['tagline'] ?? null),
+            'artists_line' => $clean($data['artists_line'] ?? null),
+        ])->save();
+        $this->audit->record('event.ticket_header_lines_updated', 'success', $request->user()->id, 'event', $model->id,
+            ['by_admin' => true]);
 
         return response()->json(['data' => $this->present($model->fresh())]);
     }

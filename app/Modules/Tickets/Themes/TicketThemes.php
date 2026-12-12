@@ -653,13 +653,69 @@ final class TicketThemes
      * Portal QA #6: the theme a ticket was sold with, frozen at issuance (TicketIssuer stores this
      * on the ticket). The resolved theme + the banner path at that moment, so a later theme/banner
      * change cannot alter an already-issued ticket. Phase 6: the event's T&Cs ride in the same
-     * snapshot — a later T&C edit must not alter already-issued tickets either.
+     * snapshot — a later T&C edit must not alter already-issued tickets either. Brief H, H-B1:
+     * the header lines ride in it too, for the same reason.
      *
-     * @return array{theme: array, banner_path: ?string, terms: ?string}
+     * @return array{theme: array, banner_path: ?string, terms: ?string, header_lines: array{season: ?string, tagline: ?string, artists: ?string}}
      */
     public static function snapshotFor(?Event $event, ?string $class): array
     {
-        return ['theme' => self::forEvent($event, $class), 'banner_path' => $event?->ticket_banner_path, 'terms' => self::eventTerms($event)];
+        return ['theme' => self::forEvent($event, $class), 'banner_path' => $event?->ticket_banner_path, 'terms' => self::eventTerms($event),
+            'header_lines' => self::headerLines($event)];
+    }
+
+    /**
+     * Brief H, H-B1: the event's header lines (season / tagline / artists) as stored, read from
+     * the raw attributes so an event without the columns (migration not run yet) reads as nulls
+     * instead of throwing. Empty strings count as unset — nothing renders for them.
+     *
+     * @return array{season: ?string, tagline: ?string, artists: ?string}
+     */
+    public static function headerLines(?Event $event): array
+    {
+        $attrs = $event?->getAttributes() ?? [];
+        $clean = fn (mixed $v): ?string => is_scalar($v) && trim((string) $v) !== '' ? trim((string) $v) : null;
+
+        return ['season' => $clean($attrs['season_line'] ?? null), 'tagline' => $clean($attrs['tagline'] ?? null),
+            'artists' => $clean($attrs['artists_line'] ?? null)];
+    }
+
+    /**
+     * Brief H, H-B1: the header lines one ticket was sold with — frozen in its snapshot, or the
+     * event's live lines when the snapshot predates the header-lines field (or there is no
+     * snapshot). A snapshot that HAS the key holds the sale-time values, even when they are null
+     * (a later edit must not add lines to an issued ticket).
+     *
+     * @return array{season: ?string, tagline: ?string, artists: ?string}
+     */
+    public static function headerLinesForTicket(?array $snapshot, ?Event $event): array
+    {
+        if (is_array($snapshot) && array_key_exists('header_lines', $snapshot) && is_array($snapshot['header_lines'])) {
+            $lines = $snapshot['header_lines'];
+            $clean = fn (mixed $v): ?string => is_string($v) && trim($v) !== '' ? trim($v) : null;
+
+            return ['season' => $clean($lines['season'] ?? null), 'tagline' => $clean($lines['tagline'] ?? null),
+                'artists' => $clean($lines['artists'] ?? null)];
+        }
+
+        return self::headerLines($event);
+    }
+
+    /**
+     * Brief H, H-B1: the header date pill — the SHORT date only, demo shape "SEP 26 • 2026"
+     * (no time, no timezone). One rule for both renderers: the HTML preview (TicketRenderer)
+     * and the real PDF (EntryPassBuilder) print the same pill. Null when the value does not
+     * parse, so the caller can keep the event's short date instead. Never throws.
+     */
+    public static function datePill(mixed $at, ?string $tz): ?string
+    {
+        try {
+            $d = \Illuminate\Support\Carbon::parse($at)->setTimezone($tz ?: 'Asia/Dhaka');
+        } catch (\Throwable) {
+            return null;
+        }
+
+        return mb_strtoupper($d->format('M j').' • '.$d->format('Y'));
     }
 
     /**
@@ -697,12 +753,13 @@ final class TicketThemes
      * otherwise the event's live theme (tickets issued before snapshots existed, or with a snapshot
      * that predates a field the renderer needs). Same shape as snapshotFor().
      *
-     * @return array{theme: array, banner_path: ?string, terms: ?string}
+     * @return array{theme: array, banner_path: ?string, terms: ?string, header_lines: array{season: ?string, tagline: ?string, artists: ?string}}
      */
     public static function forTicket(?array $snapshot, ?Event $event, ?string $class = null): array
     {
         if (is_array($snapshot['theme'] ?? null)) {
-            return ['theme' => $snapshot['theme'], 'banner_path' => $snapshot['banner_path'] ?? $event?->ticket_banner_path, 'terms' => self::termsForTicket($snapshot, $event)];
+            return ['theme' => $snapshot['theme'], 'banner_path' => $snapshot['banner_path'] ?? $event?->ticket_banner_path, 'terms' => self::termsForTicket($snapshot, $event),
+                'header_lines' => self::headerLinesForTicket($snapshot, $event)];
         }
 
         return self::snapshotFor($event, $class);

@@ -30,6 +30,7 @@ class OrganizerSignupApplicationTest extends TestCase
 
     public function test_organizer_signup_files_a_pending_application_visible_to_admin_and_approval_grants_the_role(): void
     {
+        Storage::fake('local');
         $this->postJson('/api/auth/register', [
             'name' => 'Rafi Ahmed', 'email' => 'rafi.organizer@example.com', 'password' => self::PASSWORD,
             'organizer_signup' => true,
@@ -50,7 +51,18 @@ class OrganizerSignupApplicationTest extends TestCase
             ->assertJsonPath('data.0.id', $app->id)
             ->assertJsonPath('data.0.applicant.email', 'rafi.organizer@example.com');
 
-        // Approval creates the organizer and grants the role.
+        // H-I3 (OD-037): approval is blocked while no ID proof is attached.
+        $this->actingAs($admin, 'sanctum')->postJson("/api/admin/organizer-applications/{$app->id}/approve", [])
+            ->assertStatus(422)
+            ->assertJsonPath('errors.organizer_application.0', 'ID proof required before approval.');
+        $this->assertSame(OrganizerApplication::STATUS_PENDING, $app->fresh()->status);
+        $this->assertSame(0, Organizer::query()->count());
+
+        // The applicant attaches the proof; approval then creates the organizer and grants the role.
+        $this->actingAs($user, 'sanctum')->postJson('/api/organizer-applications', [
+            'document_type' => 'nid',
+            'document' => UploadedFile::fake()->createWithContent('nid.pdf', "%PDF-1.4\n%fake id proof\n"),
+        ])->assertOk()->assertJsonPath('data.document_type', 'nid');
         $this->actingAs($admin, 'sanctum')->postJson("/api/admin/organizer-applications/{$app->id}/approve", [])->assertOk()
             ->assertJsonPath('data.status', OrganizerApplication::STATUS_APPROVED);
         $this->assertSame(1, Organizer::query()->count());

@@ -3,6 +3,7 @@
 namespace Tests\Feature\Marketplace;
 
 use App\Modules\Events\Models\Event;
+use App\Modules\Identity\Models\Organizer;
 use App\Modules\Inventory\Models\TicketType;
 use App\Modules\Marketplace\Artwork\ArtworkStore;
 use Carbon\CarbonImmutable;
@@ -372,6 +373,87 @@ class EventPageTest extends TestCase
         $event = MarketplaceFixtures::event(['title' => 'No Venue Yet', 'venue' => null, 'starts_at' => now()->addDays(3), 'ends_at' => null]);
 
         $this->get('/events/'.$event->public_code)->assertOk()->assertSee('No Venue Yet')->assertDontSee('স্থান');
+    }
+
+    // ---------------------------------------------------------------- Brief H, H-F1: description + organizer info
+
+    public function test_description_renders_below_the_venue_block_when_stored(): void
+    {
+        $event = $this->makeEvent('Described Event', '+3 days', attrs: [
+            'description' => "Three days of winter music.\nGates open at 5pm.",
+        ]);
+
+        $this->get('/events/'.$event->public_code)->assertOk()
+            // Below the venue block: venue, then the description section, then the ticket panel.
+            ->assertSeeInOrder(['Test Venue, Dhaka', 'ইভেন্ট সম্পর্কে', 'Three days of winter music.', 'টিকিটের ধরন ও দাম'], false)
+            ->assertSee('<section class="ev-about" aria-labelledby="ev-about-title">', false)
+            ->assertSee('<br />', false);   // the stored line break is kept, as a break not a run-on line
+    }
+
+    public function test_description_is_escaped_not_rendered_as_html(): void
+    {
+        $event = $this->makeEvent('Escaped Event', '+3 days', attrs: [
+            'description' => '<script>alert("d")</script> & friends',
+        ]);
+
+        $this->get('/events/'.$event->public_code)->assertOk()
+            ->assertDontSee('<script>alert', false)
+            ->assertSee('&lt;script&gt;alert(&quot;d&quot;)&lt;/script&gt; &amp; friends', false);
+    }
+
+    public function test_no_description_section_renders_when_nothing_is_stored(): void
+    {
+        $plain = $this->makeEvent('Plain Description Event', '+3 days');
+        $blank = $this->makeEvent('Blank Description Event', '+3 days', attrs: ['description' => "  \n  "]);
+
+        foreach ([$plain, $blank] as $event) {
+            $this->get('/events/'.$event->public_code)->assertOk()
+                ->assertDontSee('ইভেন্ট সম্পর্কে', false)
+                ->assertDontSee('<section class="ev-about"', false)
+                // No invented copy: nothing about the event is claimed anywhere on the page.
+                ->assertDontSee('ev-about', false);
+        }
+    }
+
+    public function test_organizer_info_renders_from_the_real_organizer_record(): void
+    {
+        $organizer = Organizer::create(['name' => 'Dhaka Winter Collective', 'status' => 'active']);
+        $event = $this->makeEvent('Organized Event', '+3 days', attrs: ['organizer_id' => $organizer->id]);
+
+        $this->get('/events/'.$event->public_code)->assertOk()
+            ->assertSeeInOrder(['Test Venue, Dhaka', 'আয়োজক', 'Dhaka Winter Collective', 'টিকিটের ধরন ও দাম'], false)
+            ->assertSee('<section class="ev-organizer" aria-labelledby="ev-organizer-title">', false);
+    }
+
+    public function test_organizer_info_renders_even_when_the_event_has_no_description(): void
+    {
+        $organizer = Organizer::create(['name' => 'No Description Org', 'status' => 'active']);
+        $event = $this->makeEvent('No Description Event', '+3 days', attrs: ['organizer_id' => $organizer->id]);
+
+        $this->get('/events/'.$event->public_code)->assertOk()
+            ->assertDontSee('ইভেন্ট সম্পর্কে', false)
+            ->assertSee('আয়োজক')
+            ->assertSee('No Description Org');
+    }
+
+    public function test_a_long_description_is_clamped_with_a_read_more_toggle(): void
+    {
+        // Brief H, H-F1b v2 (F1b-2): a description near the 5000-character limit must not push the
+        // ticket panel off screen on phones — it is clamped to about 6 lines with an "আরও পড়ুন" toggle.
+        $long = implode("\n", array_map(fn ($i) => "Line {$i} of the winter music description.", range(1, 20)));
+        $event = $this->makeEvent('Long Description Event', '+3 days', attrs: ['description' => $long]);
+
+        $this->get('/events/'.$event->public_code)->assertOk()
+            ->assertSee('<p class="ev-about-text" id="evAboutText">', false)
+            ->assertSee('<button type="button" class="ev-about-more" id="evAboutMore" hidden aria-expanded="false">আরও পড়ুন</button>', false)
+            ->assertSee('Line 1 of the winter music description.');
+
+        $css = (string) file_get_contents(public_path('marketplace-assets/site.css'));
+        $this->assertStringContainsString('-webkit-line-clamp: 6', $css);
+        $this->assertStringContainsString('.ev-about-text.is-expanded', $css);
+        $js = (string) file_get_contents(public_path('marketplace-assets/site.js'));
+        $this->assertStringContainsString("document.getElementById('evAboutText')", $js);
+        $this->assertStringContainsString("document.getElementById('evAboutMore')", $js);
     }
 
     public function test_shared_bar_links_reach_the_home_sections_from_the_event_page_and_stay_in_page_on_home(): void

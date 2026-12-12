@@ -387,6 +387,19 @@ a { color: inherit; }
 .ev-facts dt { font-size: var(--t-sm); color: var(--text-muted); }
 .ev-facts dd { font-size: 1.1875rem; font-weight: 600; line-height: 1.45; overflow-wrap: anywhere; }
 .ev-sub { display: block; font-size: var(--t-sm); font-weight: 400; color: var(--text-muted); }
+/* Brief H, H-F1: description + organizer info below the venue block, same language as the facts
+   above them — small muted label-style heading over body text, hairline above each section. The
+   text inherits the page's font (Brief F 22b: system stack first, Hind Siliguri fallback). */
+.ev-about, .ev-organizer { padding-top: var(--s-4); border-top: 1px solid var(--rule); }
+.ev-about h2, .ev-organizer h2 { font-size: var(--t-sm); font-weight: 600; color: var(--text-muted); }
+.ev-about p, .ev-organizer p { margin-top: var(--s-1); font-size: var(--t-md); line-height: 1.6; overflow-wrap: anywhere; }
+.ev-organizer p { font-weight: 600; }
+/* Brief H, H-F1b v2 (F1b-2): a long description must not push the ticket panel off screen on
+   phones — the text is clamped to about 6 lines and the button below expands it. The button
+   stays hidden until site.js measures that the text is actually clamped. */
+.ev-about-text { display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
+.ev-about-text.is-expanded { display: block; -webkit-line-clamp: unset; }
+.ev-about-more { margin-top: var(--s-2); padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
 
 .ev-panel { align-self: start; display: grid; gap: var(--s-4); min-width: 0; padding: var(--s-5);
     background: var(--surface); border: 1px solid var(--rule); border-radius: var(--r-card); }

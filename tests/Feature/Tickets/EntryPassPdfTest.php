@@ -99,7 +99,7 @@ final class EntryPassPdfTest extends TestCase
             // across two text operators in the page text.
             $this->assertStringContainsString('Ticketing Partner:', $text, 'the partner line');
             $this->assertStringContainsString('Tickabo', $text);
-            $this->assertStringContainsString('Entry is subject to', $text, 'generic terms line: the event carries no terms');
+            $this->assertStringContainsString('One ticket admits one person only.', $text, 'standard terms: the event carries no custom terms');
             $this->assertStringNotContainsString('Phone', $text, 'no phone on the account, so no phone line');
             $this->assertStringContainsString('GATE', $text, 'the grid always shows the gate cell');
             $this->assertStringContainsString('—', $text, 'no gate assigned, so the gate cell shows an em dash');
@@ -319,10 +319,21 @@ final class EntryPassPdfTest extends TestCase
         $pages = (new PdfReader($pdf))->pages();
         $this->assertCount(2, $pages[0]['images'], 'the banner and the QR');
         [$banner, $qr] = $pages[0]['images'];
-        $this->assertSame([1200, 533], [$banner['width'], $banner['height']], 'flattened to the header slot aspect');
+        // H-B1 / G2: the stored default fit is 'image' (fit to image), so the whole
+        // artwork is kept — the old always-cover-crop 1200x533 is only the 'page' fit.
+        $this->assertSame([1200, 500], [$banner['width'], $banner['height']], 'fit to image keeps the whole artwork');
         $this->assertSame($this->accountPageCredential($owner, $ticket->public_code),
             QrImageReader::decode(PdfReader::imageAsPng($qr)));
-        $this->assertStringContainsString('Delivery Test Night', $pages[0]['text'], 'the title is drawn below the artwork');
+        $this->assertStringContainsString('Delivery Test Night', $pages[0]['text'], 'the title is drawn');
+
+        // 'page' fit fills the fixed header slot: the same artwork is cover-cropped to 1200x533.
+        // A new order is needed: the first order's snapshot froze fit=image at sale time.
+        $event->forceFill(['ticket_theme_colors' => array_merge($event->ticket_theme_colors ?? [], ['fit' => 'page'])])->save();
+        $order2 = $this->pendingOrder($owner, ['General' => 1], $event);
+        $this->assertSame('paid', $this->pay($order2));
+        $pdf2 = $this->get('/api/orders/'.$order2->public_code.'/tickets.pdf')->assertOk()->getContent();
+        [$banner2] = (new PdfReader($pdf2))->pages()[0]['images'];
+        $this->assertSame([1200, 533], [$banner2['width'], $banner2['height']], 'fit to page fills the header slot');
     }
 
     public function test_download_contains_no_placeholder_or_sample_text(): void
@@ -587,7 +598,9 @@ final class EntryPassPdfTest extends TestCase
         // Rendered with EntryPassPdfRenderer + PdfDocument as they were on main 410e5930 (before Phase 4), this
         // exact pass gave 9247 bytes with SHA-256 2d80c459…. The redesigned layout (OD-039, 2026-11-28: the
         // five Studio designs, default purple-full) re-captured the golden below: 14334 bytes. The OD-042
-        // rebase (2026-11-28: picker primaries, margin 28.35 pt) re-captured it again: 14634 bytes. It has two
+        // rebase (2026-11-28: picker primaries, margin 28.35 pt) re-captured it again: 14634 bytes. The H-B1
+        // single-renderer layout (2026-12-12: title on the artwork, PRICE cell, full terms at a reduced size
+        // instead of truncation) re-captured it again: 14564 bytes. It has two
         // tickets, a title long enough to be cut, a 140-letter word that must be broken, and characters
         // outside Windows-1252 (which stay '?': Chinese, Hindi, and a ZWNJ and a dotted circle that touch
         // no Bengali).
@@ -604,8 +617,8 @@ final class EntryPassPdfTest extends TestCase
 
         $pdf = (new EntryPassPdfRenderer)->render($pass);
 
-        $this->assertSame(14634, strlen($pdf));
-        $this->assertSame('f497e5405d1d1c4010f7e35c31271075fccf3b74789a471b5934ec5b9cfd0414', hash('sha256', $pdf));
+        $this->assertSame(14564, strlen($pdf));
+        $this->assertSame('a0e4eff95e53b7a9fbdb415f01db87964c0180136e4f830b497b426f528399bd', hash('sha256', $pdf));
         $this->assertStringNotContainsString('HindSiliguri', $pdf, 'no Bengali, so no embedded font and no extra objects');
         $this->assertSame(['F1', 'F2'], array_keys((new PdfReader($pdf))->pages()[0]['fonts']));
     }
@@ -645,7 +658,7 @@ final class EntryPassPdfTest extends TestCase
 
         // Regular weight too, and the English around it is untouched.
         $shown = implode('', array_column($ops, 'text'));
-        foreach (['Bashundhara Hall (বসুন্ধরা)', 'VIP - ভিআইপি', 'Rahim Uddin', 'TK-MIXED001', 'Entry is subject to'] as $expected) {
+        foreach (['Bashundhara Hall (বসুন্ধরা)', 'VIP - ভিআইপি', 'Rahim Uddin', 'TK-MIXED001', 'One ticket admits one person only.'] as $expected) {
             $this->assertStringContainsString($expected, $shown);
         }
         $this->assertStringNotContainsString('?', $pages[0]['text']);
