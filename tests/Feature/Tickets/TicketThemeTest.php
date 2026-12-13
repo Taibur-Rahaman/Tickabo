@@ -91,6 +91,19 @@ class TicketThemeTest extends TestCase
         return new UploadedFile($path, 'logo.png', 'image/png', null, true);
     }
 
+    private function webp(int $w, int $h): UploadedFile
+    {
+        $img = imagecreatetruecolor($w, $h);
+        imagefill($img, 0, 0, imagecolorallocate($img, 30, 90, 200));
+        ob_start();
+        imagewebp($img);
+        $bytes = (string) ob_get_clean();
+        $path = tempnam(sys_get_temp_dir(), 'tb');
+        file_put_contents($path, $bytes);
+
+        return new UploadedFile($path, 'logo.webp', 'image/webp', null, true);
+    }
+
     private function fakeFile(string $name, string $mime, string $bytes): UploadedFile
     {
         $path = tempnam(sys_get_temp_dir(), 'tb');
@@ -457,6 +470,76 @@ class TicketThemeTest extends TestCase
         $this->assertSame([], Storage::disk('local')->allFiles());
         // Rendering never needs GD (SVG on the web, QrPng for email).
         $this->assertStringContainsString('<svg', $this->viewHtml());
+    }
+
+    /** H-I1 ("image upload messy"): every refusal names the actual problem, never a raw error. */
+    public function test_image_upload_failures_name_the_problem(): void
+    {
+        $url = "/api/organizer/events/{$this->event->id}/ticket-theme/banner";
+        $gif = $this->fakeFile('a.gif', 'image/gif', base64_decode('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'));
+        $this->as($this->host)->post($url, ['banner' => $gif], ['Accept' => 'application/json'])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.banner.0', 'The file is a GIF image — only PNG, JPEG and WebP are accepted.');
+        // Oversize: the message names the file's real size, not just the limit.
+        $this->as($this->host)->post($url, ['banner' => $this->png(100, 100, str_repeat('x', 3100 * 1024))], ['Accept' => 'application/json'])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.banner.0', 'The image is 3 MB — it must be at most 3072 KB.');
+        // Dimensions: the message names the image's real pixel size.
+        $this->as($this->host)->post($url, ['banner' => $this->png(20, 20)], ['Accept' => 'application/json'])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.banner.0', 'The image is 20×20 pixels — each side must be between 64 and 4000 pixels.');
+        $this->as($this->host)->post($url, ['banner' => $this->png(4100, 100)], ['Accept' => 'application/json'])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.banner.0', 'The image is 4100×100 pixels — each side must be between 64 and 4000 pixels.');
+        // Not an image at all, and no file at all: plain words, never a bare field name.
+        $this->as($this->host)->post($url, ['banner' => $this->fakeFile('evil.png', 'image/png', '<?php system($_GET[1]);')], ['Accept' => 'application/json'])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.banner.0', 'The file is not a PNG, JPEG or WebP image.');
+        $this->as($this->host)->post($url, [], ['Accept' => 'application/json'])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.banner.0', 'No image was received. Choose a PNG, JPEG or WebP image and try again.');
+        // An interrupted upload is not a size problem.
+        $good = $this->png(200, 200);
+        $partial = new UploadedFile((string) $good->getRealPath(), 'logo.png', 'image/png', UPLOAD_ERR_PARTIAL, true);
+        $this->as($this->host)->post($url, ['banner' => $partial], ['Accept' => 'application/json'])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.banner.0', 'The upload was interrupted before the whole image arrived. Please try uploading it again.');
+        // A PNG whose header is fine but whose data is truncated: the decode failure names the format.
+        $bytes = (string) file_get_contents((string) $good->getRealPath());
+        $truncated = $this->fakeFile('logo.png', 'image/png', substr($bytes, 0, 60));
+        $this->as($this->host)->post($url, ['banner' => $truncated], ['Accept' => 'application/json'])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.banner.0', 'The PNG image could not be read — it may be damaged. Try a different file.');
+        $this->assertNull($this->event->fresh()->ticket_banner_path);
+        $this->assertSame([], Storage::disk('local')->allFiles());
+    }
+
+    /** H-I1: WebP is accepted where the server supports it, and the background path shares the messages. */
+    public function test_webp_banner_is_accepted_and_background_failures_name_the_problem(): void
+    {
+        $url = "/api/organizer/events/{$this->event->id}/ticket-theme/banner";
+        $this->as($this->host)->post($url, ['banner' => $this->webp(800, 400)], ['Accept' => 'application/json'])
+            ->assertCreated()->assertJsonPath('data.has_banner', true);
+        $this->assertMatchesRegularExpression('#^ticket-banners/'.$this->event->id.'/[A-Za-z0-9]{32}\\.webp$#', (string) $this->event->fresh()->ticket_banner_path);
+
+        $bg = "/api/admin/events/{$this->event->id}/ticket-theme/background";
+        $gif = $this->fakeFile('a.gif', 'image/gif', base64_decode('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'));
+        $this->as($this->admin)->post($bg, ['background' => $gif], ['Accept' => 'application/json'])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.background.0', 'The file is a GIF image — only PNG, JPEG and WebP are accepted.');
+        $this->as($this->admin)->post($bg, [], ['Accept' => 'application/json'])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.background.0', 'No image was received. Choose a PNG, JPEG or WebP image and try again.');
+    }
+
+    /** H-I1: the stored copy keeps the uploaded aspect ratio — scaled down, never cover-cropped. */
+    public function test_a_wide_banner_keeps_its_aspect_ratio_when_stored(): void
+    {
+        $this->as($this->host)->post("/api/organizer/events/{$this->event->id}/ticket-theme/banner", ['banner' => $this->png(2400, 600)], ['Accept' => 'application/json'])
+            ->assertCreated();
+        $path = (string) $this->event->fresh()->ticket_banner_path;
+        $info = @getimagesizefromstring((string) Storage::disk('local')->get($path));
+        $this->assertSame([1200, 300], [$info[0], $info[1]], '2400x600 scaled to the 1200 store width keeps 4:1, not cropped');
     }
 
     public function test_later_terms_edit_does_not_change_an_issued_tickets_terms(): void

@@ -109,7 +109,8 @@ class DashboardSyncTest extends TestCase
         [$event, $gate] = $this->publishedEvent($org);
         $staff = $this->user(Role::STAFF);
 
-        // The staff member opened this event's staff link (existing visibility rule; DECISION-1 stays open).
+        // The staff member opened this event's staff link (Brief H H-D1: an unaddressed request from plain
+        // /scanner reaches the inbox the same way; this one names the event).
         $this->as($staff)->postJson('/api/scanner/connect-requests', ['device_name' => 'Gate phone', 'event_id' => $event->id])->assertCreated();
         $inbox = $this->as($this->owner)->getJson('/api/organizer/connect-requests')->assertOk()->json('data');
         $admin = $this->as($this->super)->getJson('/api/admin/staff-connect-requests')->assertOk()->json('data');

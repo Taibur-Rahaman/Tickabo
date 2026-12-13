@@ -204,6 +204,76 @@ class PostPaymentRedirectTest extends TestCase
             ->assertSee('পেমেন্ট যাচাই করা হচ্ছে');
     }
 
+    /**
+     * H-C1: the GET browser return that FAILS PayStation status verification used to answer raw
+     * JSON 400 — the exact symptom item 40 was meant to kill. Tampering the trx_id hint makes
+     * the fake driver's re-query reject the callback, exactly as a bad live answer would.
+     */
+    public function test_verification_fail_get_redirects_to_checkout_not_json(): void
+    {
+        [$event, , $type] = $this->publishedEvent(capacity: 5);
+        [$order, $res] = $this->buyGuest($type, 2);
+        $back = $this->choose($res->json('data.payment.redirect_url'), 'pay');
+
+        // The provider said the payment succeeded, but our server-side re-query cannot confirm
+        // it (tampered trx_id): nothing is issued, and the browser goes back to checkout with
+        // a "could not be verified" message — never raw JSON 400.
+        parse_str((string) parse_url($back, PHP_URL_QUERY), $q);
+        $q['trx_id'] = 'FAKE-TAMPERED';
+        $tampered = (string) parse_url($back, PHP_URL_PATH).'?'.http_build_query($q);
+
+        $res = $this->get($tampered);
+        $this->assertRedirectTo($res, self::ORIGIN.'/events/'.$event->public_code.'/checkout?payment=unverified');
+        $this->assertSame(Order::STATUS_PENDING_PAYMENT, $order->fresh()->status);
+        $this->assertSame(0, Ticket::query()->count());
+
+        // The checkout page tells the customer the payment could not be verified — and, because
+        // the money may still have been taken, NOT to pay again before checking the lookup.
+        $this->get('/events/'.$event->public_code.'/checkout?payment=unverified')->assertOk()
+            ->assertSee('পেমেন্ট যাচাই করা যায়নি')
+            ->assertSee('আবার পেমেন্ট করবেন না');
+    }
+
+    public function test_verification_fail_get_without_a_known_order_redirects_to_lookup(): void
+    {
+        // No invoice the app recognises: there is no checkout to go back to, so the lookup page
+        // carries the "could not be verified" message instead of raw JSON.
+        $res = $this->get('/api/payments/fake/callback?status=Successful&invoice_number=OR-AAAAAAAAAA&trx_id=FAKE-XXXXXXXXXXXX');
+        $this->assertRedirectTo($res, self::ORIGIN.'/tickets/lookup?payment=unverified');
+
+        $this->get('/tickets/lookup?payment=unverified')->assertOk()
+            ->assertSee('পেমেন্ট যাচাই করা যায়নি');
+    }
+
+    public function test_unknown_driver_get_redirects_not_json(): void
+    {
+        [$event, , $type] = $this->publishedEvent(capacity: 5);
+        [$order] = $this->buyGuest($type, 1);
+
+        // With a recognisable order hint: back to that event's checkout.
+        $res = $this->get('/api/payments/nope/callback?invoice_number='.$order->public_code);
+        $this->assertRedirectTo($res, self::ORIGIN.'/events/'.$event->public_code.'/checkout?payment=unverified');
+
+        // With nothing recognisable: the lookup page, never a JSON 404.
+        $res = $this->get('/api/payments/nope/callback');
+        $this->assertRedirectTo($res, self::ORIGIN.'/tickets/lookup?payment=unverified');
+    }
+
+    public function test_verification_fail_post_still_answers_json_400(): void
+    {
+        // The machine-to-machine callback is unchanged: a rejected POST still answers JSON 400.
+        [, , $type] = $this->publishedEvent(capacity: 5);
+        [$order, $res] = $this->buyGuest($type, 1);
+        $back = $this->choose($res->json('data.payment.redirect_url'), 'pay');
+
+        parse_str((string) parse_url($back, PHP_URL_QUERY), $q);
+        $q['trx_id'] = 'FAKE-TAMPERED';
+        $res = $this->post((string) parse_url($back, PHP_URL_PATH), $q);
+        $res->assertStatus(400)->assertJson(['message' => 'Callback rejected.']);
+        $this->assertSame(Order::STATUS_PENDING_PAYMENT, $order->fresh()->status);
+        $this->assertSame(0, Ticket::query()->count());
+    }
+
     public function test_checkout_and_lookup_ignore_an_unknown_payment_notice(): void
     {
         [$event, , $type] = $this->publishedEvent(capacity: 5);

@@ -293,13 +293,15 @@ class OrganizerLandingTest extends TestCase
         $values = ['name' => 'Nadia Islam', 'email' => 'nadia@example.com', 'password' => self::PASSWORD];
         $this->postJson('/api/auth/register', $values)->assertCreated();
 
-        // Same email again: the API refuses generically, and the page says so without confirming the account exists.
+        // Same email again: the API names the duplicate plainly, and the page shows that
+        // message (Brief H item H-I2) without confirming anything else about the account.
         $refused = $this->postJson('/api/auth/register', $values)->assertStatus(422);
+        $this->assertSame('This email is already registered — sign in or reset your password.', $refused->json('message'));
         $shown = $this->submitThroughThePage($form, $values, ['status' => 422, 'json' => $refused->json()]);
         $this->assertFalse($shown['form_hidden']);
         $this->assertTrue($shown['done_hidden']);
-        $this->assertSame($form['data-msg-refused'], $shown['summary']);
-        $this->assertStringContainsString('থাকলে', $form['data-msg-refused'], 'conditional wording: "if an account exists"');
+        $this->assertSame($refused->json('message'), $shown['summary']);
+        $this->assertStringContainsString('আগেই অ্যাকাউন্ট খোলা হয়েছে', $form['data-msg-refused'], 'fallback wording: the email is already registered');
 
         // A password the API rejects is caught in the page first, and nothing is sent.
         $weak = $this->submitThroughThePage($form, ['password' => 'alllowercase12345'] + $values, ['status' => 201, 'json' => []]);

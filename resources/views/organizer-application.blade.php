@@ -52,6 +52,11 @@
                             <div id="statusReasonRow" hidden><dt>Review note</dt><dd id="statusReason"></dd></div>
                         </dl>
                         <p id="statusNote" class="muted small"></p>
+                        {{-- Brief H H-F2: approved applicants open the organizer panel from here, with
+                             their existing sign-in — no fresh Organizer-side sign-in is needed. --}}
+                        <div class="actions">
+                            <button id="openOrganizerBtn" class="btn primary" type="button" hidden>Open organizer dashboard</button>
+                        </div>
                     </div>
 
                     <form id="uploadForm" class="card stack apply-form" autocomplete="off" hidden>
@@ -80,7 +85,7 @@
                             <li>Send your ID proof on this page.</li>
                             <li>The Tickabo team checks it by hand and contacts you.</li>
                             <li>An admin approves your application and grants the organizer role.</li>
-                            <li>Sign in to the organizer panel with the same account and start listing events.</li>
+                            <li>Open the organizer panel from this page — no new sign-in is needed once you are approved — and start listing events.</li>
                         </ol>
                     </div>
                     <div class="card">

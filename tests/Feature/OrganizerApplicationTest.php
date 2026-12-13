@@ -111,7 +111,9 @@ class OrganizerApplicationTest extends TestCase
             ->assertJsonPath('data.0.id', $first->id)
             ->assertJsonPath('data.0.status', OrganizerApplication::STATUS_PENDING)
             ->assertJsonPath('data.1.status', OrganizerApplication::STATUS_REJECTED)
-            ->assertJsonPath('data.0.applicant.email', $this->applicant->email);
+            ->assertJsonPath('data.0.applicant.email', $this->applicant->email)
+            // Brief H item H-G: the list row carries the applicant's account UID the queue displays.
+            ->assertJsonPath('data.0.applicant.id', $this->applicant->id);
 
         foreach ([$this->applicant, $this->user(Role::ORGANIZER, $this->organizer()->id)] as $u) {
             $this->actingAs($u, 'sanctum')->getJson('/api/admin/organizer-applications')->assertForbidden();
@@ -135,6 +137,78 @@ class OrganizerApplicationTest extends TestCase
         $this->assertSame(OrganizerApplication::STATUS_APPROVED, $app->fresh()->status);
         $this->assertSame($this->superAdmin->id, $app->fresh()->reviewed_by);
         $this->assertTrue(AuditLog::query()->where('action', 'organizer.application.approved')->exists());
+    }
+
+    // ---------------------------------------------------------- H-I3 (OD-037)
+
+    private function applicationWithoutProof(): OrganizerApplication
+    {
+        return OrganizerApplication::create([
+            'user_id' => $this->applicant->id,
+            'document_type' => OrganizerApplication::DOCUMENT_TYPE_NOT_SUBMITTED,
+            'document_path' => null,
+            'status' => OrganizerApplication::STATUS_PENDING,
+        ]);
+    }
+
+    public function test_approve_without_id_proof_is_blocked_with_a_clear_error(): void
+    {
+        $app = $this->applicationWithoutProof();
+        $this->actingAs($this->superAdmin, 'sanctum')
+            ->postJson("/api/admin/organizer-applications/{$app->id}/approve", [])
+            ->assertStatus(422)
+            ->assertJsonPath('errors.organizer_application.0', 'ID proof required before approval.');
+        // Nothing was created and the application is still pending for the proof to arrive.
+        $this->assertSame(OrganizerApplication::STATUS_PENDING, $app->fresh()->status);
+        $this->assertNull($app->fresh()->reviewed_by);
+        $this->assertSame(0, Organizer::query()->count());
+        $this->assertFalse(UserRoleAssignment::query()->where('user_id', $this->applicant->id)
+            ->whereHas('role', fn ($q) => $q->where('key', Role::ORGANIZER))->exists());
+        $this->assertFalse(AuditLog::query()->where('action', 'organizer.application.approved')->exists());
+    }
+
+    public function test_approve_with_a_document_type_but_no_file_is_blocked(): void
+    {
+        $app = OrganizerApplication::create([
+            'user_id' => $this->applicant->id,
+            'document_type' => 'nid',
+            'document_path' => null,
+            'status' => OrganizerApplication::STATUS_PENDING,
+        ]);
+        $this->actingAs($this->superAdmin, 'sanctum')
+            ->postJson("/api/admin/organizer-applications/{$app->id}/approve", [])
+            ->assertStatus(422)
+            ->assertJsonPath('errors.organizer_application.0', 'ID proof required before approval.');
+        $this->assertSame(OrganizerApplication::STATUS_PENDING, $app->fresh()->status);
+        $this->assertSame(0, Organizer::query()->count());
+    }
+
+    public function test_approve_after_the_applicant_attaches_id_proof_works(): void
+    {
+        $app = $this->applicationWithoutProof();
+        $this->actingAs($this->applicant, 'sanctum')->postJson('/api/organizer-applications', [
+            'document_type' => 'nid',
+            'document' => $this->pdf(),
+        ])->assertOk()->assertJsonPath('data.document_type', 'nid');
+        $this->assertTrue($app->fresh()->hasIdProof());
+
+        $this->actingAs($this->superAdmin, 'sanctum')
+            ->postJson("/api/admin/organizer-applications/{$app->id}/approve", [])
+            ->assertOk()
+            ->assertJsonPath('data.status', OrganizerApplication::STATUS_APPROVED);
+        $this->assertSame(1, Organizer::query()->count());
+        $this->assertTrue(UserRoleAssignment::query()->where('user_id', $this->applicant->id)
+            ->whereHas('role', fn ($q) => $q->where('key', Role::ORGANIZER))->exists());
+    }
+
+    public function test_reject_without_id_proof_is_still_allowed(): void
+    {
+        $app = $this->applicationWithoutProof();
+        $this->actingAs($this->superAdmin, 'sanctum')
+            ->postJson("/api/admin/organizer-applications/{$app->id}/reject", ['reason' => 'No ID proof attached.'])
+            ->assertOk()
+            ->assertJsonPath('data.status', OrganizerApplication::STATUS_REJECTED);
+        $this->assertSame(0, Organizer::query()->count());
     }
 
     public function test_reject_requires_a_reason_and_grants_no_role(): void

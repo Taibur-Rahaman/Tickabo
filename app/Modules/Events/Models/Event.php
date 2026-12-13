@@ -7,6 +7,7 @@ use App\Modules\Inventory\Models\TicketType;
 use App\Support\PublicCode;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
@@ -28,7 +29,9 @@ class Event extends Model
 
     protected $attributes = ['status' => self::STATUS_DRAFT, 'timezone' => 'Asia/Dhaka', 'validation_grace_minutes' => self::DEFAULT_VALIDATION_GRACE_MINUTES];
 
-    protected $fillable = ['organizer_id', 'title', 'venue', 'timezone', 'starts_at', 'ends_at', 'validation_grace_minutes', 'status', 'created_by', 'category',
+    protected $fillable = ['organizer_id', 'title', 'description', 'venue', 'timezone', 'starts_at', 'ends_at', 'validation_grace_minutes', 'status', 'created_by', 'category',
+        // Brief H, H-B1: header lines overlaid on the ticket artwork (season / tagline / artists).
+        'season_line', 'tagline', 'artists_line',
         // Brief F point 16: per-event platform-fee discount (admin only, never public). Null on both = default 10%.
         'platform_fee_percent_override', 'platform_fee_discount_amount_minor'];
 
@@ -50,6 +53,12 @@ class Event extends Model
             // Always server-generated; never accepted from a request.
             $event->public_code = PublicCode::unique('EV', 6, fn ($c) => static::query()->where('public_code', $c)->exists());
         });
+    }
+
+    /** The organizer that owns this event (organizers table: name + status only — no bio/contact stored). */
+    public function organizer(): BelongsTo
+    {
+        return $this->belongsTo(\App\Modules\Identity\Models\Organizer::class, 'organizer_id');
     }
 
     public function gates(): HasMany

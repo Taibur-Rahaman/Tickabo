@@ -21,6 +21,8 @@
             <p class="co-alert" role="alert">আপনার পেমেন্ট যাচাই করা হচ্ছে। অর্ডার কোড আর ইমেইল দিয়ে অবস্থা দেখুন।</p>
         @elseif (($payment ?? null) === 'unknown')
             <p class="co-alert" role="alert">এই পেমেন্টের অর্ডার খুঁজে পাওয়া যায়নি। অর্ডার কোড আর ইমেইল দিয়ে আবার দেখুন।</p>
+        @elseif (($payment ?? null) === 'unverified')
+            <p class="co-alert" role="alert">পেমেন্ট যাচাই করা যায়নি। অর্ডার কোড আর ইমেইল দিয়ে টিকিটের অবস্থা দেখুন — টাকা কেটে থাকলে আবার পেমেন্ট করবেন না।</p>
         @endif
         <form class="co-panel" id="lk-form" novalidate data-api="{{ $apiBase }}">
             <h1 class="co-title">আপনার টিকিট খুঁজুন</h1>

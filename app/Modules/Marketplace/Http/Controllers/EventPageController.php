@@ -24,7 +24,7 @@ final class EventPageController
     public function __invoke(string $publicCode): Response
     {
         abort_unless(PublicCode::isValid('EV', 6, $publicCode), 404);
-        $event = Event::query()->where('public_code', $publicCode)->where('status', Event::STATUS_PUBLISHED)->firstOrFail();
+        $event = Event::query()->with('organizer')->where('public_code', $publicCode)->where('status', Event::STATUS_PUBLISHED)->firstOrFail();
 
         $types = TicketType::query()->where('event_id', $event->id)
             ->where('status', TicketType::STATUS_ON_SALE)->orderBy('price_minor')->orderBy('id')->get();

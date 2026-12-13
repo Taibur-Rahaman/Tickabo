@@ -108,6 +108,9 @@ class OrganizerApplicationPagesTest extends TestCase
         $html = $this->panelPage('/admin/organizer-applications', $this->user(Role::SUPER_ADMIN))->assertOk()->getContent();
         $this->assertStringContainsString('<meta name="tickabo-session" content="signed-in">', $html);
         $this->assertStringContainsString('id="queueTable"', $html);
+        // Brief H item H-G: the queue header carries a UID column; the rows themselves are
+        // rendered by the script from the API, so the shell holds the header only, no UUIDs.
+        $this->assertStringContainsString('<th>UID</th>', $html);
         $this->assertStringContainsString('/applicant-assets/organizer-application-queue.js', $html);
         $this->assertStringContainsString('/applicant-assets/organizer-application-queue.css', $html);
         $this->assertDoesNotMatchRegularExpression('#<script(?![^>]*\bsrc=)[^>]*>#i', $html, 'no inline scripts (CSP)');
@@ -116,6 +119,10 @@ class OrganizerApplicationPagesTest extends TestCase
         $this->assertStringNotContainsString('sessionStorage', $js);
         $this->assertStringContainsString('/admin/organizer-applications', $js);
         $this->assertStringContainsString("'/document'", $js);
+        // Brief H item H-G: every row renders the applicant's account UID in the UID column.
+        $this->assertStringContainsString('app.applicant.id', $js);
+        $this->assertStringContainsString("'uid'", $js);
+        $this->assertStringContainsString('td.colSpan = 7;', $js);
         $this->assertDoesNotMatchRegularExpression('#https?://#', $js, 'no external URLs in the script');
     }
 

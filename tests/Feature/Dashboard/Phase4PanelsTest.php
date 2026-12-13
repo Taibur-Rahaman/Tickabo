@@ -77,6 +77,22 @@ class Phase4PanelsTest extends TestCase
         $this->assertStringContainsString('S.isAdmin = AREA === \'admin\'', $js, 'the API follows the placement, not the role');
     }
 
+    // Brief H, H-H1: the Studio "Coming Soon" note used to claim T&C editing was "not built yet" — but the
+    // admin-only T&C editor (PUT /api/admin/events/{event}/ticket-terms) has existed since Phase 6. The note
+    // must list only what really is unbuilt (test PDF download, template versions), on both consoles.
+    public function test_studio_coming_soon_note_no_longer_claims_terms_editing_is_unbuilt(): void
+    {
+        $admin = $this->panelPage('/admin', $this->user(Role::SUPER_ADMIN))->assertOk()->getContent();
+        $this->assertStringNotContainsString('T&C editing are not built yet', $admin);
+        $this->assertStringContainsString('Test PDF download and template versions are not built yet', $admin);
+
+        $org = $this->organizer();
+        $owner = $this->user(Role::ORGANIZER, $org->id);
+        $organizer = $this->panelPage('/organizer', $owner)->assertOk()->getContent();
+        $this->assertStringNotContainsString('T&C editing are not built yet', $organizer);
+        $this->assertStringContainsString('Test PDF download and template versions are not built yet', $organizer);
+    }
+
     // ------------------------------------------------------------------ organizer dashboard
 
     public function test_organizer_dashboard_has_the_sample_pages_wizard_artwork_and_an_answering_inbox(): void

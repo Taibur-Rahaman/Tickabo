@@ -118,8 +118,11 @@ final class GuestCheckoutPageController
             'no_payment' => ! $over && $buyable !== [] && $pickable === [],
             'gateways' => $offered,
             'can_pay' => $canPay,
-            // §P: a failed payment returns the customer here; only this exact value ever shows a notice.
-            'payment' => $request->query('payment') === 'failed' ? 'failed' : null,
+            // §P: a failed payment returns the customer here; only these exact values ever show a notice.
+            // H-C1: 'unverified' is a return whose payment could NOT be verified (status re-query
+            // failed) — the money may still have been taken, so the message says NOT to pay again
+            // before checking the ticket lookup.
+            'payment' => in_array($request->query('payment'), ['failed', 'unverified'], true) ? $request->query('payment') : null,
         ]);
     }
 
@@ -128,9 +131,10 @@ final class GuestCheckoutPageController
         // Only a well-formed order code is echoed back (from the ticket email's link). The email is never in a URL.
         $code = strtoupper(trim((string) $request->query('code', '')));
         // §P: the post-payment redirect lands here with a notice (paid / review / unknown).
+        // H-C1: 'unverified' is a return whose payment could not be verified — same rule.
         // Only these exact values ever show one; anything else is ignored.
         $payment = $request->query('payment');
-        $payment = in_array($payment, ['paid', 'review', 'unknown'], true) ? $payment : null;
+        $payment = in_array($payment, ['paid', 'review', 'unknown', 'unverified'], true) ? $payment : null;
 
         return $this->page('marketplace.lookup', [
             'title' => 'আপনার টিকিট খুঁজুন | Tickabo',

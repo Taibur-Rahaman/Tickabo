@@ -80,7 +80,7 @@ return [
     'sections' => [
         'featured' => ['label' => 'Featured events slider', 'default' => true],
         'upcoming' => ['label' => 'Upcoming events (the card grid)', 'default' => true],
-        'hero_art' => ['label' => 'Hero picture (the featured event\'s 1400×560 artwork beside the search)', 'default' => true],
+        'hero_art' => ['label' => 'Hero picture (the site\'s own 1400×560 picture beside the search — never a featured event\'s artwork)', 'default' => true],
     ],
 
     'featured' => [

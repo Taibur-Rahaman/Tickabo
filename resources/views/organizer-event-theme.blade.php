@@ -201,47 +201,81 @@
 
         <div class="layout">
             <div class="panels-col" id="editPanel" hidden>
-                {{-- Panel 1 — Event & category: which ticket is being edited. Events are opened in the
-                     Create Event wizard, not here; categories are this event's own ticket types. --}}
-                <div class="panel">
-                    <h2>Event &amp; category — which ticket you are editing</h2>
-                    <label class="catbar-field">Event
-                        <select id="eventSelectEdit" class="input" aria-label="Event to edit">
-                            <option value="__sample">Sample Fest (practice)</option>
-                            @foreach($initialEvents ?? [] as $ev)
-                                <option value="{{ $ev['id'] }}" @selected($ev['id'] === $eventId)>{{ $ev['title'] }}{{ ($ev['status'] ?? '') === 'draft' ? ' (draft)' : '' }}</option>
-                            @endforeach
-                        </select>
-                    </label>
-                    <p class="hint">Only your own open events are listed here — never another organizer's event.</p>
-                    <label class="catbar-field" style="margin-top:12px">Category
-                        <select id="saveClass" class="input" aria-label="Ticket category">
-                            @forelse($initialClasses ?? [] as $cls)
-                                <option @selected($cls === 'General')>{{ $cls }}</option>
-                            @empty
-                                <option>General</option>
-                            @endforelse
-                        </select>
-                    </label>
-                    <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
-                        <button type="button" class="btn" id="exitEditBtn">Back to preview</button>
+                {{-- Brief H-A1 v2: the mandatory block sits at the top of the editor and is ALWAYS
+                     VISIBLE. Flow (owner rule): FIRST pick the ticket category (Step 1), THEN pick
+                     one of the 5 template presets (Step 2) — the design applies to the preview for
+                     that category. The header image and footer image complete the mandatory three.
+                     All other options moved as-is into the Advanced folders below (one folder open
+                     at a time). --}}
+                <div id="mandatoryStudio">
+                    {{-- Step 1 — the ticket category, moved out of the collapsed Advanced folder
+                         (H-A1 v2, A1-2): the category is step 1 of the normal flow, so it sits
+                         here, always visible. Controls moved as-is from Panel 1; nothing removed. --}}
+                    <div class="panel" id="mandatoryCategory">
+                        <h2>Step 1 — Event &amp; category</h2>
+                        <p class="hint">Pick the ticket category first — the design you pick below applies to it.</p>
+                        <label class="catbar-field">Event
+                            <select id="eventSelectEdit" class="input" aria-label="Event to edit">
+                                <option value="__sample">Sample Fest (practice)</option>
+                                @foreach($initialEvents ?? [] as $ev)
+                                    <option value="{{ $ev['id'] }}" @selected($ev['id'] === $eventId)>{{ $ev['title'] }}{{ ($ev['status'] ?? '') === 'draft' ? ' (draft)' : '' }}</option>
+                                @endforeach
+                            </select>
+                        </label>
+                        <p class="hint">Only your own open events are listed here — never another organizer's event.</p>
+                        <label class="catbar-field" style="margin-top:12px">Category
+                            <select id="saveClass" class="input" aria-label="Ticket category">
+                                @forelse($initialClasses ?? [] as $cls)
+                                    <option @selected($cls === 'General')>{{ $cls }}</option>
+                                @empty
+                                    <option>General</option>
+                                @endforelse
+                            </select>
+                        </label>
+                        <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
+                            <button type="button" class="btn" id="exitEditBtn">Back to preview</button>
+                        </div>
+                        <div id="currentTheme" class="muted small"></div>
+                        <label class="catbar-field" style="margin-top:12px">New category name
+                            <input id="saveClassCustom" class="input" type="text" maxlength="100" placeholder="e.g. Student, Gold, Backstage" aria-label="Custom category name" autocomplete="off">
+                        </label>
+                        <div style="margin-top:8px"><button id="addClassBtn" class="btn" type="button">Edit this category</button></div>
+                        <p class="hint">Each category keeps its own saved design — General, VIP, VVIP, Premium and your own. A design applies to tickets whose ticket type has that name.</p>
+                        <ul id="classList" class="class-list small"></ul>
                     </div>
-                    <div id="currentTheme" class="muted small"></div>
-                    <label class="catbar-field" style="margin-top:12px">New category name
-                        <input id="saveClassCustom" class="input" type="text" maxlength="100" placeholder="e.g. Student, Gold, Backstage" aria-label="Custom category name" autocomplete="off">
-                    </label>
-                    <div style="margin-top:8px"><button id="addClassBtn" class="btn" type="button">Edit this category</button></div>
-                    <p class="hint">Each category keeps its own saved design — General, VIP, VVIP, Premium and your own. A design applies to tickets whose ticket type has that name.</p>
-                    <ul id="classList" class="class-list small"></ul>
+                    <div class="panel">
+                        <h2>Step 2 — Pick a template — 1 of 5</h2>
+                        <p class="hint">First pick the ticket category above, then pick one of the 5 templates — the design applies to the preview for that category.</p>
+                        <div id="themeGrid">
+                            <div class="themes" id="themeBtns"></div>
+                        </div>
+                    </div>
+                    <div class="panel">
+                        <h2>Header image</h2>
+                        <div class="preset-row" id="headerPresets" role="group" aria-label="Header artwork"></div>
+                        <label class="file-btn">Upload a header image<input type="file" id="headFile" accept="image/png,image/jpeg,image/webp"></label>
+                        <button type="button" class="btn" id="headReset" style="margin-left:8px">Back to the built-in art</button>
+                        <p class="hint">PNG, JPEG or WebP, up to 3 MB. The header shows the middle of the image, cropped to a wide banner — a wide image works best.</p>
+                        <p class="hint" id="headState">The ticket's own built-in art is in the header — no header image is set.</p>
+                    </div>
+                    <div class="panel">
+                        <h2>Footer image</h2>
+                        <div id="artworkSlots" class="stack wide"></div>
+                        <p class="hint">Footer strip and promo poster artwork.</p>
+                    </div>
                 </div>
 
-                {{-- Panel 2 — Page customise: the layered model. Layer 1 is one full-page background
-                     image; over it sits a low-opacity glass layer; the header artwork is independent;
-                     shapes and info containers sit on top; the QR comes from the server. --}}
-                <div class="panel" id="customizePanel">
-                    <h2>Page customise</h2>
+                {{-- Advanced (Brief H-A1): every other option lives in a folder below, hidden by
+                     default, one folder open at a time — opening one closes the others (event-theme.js).
+                     The controls inside are the current ones, moved as-is; nothing was removed. The
+                     layered model is unchanged: layer 1 is one full-page background image; over it
+                     sits a low-opacity glass layer; the header artwork is independent; shapes and
+                     info containers sit on top; the QR comes from the server. --}}
+                <h2 class="adv-title">Advanced — Page customise</h2>
+                <p class="hint adv-hint">Advanced options stay folded away — open one folder at a time. Only the folder you open shows its options.</p>
 
-                    <h2 style="margin-top:4px">01 — Page Background</h2>
+                <details class="adv-section" id="advBackground">
+                    <summary>01 — Page Background</summary>
                     <div class="org-preview" id="orgPreviewBox">
                         <img id="orgPreview" src="" alt="Current page background" hidden>
                         <div class="org-preview-empty" id="orgPreviewEmpty">No background image yet</div>
@@ -250,21 +284,40 @@
                     <div class="preset-row" id="bgPresets" role="group" aria-label="Background images"></div>
                     <label class="dropzone" id="bgDropZone">
                         <strong>Upload a new background image</strong>
-                        <span>Click to choose an image, or drag &amp; drop it here. The upload changes the page background only — never the ticket design.</span>
+                        <span>Click to choose an image, or drag &amp; drop it here. The upload changes the page background only — never the ticket design. PNG, JPEG or WebP, up to 3 MB.</span>
                         <input type="file" id="bgFile" accept="image/png,image/jpeg,image/webp">
                     </label>
                     <div style="margin-top:10px">
-                        <button type="button" class="btn" id="bgReset">Back to the default background</button>
+                        <button type="button" class="btn" id="bgReset">Use Purple Night background</button>
                         <button type="button" class="btn" id="bgClear">Show without a background</button>
                     </div>
                     <p class="hint"><span id="bgState">No page background — only the ticket's own design is shown.</span></p>
 
-                    <h2 style="margin-top:18px">02 — Theme &amp; Glass Effect</h2>
-                    {{-- The theme-preset grid keeps its id="themeGrid" container (the preset buttons render into #themeBtns). --}}
-                    <div id="themeGrid">
-                        <div class="themes" id="themeBtns"></div>
+                    <h3 class="adv-sub">Image fitting</h3>
+                    <div class="seg" id="fitSeg">
+                        <button type="button" data-fit="cover" aria-pressed="true">Crop</button>
+                        <button type="button" data-fit="contain" aria-pressed="false">Fit</button>
+                        <button type="button" data-fit="stretch" aria-pressed="false">Stretch</button>
                     </div>
-                    <h2 style="margin-top:16px;font-size:13.5px">Custom theme — build your own</h2>
+                    <label class="catbar-field" style="margin-top:12px">Background position
+                        <select id="backgroundPosition" class="input" aria-label="Background position">
+                            <option value="center">Centre</option>
+                            <option value="top">Top</option>
+                            <option value="bottom">Bottom</option>
+                        </select>
+                    </label>
+                </details>
+
+                <details class="adv-section" id="advTheme">
+                    <summary>02 — Theme &amp; Glass Effect</summary>
+                    <label style="display:block;font-size:13.5px;font-weight:700;margin-top:4px">Glass opacity — <span id="glassValue">10%</span></label>
+                    <input type="range" id="glassOpacity" class="range" min="0" max="40" step="1" value="10" aria-label="Glass opacity">
+                    <p class="hint">A translucent veil over the page background — 0% shows the background fully, higher washes it out.</p>
+                </details>
+
+                <details class="adv-section" id="advColours">
+                    <summary>Colours — build your own theme</summary>
+                    <h3 class="adv-sub">Custom theme — build your own</h3>
                     <div class="themes" id="customThemes" style="margin-top:10px"></div>
                     <p class="hint" id="customEmpty">No custom theme built yet — set the colours below and press Apply, and the theme joins this list.</p>
                     <form id="customForm" class="custom-grid" autocomplete="off">
@@ -292,11 +345,38 @@
                         <button class="btn primary span2" type="submit" @if($isOrganizer) disabled @endif>Apply custom theme</button>
                     </form>
                     <p class="headtone-note" id="ctState" role="status"></p>
+                </details>
 
-                    <label style="display:block;font-size:13.5px;font-weight:700;margin-top:16px">Glass opacity — <span id="glassValue">10%</span></label>
-                    <input type="range" id="glassOpacity" class="range" min="0" max="40" step="1" value="10" aria-label="Glass opacity">
+                <details class="adv-section" id="advHeader">
+                    <summary>03 — Header Artwork</summary>
+                    <h3 class="adv-sub">Header text tone</h3>
+                    <div class="seg" id="headToneSeg">
+                        <button type="button" data-htone="auto" aria-pressed="true">Auto</button>
+                        <button type="button" data-htone="light" aria-pressed="false">Light text</button>
+                        <button type="button" data-htone="dark" aria-pressed="false">Dark text</button>
+                    </div>
+                    <p class="headtone-note" id="headToneState" role="status">Auto reads the header artwork and picks the text that reads on it.</p>
+                    <label class="catbar-field" style="margin-top:12px">Header position
+                        <select id="headerPosition" class="input" aria-label="Header position">
+                            <option value="center">Centre</option>
+                            <option value="top">Top</option>
+                        </select>
+                    </label>
+                </details>
 
-                    <h2 style="margin-top:16px;font-size:13.5px">Text colour</h2>
+                <details class="adv-section" id="advPage">
+                    <summary>04 — Page Size</summary>
+                    <div class="seg" id="pageSeg">
+                        <button type="button" data-page="A4" aria-pressed="true">A4</button>
+                        <button type="button" data-page="A3" aria-pressed="false">A3</button>
+                        <button type="button" data-page="Legal" aria-pressed="false">Legal</button>
+                    </div>
+                    <p class="headtone-note" id="pageState">Page size: A4 (210 × 297 mm)</p>
+                </details>
+
+                <details class="adv-section" id="advText">
+                    <summary>Text</summary>
+                    <h3 class="adv-sub">Text colour</h3>
                     <div class="seg" id="textToneSeg">
                         <button type="button" data-ttone="auto" aria-pressed="true">Auto</button>
                         <button type="button" data-ttone="white" aria-pressed="false">White</button>
@@ -304,51 +384,7 @@
                     </div>
                     <p class="headtone-note" id="guardState" role="status"></p>
                     <p id="resolvedText" class="muted small"></p>
-
-                    <h2 style="margin-top:16px;font-size:13.5px">Header text tone</h2>
-                    <div class="seg" id="headToneSeg">
-                        <button type="button" data-htone="auto" aria-pressed="true">Auto</button>
-                        <button type="button" data-htone="light" aria-pressed="false">Light text</button>
-                        <button type="button" data-htone="dark" aria-pressed="false">Dark text</button>
-                    </div>
-                    <p class="headtone-note" id="headToneState" role="status">Auto reads the header artwork and picks the text that reads on it.</p>
-
-                    <h2 style="margin-top:18px">03 — Header Artwork</h2>
-                    <div class="preset-row" id="headerPresets" role="group" aria-label="Header artwork"></div>
-                    <label class="file-btn">Upload a header image<input type="file" id="headFile" accept="image/png,image/jpeg,image/webp"></label>
-                    <button type="button" class="btn" id="headReset" style="margin-left:8px">Back to the built-in art</button>
-                    <p class="hint" id="headState">The ticket's own built-in art is in the header — no header image is set.</p>
-
-                    <h2 style="margin-top:16px;font-size:13.5px">Image fitting</h2>
-                    <div class="seg" id="fitSeg">
-                        <button type="button" data-fit="cover" aria-pressed="true">Crop</button>
-                        <button type="button" data-fit="contain" aria-pressed="false">Fit</button>
-                        <button type="button" data-fit="stretch" aria-pressed="false">Stretch</button>
-                    </div>
-                    <label class="catbar-field" style="margin-top:12px">Background position
-                        <select id="backgroundPosition" class="input" aria-label="Background position">
-                            <option value="center">Centre</option>
-                            <option value="top">Top</option>
-                            <option value="bottom">Bottom</option>
-                        </select>
-                    </label>
-                    <label class="catbar-field" style="margin-top:8px">Header position
-                        <select id="headerPosition" class="input" aria-label="Header position">
-                            <option value="center">Centre</option>
-                            <option value="top">Top</option>
-                        </select>
-                    </label>
-                    <h2 style="margin-top:16px;font-size:13.5px">Footer &amp; promo artwork</h2>
-                    <div id="artworkSlots" class="stack wide"></div>
-
-                    <h2 style="margin-top:18px">04 — Page Size</h2>
-                    <div class="seg" id="pageSeg">
-                        <button type="button" data-page="A4" aria-pressed="true">A4</button>
-                        <button type="button" data-page="A3" aria-pressed="false">A3</button>
-                        <button type="button" data-page="Legal" aria-pressed="false">Legal</button>
-                    </div>
-                    <p class="headtone-note" id="pageState">Page size: A4 (210 × 297 mm)</p>
-                </div>
+                </details>
 
                 {{-- Panel 3 — Ticket info: what the ticket shows. The fields below edit the PREVIEW only —
                      they change the sample ticket shown here, never a real ticket and never the event. A real
@@ -357,8 +393,8 @@
                      fields — the demo overlays them on the artwork. A real ticket has no such data on the
                      event, so it omits those lines; the ticket has no separate Ticket No. either — the
                      Ticket ID is its number. --}}
-                <div class="panel">
-                    <h2>Ticket info — type and the preview changes</h2>
+                <details class="adv-section" id="advLines">
+                    <summary>Lines — Ticket info — type and the preview changes</summary>
                     <label class="catbar-field">Event
                         <select id="infoEventSelect" class="input" aria-label="Event shown in the preview">
                             <option value="__sample">Sample Fest (practice)</option>
@@ -397,11 +433,11 @@
                         </label>
                     </div>
                     <p class="hint">Preview only — typing here changes the sample ticket in the preview, not a real ticket and not the event. Gate number, gate opening time and venue come from the event automatically.</p>
-                </div>
+                </details>
 
                 {{-- Panel 4 — 05 Print & save. --}}
-                <div class="panel">
-                    <h2>05 — Print &amp; Save</h2>
+                <details class="adv-section" id="advPrint">
+                    <summary>05 — Print &amp; Save</summary>
                     <div class="builder-actions">
                         <button id="fullPreviewBtn" class="btn" type="button">Open full-page preview</button>
                         <button id="printBtn" class="btn" type="button">Print preview</button>
@@ -413,15 +449,30 @@
                     <div id="savedList"></div>
                     <button type="button" class="btn" id="copyCfgBtn" style="margin-top:12px">Copy template configuration</button>
                     <p class="headtone-note" id="copyState" role="status"></p>
-                </div>
+                </details>
 
+                <details class="adv-section" id="advTerms" @if($isOrganizer) hidden @endif>
+                    <summary>Terms &amp; Conditions</summary>
                 <section id="termsBox" hidden>
-                    <h3>Terms &amp; Conditions (admin only)</h3>
+                    <h3>Edit the terms</h3>
                     <p class="muted small">One term per line, printed on every ticket of this event. Empty = the standard terms.</p>
                     <textarea id="termsText" class="input terms-text" rows="10" maxlength="5000" aria-label="Terms and conditions"></textarea>
                     <button id="termsStandardBtn" class="btn" type="button">Fill in the standard terms</button>
                     <button id="termsSaveBtn" class="btn primary" type="button">Save terms</button>
                 </section>
+                </details>
+
+                {{-- Brief H-A1 v2, A1-4: the organizer never sees a Save button, so the organizer
+                     must not see the Save text either — the whole bottom-save panel is admin-only.
+                     The organizer gets the preview-only line instead. --}}
+                @unless($isOrganizer)
+                <div class="panel bottom-save">
+                    <button id="saveDesignBottom" class="btn primary bottom-save-btn" type="button">Save template for this category</button>
+                    <p class="muted small">Saves this design for the category picked above. Tickets sold from now on use this design; tickets already sold keep the design they were sold with.</p>
+                </div>
+                @else
+                <p class="muted small">Preview only — ask the Tickabo team to save a design.</p>
+                @endunless
             </div>
 
             <div class="stage-col">

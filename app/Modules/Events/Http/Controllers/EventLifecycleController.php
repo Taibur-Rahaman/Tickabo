@@ -19,6 +19,9 @@ final class EventLifecycleController
         $model = $this->access->event($request->user(), $event, 'events.update', 'event.update');
         $data = $request->validate([
             'title' => ['sometimes', 'required', 'string', 'max:200'],
+            // Brief H, H-F1b: the event description; null clears it. Optional — an event never
+            // fails validation for lacking a description.
+            'description' => ['sometimes', 'nullable', 'string', 'max:5000'],
             'venue' => ['sometimes', 'nullable', 'string', 'max:200'],
             'timezone' => ['sometimes', 'required', 'timezone:all'],
             'starts_at' => ['sometimes', 'required', 'date'],
@@ -61,6 +64,8 @@ final class EventLifecycleController
             'public_code' => $e->public_code,
             'organizer_id' => $e->organizer_id,
             'title' => $e->title,
+            // Brief H, H-F1b: the stored description (null when none).
+            'description' => $e->description,
             'venue' => $e->venue,
             'timezone' => $e->timezone,
             'starts_at' => $e->starts_at?->toIso8601ZuluString(),

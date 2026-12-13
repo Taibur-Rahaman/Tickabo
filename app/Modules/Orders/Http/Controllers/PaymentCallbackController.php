@@ -10,6 +10,7 @@ use App\Modules\Orders\Payments\InvalidPaymentCallback;
 use App\Modules\Orders\Payments\PaymentGatewayManager;
 use App\Modules\Orders\Payments\VerifiedPaymentEvent;
 use App\Modules\Orders\Services\PaymentService;
+use App\Support\PublicCode;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -43,6 +44,12 @@ final class PaymentCallbackController
         if (! $this->gateways->has($name)) {
             $this->audit->record('payment.callback_rejected', 'denied', null, 'payment', null, ['reason' => 'unknown_driver', 'driver' => substr($name, 0, 30)]);
 
+            // H-C1: a BROWSER GET must never see raw JSON — not even for an unknown driver.
+            // A JSON client (POST, or a GET that asks for JSON) still gets the JSON error.
+            if ($request->isMethod('get') && ! $request->expectsJson()) {
+                return $this->redirectForRejectedBrowser($request);
+            }
+
             return response()->json(['message' => 'Not found.'], 404);
         }
 
@@ -53,6 +60,14 @@ final class PaymentCallbackController
             }
         } catch (InvalidPaymentCallback $e) {
             $this->audit->record('payment.callback_rejected', 'denied', null, 'payment', null, ['reason' => $e->getMessage(), 'driver' => $name]);
+
+            // H-C1: the GET browser return that fails PayStation status verification used to
+            // answer raw JSON 400 — the exact symptom item 40 was meant to kill. The machine
+            // callback (POST, or a GET that asks for JSON) still answers JSON 400, as before;
+            // the browser is redirected.
+            if ($request->isMethod('get') && ! $request->expectsJson()) {
+                return $this->redirectForRejectedBrowser($request);
+            }
 
             return response()->json(['message' => 'Callback rejected.'], 400);
         }
@@ -131,14 +146,43 @@ final class PaymentCallbackController
         return $notice !== null ? $url.'&payment='.$notice : $url;
     }
 
-    private function checkoutUrl(Order $order): string
+    /**
+     * Where a REJECTED browser return goes (unknown driver, or verification failed before any
+     * payment was applied). Nothing was issued and nothing about the payment can be trusted —
+     * but the browser still gets a real page with a clear message, never raw JSON (§P, H-C1).
+     * The invoice_number hint is used ONLY to pick which public page to send the customer to
+     * (the checkout of the event they were buying from); it decides nothing about the payment
+     * itself — the server-side re-query stays the only authority. No order resolvable: the
+     * lookup page, where the customer can check with their own code + email.
+     */
+    private function redirectForRejectedBrowser(Request $request): RedirectResponse
+    {
+        $order = $this->orderFromHint($request);
+        if ($order === null) {
+            return redirect()->to($this->appUrl('/tickets/lookup?payment=unverified'));
+        }
+
+        return redirect()->to($this->checkoutUrl($order, 'unverified'));
+    }
+
+    private function orderFromHint(Request $request): ?Order
+    {
+        $invoice = $request->input('invoice_number');
+        if (! is_string($invoice) || ! PublicCode::isValid('OR', 10, $invoice)) {
+            return null;
+        }
+
+        return Order::query()->where('public_code', $invoice)->first();
+    }
+
+    private function checkoutUrl(Order $order, string $notice = 'failed'): string
     {
         $event = Event::query()->find($order->event_id);
         if ($event === null) {
-            return $this->appUrl('/tickets/lookup?code='.$order->public_code);
+            return $this->appUrl('/tickets/lookup?code='.$order->public_code.'&payment='.$notice);
         }
 
-        return $this->appUrl('/events/'.$event->public_code.'/checkout?payment=failed');
+        return $this->appUrl('/events/'.$event->public_code.'/checkout?payment='.$notice);
     }
 
     private function appUrl(string $path): string

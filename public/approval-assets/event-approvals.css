@@ -8,6 +8,8 @@
 .status-rejected { color: var(--bad); font-weight: 700; }
 .decision { display: grid; gap: 8px; padding: 10px 0; }
 .decision .input { width: 100%; max-width: 560px; }
+/* Brief H item H-G: the UID column — the event's public code, monospace so it scans. */
+.uid { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .8rem; word-break: break-all; }
 .card { padding: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; display: grid; gap: 6px; max-width: 640px; }
 .card .row { display: flex; gap: 8px; }
 .card .row b { min-width: 140px; }

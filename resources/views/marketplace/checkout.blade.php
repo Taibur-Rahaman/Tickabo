@@ -31,6 +31,10 @@
             {{-- §P: a failed/cancelled payment returns the customer here with a clear message. --}}
             @if (($payment ?? null) === 'failed')
                 <p class="co-alert" role="alert">পেমেন্ট সম্পন্ন হয়নি, তাই টিকিট তৈরি হয়নি। আবার চেষ্টা করুন।</p>
+            @elseif (($payment ?? null) === 'unverified')
+                {{-- H-C1: verification failed — the money may still have been taken, so do NOT tell
+                     the customer to pay again. Check the ticket lookup first. --}}
+                <p class="co-alert" role="alert">আপনার পেমেন্ট যাচাই করা যায়নি। টাকা কেটে থাকলে আবার পেমেন্ট করবেন না — অর্ডার কোড আর ইমেইল দিয়ে টিকিট দেখুন।</p>
             @endif
             @if (! $can_buy)
                 <section class="co-panel" data-co-closed>

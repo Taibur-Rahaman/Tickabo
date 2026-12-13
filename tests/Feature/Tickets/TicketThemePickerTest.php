@@ -718,10 +718,16 @@ class TicketThemePickerTest extends TestCase
         $this->assertStringContainsString('max-width:720px', $html);
         $this->assertStringContainsString('width="100%"', $html, 'the ticket stays pinned at full width — width never narrows');
         $css = file_get_contents(public_path('organizer-assets/event-theme.css'));
-        $this->assertStringNotContainsString('transform', $css);
         $this->assertStringNotContainsString('zoom', $css);
         $js = file_get_contents(public_path('organizer-assets/event-theme.js'));
-        $this->assertStringNotContainsString('transform', $js);
+        $this->assertStringNotContainsString('zoom', $js);
+        // Brief H-A1 v2 (A1-3): the ONE transform allowed in the Studio assets is the preview
+        // frame scaling — transform: scale(columnWidth / 794) on the preview iframe element
+        // only, so the on-screen render matches the printed ticket. The ticket HTML itself
+        // is never scaled (the regex above), and no translate/rotate/zoom transform is used
+        // anywhere in the Studio assets. (fitFrame itself is pinned by StudioUiRedesignTest.)
+        $this->assertDoesNotMatchRegularExpression('/transform\\s*:\\s*(translate|rotate|zoom)/i', $css.$js);
+        $this->assertStringContainsString('function fitFrame', $js);
     }
 
     public function test_per_category_template_keeps_its_own_glass_and_fit_options(): void

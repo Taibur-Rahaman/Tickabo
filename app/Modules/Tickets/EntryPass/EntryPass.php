@@ -32,6 +32,17 @@ final class EntryPass
         // glass veil is applied by the renderer at this opacity (0-100). In memory only, like the QRs.
         public readonly ?string $backgroundPng = null,
         public readonly int $glassOpacity = 12,
+        // Brief H, H-B1: the shared ticket view-model — the header lines overlaid on the artwork
+        // (the event's stored lines, frozen in the first ticket's sale-time snapshot) and the
+        // header date pill ("5 DEC • 2026", same rule as the HTML preview). Null/empty = the
+        // line does not render; never a sample value on a real ticket.
+        public readonly ?string $season = null,
+        public readonly ?string $tagline = null,
+        public readonly ?string $artists = null,
+        public readonly string $datePill = '',
+        // Brief H, H-B1 (gap G3): the paper size the ticket was sold at (A4 | Legal | A3, from
+        // the frozen theme) — the issued PDF is printed at this size, not always A4.
+        public readonly string $pageSize = 'A4',
     ) {}
 
     /**
@@ -42,7 +53,7 @@ final class EntryPass
     {
         return new self($this->orderCode, $this->holderName, $this->holderPhone, $this->eventTitle, $this->venue,
             $this->startsAt, $this->terms, $this->tickets, $theme, $bannerPng, $this->shortDate, $this->city,
-            $backgroundPng, $glassOpacity);
+            $backgroundPng, $glassOpacity, $this->season, $this->tagline, $this->artists, $this->datePill, $this->pageSize);
     }
 
     /** @return list<string> public ticket codes, page order */

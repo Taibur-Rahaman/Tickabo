@@ -114,6 +114,10 @@
                 </div>
                 <div class="step-body">
                     <p id="connectNote" class="step-note"></p>
+                    {{-- Brief H H-D1: there is no separate staff account signup — registration creates a
+                         Customer only; staff join via a gate code or a connect request. Say so here, in the
+                         signed-in app only (never in the sign-in shell). --}}
+                    <p id="noStaffAccountNote" class="step-note muted small">স্টাফের জন্য আলাদা অ্যাকাউন্ট খুলতে হয় না — No separate staff account. গেট কোড দিয়ে যুক্ত হও, অথবা নিচের বোতামে কানেক্ট রিকোয়েস্ট পাঠাও; আয়োজক অনুমোদন দিলেই স্ক্যান শুরু।</p>
                     <button id="connectBtn" class="btn primary wide" type="button">আমি স্টাফ হিসেবে কানেক্ট হতে চাই</button>
                 </div>
             </li>

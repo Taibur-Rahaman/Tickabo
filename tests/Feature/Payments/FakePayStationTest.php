@@ -187,7 +187,12 @@ class FakePayStationTest extends TestCase
         parse_str((string) parse_url($back, PHP_URL_QUERY), $hints);
         $this->assertSame('Canceled', $hints['status']);
         $this->assertArrayNotHasKey('trx_id', $hints);
-        $this->browserReturn($back)->assertStatus(400); // not final: nothing changes
+        // H-C1: "canceled" is not final, so nothing changes — but the browser is sent back to
+        // checkout with an "unverified" notice, not left on raw JSON 400.
+        $this->assertBrowserRedirect(
+            $this->browserReturn($back),
+            self::ORIGIN.'/events/'.$event->public_code.'/checkout?payment=unverified',
+        );
         $this->assertSame([Order::STATUS_PENDING_PAYMENT, 2], [$canceled->fresh()->status, $type->fresh()->reserved_quantity]);
 
         $this->travel((int) config('tickabo.orders.reservation_ttl_minutes', 15) + 1)->minutes();

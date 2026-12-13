@@ -213,6 +213,47 @@ class EventArtworkTest extends TestCase
         $this->assertSame(0, $this->audit('event.artwork_uploaded')->count());
     }
 
+    /** H-I1 ("image upload messy"): every refusal names the actual problem, never a raw error. */
+    public function test_artwork_upload_failures_name_the_problem(): void
+    {
+        $url = $this->organizerUrl(slot: 'header');
+        $gif = new UploadedFile($this->gifPath(), 'a.gif', 'image/gif', null, true);
+        $this->upload($this->host, $url, $gif)
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.image.0', 'The file is a GIF image — only PNG, JPEG and WebP are accepted.');
+        // Oversize: the message names the file's real size, not just the limit.
+        $this->upload($this->host, $url, $this->image(1400, 560, 'png', str_repeat('A', 2049 * 1024)))
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.image.0', 'The image is 2 MB — it must be at most 2048 KB.');
+        // Dimensions: the message names the image's real pixel size.
+        $this->upload($this->host, $url, $this->image(40, 40))
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.image.0', 'The image is 40×40 pixels — each side must be between 64 and 4000 pixels.');
+        // No file at all: plain words, never a bare field name.
+        $this->as($this->host)->postJson($url, [])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.image.0', 'No image was received. Choose a PNG, JPEG or WebP image and try again.');
+        $this->assertNull($this->event->fresh()->artwork_header_path);
+        $this->assertSame([], Storage::disk(ArtworkStore::disk())->allFiles());
+    }
+
+    /** H-I1: the stored copy keeps the uploaded aspect ratio — scaled down, never cover-cropped. */
+    public function test_a_wide_artwork_image_keeps_its_aspect_ratio_when_stored(): void
+    {
+        $this->upload($this->host, $this->organizerUrl(slot: 'header'), $this->image(2800, 1120))->assertCreated();
+        $path = (string) $this->event->fresh()->artwork_header_path;
+        $info = @getimagesizefromstring((string) Storage::disk(ArtworkStore::disk())->get($path));
+        $this->assertSame([1600, 640], [$info[0], $info[1]], '2800x1120 scaled to the 1600 store width keeps 2.5:1, not cropped');
+    }
+
+    private function gifPath(): string
+    {
+        $path = tempnam(sys_get_temp_dir(), 'art');
+        file_put_contents($path, base64_decode('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'));
+
+        return $path;
+    }
+
     public function test_an_off_size_image_is_accepted_the_size_note_is_only_a_client_warning(): void
     {
         $this->upload($this->host, $this->organizerUrl(slot: 'header'), $this->image(900, 900, 'jpg'))->assertCreated();

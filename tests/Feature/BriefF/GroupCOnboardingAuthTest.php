@@ -85,17 +85,21 @@ class GroupCOnboardingAuthTest extends TestCase
         $this->postJson('/api/auth/login', [
             'email' => $applicant->email, 'password' => 'password', 'portal' => 'organizer',
         ])->assertForbidden()
-            ->assertJsonPath('application_status', OrganizerApplication::STATUS_REJECTED);
+            ->assertJsonPath('application_status', OrganizerApplication::STATUS_REJECTED)
+            // Brief H item H-I2: the rejection names the admin's reason and the re-apply path.
+            ->assertJsonPath('review_reason', 'Document unreadable.')
+            ->assertJsonFragment(['message' => 'Your organizer application was not approved. Reason: Document unreadable. You can apply again on the organizer application page.']);
     }
 
-    public function test_organizer_login_without_any_application_keeps_the_plain_refusal(): void
+    public function test_organizer_login_without_any_application_names_the_apply_path(): void
     {
         $customer = $this->user(Role::CUSTOMER);
         $this->postJson('/api/auth/login', [
             'email' => $customer->email, 'password' => 'password', 'portal' => 'organizer',
         ])->assertForbidden()
             ->assertJsonPath('application_status', null)
-            ->assertJsonPath('message', 'This is not an organizer account. Admins sign in on the Admin side.');
+            // Brief H item H-I2: no application is its own state — the apply path is named.
+            ->assertJsonPath('message', 'This is not an organizer account yet. You can apply to become an organizer on the organizer application page.');
     }
 
     public function test_account_holding_the_organizer_role_opens_the_organizer_panel(): void

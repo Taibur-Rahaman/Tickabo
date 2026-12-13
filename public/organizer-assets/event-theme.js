@@ -45,6 +45,7 @@
         token: null, isAdmin: false, data: null, event: meta('tickabo-event') || null, events: [],
         draft: null, cls: 'General', editing: false, customs: [], customSeq: 0, timer: null, seq: 0, artwork: null,
         glassTouched: false, bgLabel: 'none', info: {}, bgThumb: null, netFail: false,
+        bannerRules: null, backgroundRules: null,
     };
     const PAGE_NAMES = { A4: 'A4 (210 × 297 mm)', Legal: 'Legal (216 × 356 mm)', A3: 'A3 (297 × 420 mm)' };
     const PAGE_LABELS = { A4: 'A4 (210 × 297 mm)', Legal: 'Legal (216 × 356 mm)', A3: 'A3 (297 × 420 mm)' };
@@ -150,6 +151,47 @@
         return { status: res.status, ok: res.ok, data: data || {} };
     }
 
+    // H-I1: check an image in the browser BEFORE uploading it, with the same limits the server
+    // enforces, so a wrong format, an oversize file or a too-small image is refused at once with
+    // a clear message instead of after a round trip. Returns the message, or null when the file
+    // passes. When no rules are known (the catalogue did not load) the check is skipped — the
+    // server still validates.
+    function humanSize(bytes) {
+        if (bytes >= 1024 * 1024) return (Math.round(bytes / (1024 * 1024) * 10) / 10) + ' MB';
+        return Math.max(1, Math.round(bytes / 1024)) + ' KB';
+    }
+
+    function imageDimensions(file) {
+        return new Promise((resolve) => {
+            const url = URL.createObjectURL(file);
+            const img = new Image();
+            img.onload = () => { URL.revokeObjectURL(url); resolve({ w: img.naturalWidth, h: img.naturalHeight }); };
+            img.onerror = () => { URL.revokeObjectURL(url); resolve(null); };
+            img.src = url;
+        });
+    }
+
+    async function checkImageFile(file, rules) {
+        if (!rules) return null;
+        const byType = { 'image/png': 'PNG', 'image/jpeg': 'JPEG', 'image/webp': 'WebP' };
+        let format = byType[file.type] || null;
+        if (!format) {
+            const ext = (file.name.split('.').pop() || '').toLowerCase();
+            format = ext === 'jpg' ? 'JPEG' : (ext === 'png' ? 'PNG' : (ext === 'webp' ? 'WebP' : null));
+        }
+        if (!format) return 'Only PNG, JPEG and WebP images are accepted — this file is not one of those.';
+        if (file.size > rules.max_kb * 1024) return 'The image is ' + humanSize(file.size) + ' — it must be at most ' + rules.max_kb + ' KB.';
+        const dims = await imageDimensions(file);
+        if (!dims) return 'The ' + format + ' image could not be read — it may be damaged. Try a different file.';
+        if (Math.min(dims.w, dims.h) < rules.min_px || Math.max(dims.w, dims.h) > rules.max_px) {
+            return 'The image is ' + dims.w + '×' + dims.h + ' pixels — each side must be between ' + rules.min_px + ' and ' + rules.max_px + ' pixels.';
+        }
+        if (rules.max_pixels && dims.w * dims.h > rules.max_pixels) {
+            return 'The image is ' + dims.w + '×' + dims.h + ' pixels — images must be at most ' + (rules.max_pixels / 1000000) + ' megapixels.';
+        }
+        return null;
+    }
+
     function handleError(r) {
         if (r.status === 0) { S.netFail = true; banner('No connection. Check the network and try again.', 'warn'); return true; }
         if (r.status === 401) { expiredOut(); return true; }
@@ -243,7 +285,7 @@
 
     // ------------------------------------------------------------------ preview (the true page canvas)
 
-    function frame(html, pageSize) {
+    function frame(html, pageSize, fit) {
         const f = document.createElement('iframe');
         // No scripts in the frame; same origin only so the page can read the content height and grow the
         // frame to it — the whole page always shows, nothing is cut off at the bottom.
@@ -260,9 +302,27 @@
                 const pageH = Math.round(f.clientWidth * ratio);
                 f.style.height = Math.max(pageH, need) + 'px';
                 f.style.aspectRatio = 'auto';
+                if (fit) fitFrame(f);
             } catch (e) { /* keep the page ratio */ }
         });
         return f;
+    }
+
+    // Brief H-A1 v2 (A1-3): the preview renders at the true 794px page width and only SHRINKS
+    // on screen — transform: scale(columnWidth / 794) — so the render is identical to the
+    // printed ticket. The wrapper is sized to the scaled frame, so no gap is left below it.
+    // The full-page/print modal is never scaled (it shows the true page).
+    function fitFrame(f) {
+        const box = $('previewBox');
+        const avail = box ? box.clientWidth : 0;
+        const scale = avail > 0 ? Math.min(1, avail / 794) : 1;
+        f.style.transform = scale === 1 ? '' : 'scale(' + scale + ')';
+        const h = parseFloat(f.style.height) || 0;
+        if (f.parentElement) {
+            f.parentElement.style.height = h ? Math.round(h * scale) + 'px' : '';
+            f.parentElement.style.width = Math.round(794 * scale) + 'px';
+            f.parentElement.style.margin = '0 auto';
+        }
     }
 
     // Ticket-info overrides (preview-only): the sample_* query params the preview endpoints accept.
@@ -315,7 +375,7 @@
             return;
         }
         const wrap = el('div', 'stage-scroll');
-        wrap.appendChild(frame(r.html, S.draft.page_size || 'A4'));
+        wrap.appendChild(frame(r.html, S.draft.page_size || 'A4', true));
         box.appendChild(wrap);
         setText('stageTitle', S.cls + ' ticket — ' + (S.editing ? 'editing (not saved yet)' : 'preview'));
         S.bgThumb = extractBgThumb(r.html);
@@ -394,6 +454,7 @@
             }
         }
         setText('saveDesignBtn', isSample() || AREA === 'organizer' ? 'Done — back to the preview' : 'Save template for this category');
+        setText('saveDesignBottom', isSample() || AREA === 'organizer' ? 'Done — back to the preview' : 'Save template for this category');
         setText('saveHint', isSample()
             ? 'Sample Fest designs are not stored. This closes the panel and shows the design on the sample ticket.'
             : (AREA === 'organizer'
@@ -652,6 +713,8 @@
         // Brief G item 3 (DECISION-5): the full-page background is set by the Tickabo team — an
         // organizer cannot upload one from the Studio; presets above preview it instead.
         if (AREA === 'organizer') { banner('The full-page background is set by the Tickabo team. Try a preset above to preview one.', 'warn'); return; }
+        const problem = await checkImageFile(file, S.backgroundRules);
+        if (problem) { banner(problem, 'warn'); return; }
         banner('Uploading the background\u2026', 'ok');
         const cls = backgroundClass();
         const r = await apiFile(base() + '/background', 'background', file, cls ? { class: cls } : {});
@@ -709,9 +772,10 @@
 
     async function uploadBanner(file) {
         if (isSample()) { banner('Uploads apply to a real event — pick one of your events to upload a header image. On Sample Fest, try the presets.', 'warn'); return; }
-        // Brief G item 3 (DECISION-5): header images are set by the Tickabo team — an organizer
-        // cannot upload one from the Studio; presets above preview one instead.
-        if (AREA === 'organizer') { banner('Header images are set by the Tickabo team. Try a preset above to preview one.', 'warn'); return; }
+        // G10 (OD-042): header uploads are allowed for the organizer as well as admin — the
+        // organizer banner route exists server-side (POST /organizer/events/{event}/ticket-theme/banner).
+        const problem = await checkImageFile(file, S.bannerRules);
+        if (problem) { banner(problem, 'warn'); return; }
         banner('');
         const r = await apiFile(base() + '/banner', 'banner', file);
         if (handleError(r)) return;
@@ -754,6 +818,8 @@
             up.type = 'button';
             up.addEventListener('click', async () => {
                 if (!(input.files && input.files[0])) { banner('Choose an image first.', 'warn'); return; }
+                const problem = await checkImageFile(input.files[0], (S.artwork && S.artwork.limits) || null);
+                if (problem) { banner(problem, 'warn'); return; }
                 const r = await apiFile(artworkBase() + slot, 'image', input.files[0]);
                 if (handleError(r)) return;
                 S.artwork = r.data.data || S.artwork;
@@ -892,6 +958,7 @@
     function renderTerms() {
         const can = !isSample() && S.data && S.data.can_edit_terms;
         setHidden('termsBox', !can);
+        setHidden('advTerms', !can);
         if (can) setVal('termsText', S.data.terms || '');
     }
 
@@ -914,6 +981,9 @@
         // opens the same panels + fixed preview as the admin side, but nothing is ever saved:
         // the save controls stay hidden + disabled in the blade and saveForCategory refuses.
         S.editing = on;
+        // Brief H-A1: leaving edit mode folds every Advanced folder away again, so the next
+        // open starts with all of them hidden by default.
+        if (!on) document.querySelectorAll('.adv-section').forEach((sec) => { sec.open = false; });
         document.body.classList.toggle('editing', on);
         setHidden('editPanel', !on);
         const eb = $('editBtn');
@@ -930,6 +1000,8 @@
     async function switchClass(name) {
         S.cls = name || 'General';
         S.info = {};
+        // Brief H-A1 v2 (owner flow: category FIRST, then preset): switching the category loads
+        // that category's own saved design — a preset picked for another category never carries over.
         if (!isSample()) S.draft = savedDesign(S.cls);
         render();
         await loadPreview();
@@ -1008,6 +1080,10 @@
             S.catalogue = (cat.data.data || {}).themes || [];
             S.headerPresets = (cat.data.data || {}).header_background_presets || [];
             S.backgroundPresets = (cat.data.data || {}).background_presets || [];
+            // H-I1: the upload limits, so a file is checked in the browser before it is sent.
+            const custom = (cat.data.data || {}).custom || {};
+            S.bannerRules = custom.banner || null;
+            S.backgroundRules = custom.background || null;
         }
         // The event in the URL if it is one of the caller's events, else the first event, else Sample Fest.
         const wanted = S.event && S.events.some((e) => e.id === S.event) ? S.event : (S.events[0] ? S.events[0].id : SAMPLE);
@@ -1160,10 +1236,21 @@
         on('printNowBtn', 'click', printNow);
         on('printCloseBtn', 'click', () => { setHidden('printModal', true); });
         on('saveDesignBtn', 'click', saveForCategory);
+        on('saveDesignBottom', 'click', saveForCategory); // Brief H-A1: the bottom Save does the same save as §05.
         on('copyCfgBtn', 'click', copyConfig);
         on('termsStandardBtn', 'click', () => { setVal('termsText', STANDARD_TERMS.join('\n')); });
         on('termsSaveBtn', 'click', saveTerms);
         on('consoleSignOut', 'click', logout);
+        // Brief H-A1: Advanced folders unfold ONE at a time — opening one closes the others.
+        document.querySelectorAll('.adv-section').forEach((sec) => {
+            sec.addEventListener('toggle', () => {
+                if (!sec.open) return;
+                document.querySelectorAll('.adv-section').forEach((other) => { if (other !== sec) other.open = false; });
+            });
+        });
+        // Brief H-A1 v2 (A1-3): the preview column can change width (window resize, sidebar
+        // collapse) — re-fit the preview frame so the scale always matches the column.
+        window.addEventListener('resize', () => { const fr = document.querySelector('#previewBox .page-frame'); if (fr) fitFrame(fr); });
     });
 
     document.addEventListener('DOMContentLoaded', () => {

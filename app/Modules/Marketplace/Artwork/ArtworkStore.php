@@ -3,6 +3,7 @@
 namespace App\Modules\Marketplace\Artwork;
 
 use App\Modules\Events\Models\Event;
+use App\Support\ImageUploads;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -138,20 +139,38 @@ final class ArtworkStore
             $fail('Image uploads are not available on this server right now (the GD image extension is missing).');
         }
 
-        if (! $file->isValid() || $file->getSize() > $maxKb * 1024) {
-            $fail("The image must be at most {$maxKb} KB.");
+        // H-I1 ("image upload messy"): every refusal names the actual problem — a failed upload is
+        // not a size problem, an oversize file is reported with its real size, a wrong format is
+        // named, and dimensions are reported with the image's real pixel size. No raw PHP error or
+        // bare field name ever reaches the uploader. (The wording lives in ImageUploads, shared
+        // with the controllers so the same failure reads the same way from either side.)
+        if (($message = ImageUploads::uploadErrorMessage($file, $maxKb)) !== null) {
+            $fail($message);
+        }
+        $size = (int) $file->getSize();
+        if ($size > $maxKb * 1024) {
+            $fail('The image is '.ImageUploads::humanSize($size)." — it must be at most {$maxKb} KB.");
         }
         $path = $file->getRealPath();
         $info = $path ? @getimagesize($path) : false;
-        if (! $info || ! in_array($info[2], [IMAGETYPE_PNG, IMAGETYPE_JPEG, IMAGETYPE_WEBP], true)) {
-            $fail('The image must be a PNG, JPEG or WebP file.');
+        if (! $info) {
+            $fail('The file is not a PNG, JPEG or WebP image.');
         }
-        [$w, $h] = $info;
-        if (min($w, $h) < $limits['min_px'] || max($w, $h) > $limits['max_px'] || $w * $h > $limits['max_pixels']) {
-            $fail("The image must be between {$limits['min_px']} and {$limits['max_px']} pixels on each side.");
+        $format = ImageUploads::formatName($info[2]);
+        if (! in_array($info[2], [IMAGETYPE_PNG, IMAGETYPE_JPEG, IMAGETYPE_WEBP], true)) {
+            $fail("The file is a {$format} image — only PNG, JPEG and WebP are accepted.");
         }
+        // Fail fast, naming the format, when this server cannot read WebP at all — before the
+        // dimension checks blame the image's size instead.
         if ($info[2] === IMAGETYPE_WEBP && ! function_exists('imagecreatefromwebp')) {
             $fail('This server cannot read WebP images. Upload a PNG or JPEG instead.');
+        }
+        [$w, $h] = $info;
+        if (min($w, $h) < $limits['min_px'] || max($w, $h) > $limits['max_px']) {
+            $fail("The image is {$w}×{$h} pixels — each side must be between {$limits['min_px']} and {$limits['max_px']} pixels.");
+        }
+        if ($w * $h > $limits['max_pixels']) {
+            $fail('The image is '.$w.'×'.$h.' pixels ('.round($w * $h / 1_000_000, 1).' megapixels) — images must be at most '.($limits['max_pixels'] / 1_000_000).' megapixels.');
         }
         $src = match ($info[2]) {
             IMAGETYPE_PNG => @imagecreatefrompng($path),
@@ -159,9 +178,11 @@ final class ArtworkStore
             IMAGETYPE_WEBP => @imagecreatefromwebp($path),
         };
         if (! $src) {
-            $fail('The image could not be read.');
+            $fail("The {$format} image could not be read — it may be damaged. Try a different file.");
         }
 
+        // H-I1: the stored copy keeps the uploaded image's aspect ratio — it is scaled down
+        // proportionally to the slot's store_max_width, never cover-cropped to a fixed shape.
         $targetW = min($w, max(1, $storeMaxWidth));
         $targetH = max(1, (int) round($h * $targetW / $w));
         $out = imagecreatetruecolor($targetW, $targetH);

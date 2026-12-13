@@ -54,11 +54,11 @@
 
         <h2>Organizer applications</h2>
         <p id="pageInfo" class="muted small"></p>
-        <p class="muted small">Approving creates an organizer account for the applicant and grants the organizer role. Rejecting needs a reason and creates nothing. An application can be decided only once. Approving needs the roles grant as well as the review grant — an admin who only reviews is refused at approve time.</p>
+        <p class="muted small">Approving creates an organizer account for the applicant and grants the organizer role. Rejecting needs a reason and creates nothing. An application can be decided only once. Approval needs an attached ID proof — an application with no ID proof cannot be approved. Approving needs the roles grant as well as the review grant — an admin who only reviews is refused at approve time.</p>
         <div class="scroll">
             <table class="table" id="queueTable">
                 <thead><tr>
-                    <th>Submitted</th><th>Applicant</th><th>Document type</th><th>Status</th><th>Review note</th><th>Actions</th>
+                    <th>Submitted</th><th>Applicant</th><th>UID</th><th>Document type</th><th>Status</th><th>Review note</th><th>Actions</th>
                 </tr></thead>
                 <tbody id="queueBody"></tbody>
             </table>

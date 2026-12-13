@@ -159,6 +159,10 @@ final class ThemeSave
             // Phase 6: the Terms & Conditions are edited by an admin only (no organizer route exists).
             'can_edit_terms' => $admin,
             'terms' => is_string($event->getAttributes()['terms'] ?? null) ? $event->getAttributes()['terms'] : null,
+            // Brief H, H-B1: the header lines overlaid on the artwork (admin-only edit, same gate
+            // as the terms); the Studio preview shows the stored lines when set, else its samples.
+            'can_edit_header_lines' => $admin,
+            'header_lines' => TicketThemes::headerLines($event),
             'asset_specs' => TicketThemes::assetSpecs(),
             'header_background_presets' => TicketThemes::headerBackgroundPresets(),
             'background_presets' => TicketThemes::backgroundPresets(),

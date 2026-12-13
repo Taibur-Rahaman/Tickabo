@@ -176,7 +176,12 @@ class GuestFakePayStationTest extends TestCase
 
         $canceled = $this->orderOf($r2 = $this->buy($type, 2)->assertCreated());
         $back = $this->choose($r2->json('data.payment.redirect_url'), 'cancel');
-        $this->browserReturn($back)->assertStatus(400); // not final: nothing changes
+        // H-C1: "canceled" is not final, so nothing changes — but the browser is sent back to
+        // checkout with an "unverified" notice, not left on raw JSON 400.
+        $this->assertBrowserRedirect(
+            $this->browserReturn($back),
+            self::ORIGIN.'/events/'.$event->public_code.'/checkout?payment=unverified',
+        );
         $this->assertSame([Order::STATUS_PENDING_PAYMENT, 2], [$canceled->fresh()->status, $type->fresh()->reserved_quantity]);
 
         // The same 15-minute hold as any order, released by the same scheduled command.

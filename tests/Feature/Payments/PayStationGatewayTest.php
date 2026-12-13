@@ -164,6 +164,18 @@ class PayStationGatewayTest extends TestCase
         return self::ORIGIN.'/events/'.\App\Modules\Events\Models\Event::query()->findOrFail($order->event_id)->public_code.'/checkout?payment=failed';
     }
 
+    /** H-C1: a browser return the server cannot verify goes back to the checkout with an "unverified" notice — never raw JSON 400. */
+    private function unverifiedCheckoutUrl(Order $order): string
+    {
+        return self::ORIGIN.'/events/'.\App\Modules\Events\Models\Event::query()->findOrFail($order->event_id)->public_code.'/checkout?payment=unverified';
+    }
+
+    /** H-C1: a browser return with no recognisable order goes to the lookup page, never raw JSON. */
+    private function unverifiedLookupUrl(): string
+    {
+        return self::ORIGIN.'/tickets/lookup?payment=unverified';
+    }
+
     public function test_order_to_checkout_to_confirmed_payment_to_tickets(): void
     {
         [, , $type] = $this->publishedEvent(capacity: 10); // 500 taka
@@ -180,7 +192,11 @@ class PayStationGatewayTest extends TestCase
             && $r['cust_phone'] === '01712345678' && $r['cust_email'] !== '');
 
         // The customer says "Successful" but PayStation still says processing: nothing happens.
-        $this->browserReturn(['status' => 'Successful', 'invoice_number' => $order->public_code, 'trx_id' => 'FAKE'])->assertStatus(400);
+        // H-C1: the browser is sent back to checkout with an "unverified" notice, not raw JSON 400.
+        $this->assertBrowserRedirect(
+            $this->browserReturn(['status' => 'Successful', 'invoice_number' => $order->public_code, 'trx_id' => 'FAKE']),
+            $this->unverifiedCheckoutUrl($order),
+        );
         $this->assertSame(0, Ticket::query()->count());
 
         $trx = $this->settle($order);
@@ -235,15 +251,17 @@ class PayStationGatewayTest extends TestCase
         $hint = ['status' => 'Successful', 'invoice_number' => $order->public_code, 'trx_id' => 'X1'];
 
         $this->statusDown = true; // status API unreachable
-        $this->browserReturn($hint)->assertStatus(400);
+        // H-C1: a browser return the server cannot verify redirects to checkout — never raw JSON 400.
+        // The machine callback (postJson below) still answers JSON 400.
+        $this->assertBrowserRedirect($this->browserReturn($hint), $this->unverifiedCheckoutUrl($order));
         $this->statusDown = false;
 
         unset($this->ledger[$order->public_code]); // PayStation has never heard of it
-        $this->browserReturn($hint)->assertStatus(400);
+        $this->assertBrowserRedirect($this->browserReturn($hint), $this->unverifiedCheckoutUrl($order));
         $this->postJson('/api/payments/paystation/callback', ['invoice_number' => $order->public_code, 'trx_status' => 'Success', 'trx_amount' => 500])->assertStatus(400);
 
         $this->ledger[$order->public_code] = ['trx_status' => 'refund', 'payment_amount' => '500', 'trx_id' => 'X1'];
-        $this->browserReturn($hint)->assertStatus(400);
+        $this->assertBrowserRedirect($this->browserReturn($hint), $this->unverifiedCheckoutUrl($order));
 
         $this->assertSame(0, Ticket::query()->count());
         $this->assertSame(Order::STATUS_PENDING_PAYMENT, $order->fresh()->status);
@@ -333,9 +351,13 @@ class PayStationGatewayTest extends TestCase
         $this->assertSame(Order::STATUS_PAYMENT_FAILED, $canceled->fresh()->status);
 
         // "processing" is not final: refused, the order stays pending, no tickets.
+        // H-C1: refused for the browser means a redirect to checkout, not raw JSON 400.
         [$pending] = $this->buy($type);
         $this->ledger[$pending->public_code]['trx_status'] = 'processing';
-        $this->browserReturn(['invoice_number' => $pending->public_code])->assertStatus(400);
+        $this->assertBrowserRedirect(
+            $this->browserReturn(['invoice_number' => $pending->public_code]),
+            $this->unverifiedCheckoutUrl($pending),
+        );
         $this->assertSame(Order::STATUS_PENDING_PAYMENT, $pending->fresh()->status);
         $this->assertSame(0, Ticket::query()->where('order_id', $pending->id)->count());
     }
@@ -347,17 +369,20 @@ class PayStationGatewayTest extends TestCase
         $trx = $this->settle($order);
         $ok = ['status' => 'Successful', 'invoice_number' => $order->public_code, 'trx_id' => $trx];
 
-        $this->browserReturn(['invoice_number' => 'OR-AAAAAAAAAA'] + $ok)->assertStatus(400);           // not our invoice
-        $this->browserReturn(['invoice_number' => "' OR 1=1 --"] + $ok)->assertStatus(400);              // malformed
-        $this->browserReturn(['trx_id' => 'SOMEONEELSE1'] + $ok)->assertStatus(400);                      // trx_id differs from PayStation's
-        $this->browserReturn($ok + ['currency' => 'USD'])->assertStatus(400);                              // wrong currency
+        // H-C1: every tampered browser return is refused — and refused for a browser means a
+        // redirect (checkout when the order is recognisable, lookup when it is not), never raw JSON 400.
+        // No tickets are issued in any of these cases; the order stays pending.
+        $this->assertBrowserRedirect($this->browserReturn(['invoice_number' => 'OR-AAAAAAAAAA'] + $ok), $this->unverifiedLookupUrl()); // not our invoice
+        $this->assertBrowserRedirect($this->browserReturn(['invoice_number' => "' OR 1=1 --"] + $ok), $this->unverifiedLookupUrl());      // malformed
+        $this->assertBrowserRedirect($this->browserReturn(['trx_id' => 'SOMEONEELSE1'] + $ok), $this->unverifiedCheckoutUrl($order));      // trx_id differs from PayStation's
+        $this->assertBrowserRedirect($this->browserReturn($ok + ['currency' => 'USD']), $this->unverifiedCheckoutUrl($order));              // wrong currency
         $this->statusOtherInvoice = 'OR-BBBBBBBBBB';
-        $this->browserReturn($ok)->assertStatus(400);                                                      // provider answered for another invoice
+        $this->assertBrowserRedirect($this->browserReturn($ok), $this->unverifiedCheckoutUrl($order));                                      // provider answered for another invoice
         $this->statusOtherInvoice = null;
         $this->settle($order, 'Success', '499');
-        $this->browserReturn($ok)->assertStatus(400);                                                      // paid less than the order
+        $this->assertBrowserRedirect($this->browserReturn($ok), $this->unverifiedCheckoutUrl($order));                                      // paid less than the order
         $this->settle($order, 'Success', '500.01');
-        $this->browserReturn($ok)->assertStatus(400);
+        $this->assertBrowserRedirect($this->browserReturn($ok), $this->unverifiedCheckoutUrl($order));
 
         $this->assertSame(0, Ticket::query()->count());
         $this->assertSame(Order::STATUS_PENDING_PAYMENT, $order->fresh()->status);
@@ -432,11 +457,12 @@ class PayStationGatewayTest extends TestCase
         $ok = ['invoice_number' => $order->public_code, 'trx_id' => $trx];
 
         $this->settle($order, 'success', '0.99');
-        $this->browserReturn($ok)->assertStatus(400); // paid less than the order: no tickets
+        // H-C1: refused for the browser means a redirect to checkout, not raw JSON 400.
+        $this->assertBrowserRedirect($this->browserReturn($ok), $this->unverifiedCheckoutUrl($order)); // paid less than the order: no tickets
         $this->settle($order, 'success', '1.26');
-        $this->browserReturn($ok)->assertStatus(400); // above the order + 25% ceiling
+        $this->assertBrowserRedirect($this->browserReturn($ok), $this->unverifiedCheckoutUrl($order)); // above the order + 25% ceiling
         $this->settle($order, 'success', 'abc');
-        $this->browserReturn($ok)->assertStatus(400); // unparseable amount
+        $this->assertBrowserRedirect($this->browserReturn($ok), $this->unverifiedCheckoutUrl($order)); // unparseable amount
         $this->assertSame(0, Ticket::query()->count());
         $this->assertSame(Order::STATUS_PENDING_PAYMENT, $order->fresh()->status);
 
@@ -534,7 +560,11 @@ class PayStationGatewayTest extends TestCase
         });
         [, , $type] = $this->publishedEvent(capacity: 10);
         [$order] = $this->buy($type);
-        $this->browserReturn(['invoice_number' => $order->public_code])->assertStatus(400);
+        // H-C1: a browser return with no verifiable payment redirects to checkout, not raw JSON 400.
+        $this->assertBrowserRedirect(
+            $this->browserReturn(['invoice_number' => $order->public_code]),
+            $this->unverifiedCheckoutUrl($order),
+        );
         $this->assertBrowserRedirect(
             $this->browserReturn(['invoice_number' => $order->public_code, 'trx_id' => $this->settle($order)]),
             $this->accountTicketUrl($order),

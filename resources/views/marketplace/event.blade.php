@@ -49,6 +49,27 @@
                     </div>
                 @endif
             </dl>
+
+            {{-- Brief H, H-F1: description + organizer info, below the venue block, in the left
+                 column. Real data only: the description section renders only when a description
+                 is stored (otherwise nothing — no invented copy); the organizer name comes from
+                 the event's real organizer record. --}}
+            @if ($description)
+                <section class="ev-about" aria-labelledby="ev-about-title">
+                    <h2 id="ev-about-title">ইভেন্ট সম্পর্কে</h2>
+                    {{-- Brief H, H-F1b v2 (F1b-2): a long description is clamped to about 6 lines so it
+                         cannot push the ticket panel off screen on phones; the button below expands it.
+                         The button stays hidden until site.js measures that the text is actually clamped. --}}
+                    <p class="ev-about-text" id="evAboutText">{!! nl2br(e($description)) !!}</p>
+                    <button type="button" class="ev-about-more" id="evAboutMore" hidden aria-expanded="false">আরও পড়ুন</button>
+                </section>
+            @endif
+            @if ($organizer_name)
+                <section class="ev-organizer" aria-labelledby="ev-organizer-title">
+                    <h2 id="ev-organizer-title">আয়োজক</h2>
+                    <p>{{ $organizer_name }}</p>
+                </section>
+            @endif
         </header>
 
         <section class="ev-panel" aria-labelledby="ev-tickets-title">

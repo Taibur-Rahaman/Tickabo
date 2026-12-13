@@ -51,14 +51,15 @@ class RegistrationTest extends TestCase
         $this->assertDatabaseHas('audit_logs', ['action' => 'auth.register', 'result' => 'success', 'actor_user_id' => $user->id]);
     }
 
-    public function test_duplicate_email_fails_generically_and_the_original_account_still_works(): void
+    public function test_duplicate_email_names_the_registered_email_and_the_original_account_still_works(): void
     {
         $this->postJson('/api/auth/register', ['name' => 'Original', 'email' => 'nadia@example.com', 'password' => self::PASSWORD])->assertCreated();
 
+        // Brief H item H-I2: a duplicate email is named plainly — sign in or reset the password —
+        // instead of a generic refusal.
         $dup = $this->postJson('/api/auth/register', ['name' => 'Impostor', 'email' => 'NADIA@example.com', 'password' => 'Another-Pass-9999'])
             ->assertStatus(422);
-        $this->assertStringNotContainsStringIgnoringCase('taken', $dup->getContent());
-        $this->assertStringNotContainsStringIgnoringCase('exists', $dup->json('message'));
+        $this->assertSame('This email is already registered — sign in or reset your password.', $dup->json('message'));
         $this->assertSame(1, User::query()->where('email', 'nadia@example.com')->count());
         $this->assertSame('Original', User::query()->where('email', 'nadia@example.com')->value('name'));
 
