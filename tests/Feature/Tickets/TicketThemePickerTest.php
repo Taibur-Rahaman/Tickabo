@@ -12,6 +12,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Tests\Support\TicketPageReader;
 use Tests\TestCase;
 
 /**
@@ -211,12 +212,13 @@ class TicketThemePickerTest extends TestCase
         // Portal QA #6: the theme is frozen at sale — the VIP ticket must be sold after the
         // theme is set for the new gradient to be its sale-time theme.
         [$vipTicket] = $this->paidTicket($vip);
-        $expected = TicketThemes::gradientForClass('VIP', TicketThemes::resolve('purple-stub', null))['css'];
+        $expected = TicketThemes::gradientForClass('VIP', TicketThemes::resolve('purple-stub', null));
         $html = $this->as(User::findOrFail($vipTicket->holder_user_id))->get("/api/tickets/{$vipTicket->public_code}/view")
             ->assertOk()->getContent();
         $this->assertStringContainsString('data-class="VIP"', $html);
-        $this->assertStringContainsString($expected, $html);
-        $this->assertStringNotContainsString('linear-gradient(135deg, #7C3AED, #A855F7)', $html, 'VIP is not the General gradient');
+        $this->assertSame(TicketPageReader::bandOf($expected), TicketPageReader::band($html, 'header'), 'the header is the VIP gradient');
+        $this->assertSame(TicketPageReader::bandOf($expected), TicketPageReader::band($html, 'footer'), 'and so is the footer strip');
+        $this->assertNotSame('#7C3AED>#A855F7', TicketPageReader::band($html, 'header'), 'VIP is not the General gradient');
     }
 
     public function test_organizer_preview_uses_the_general_gradient(): void
@@ -224,8 +226,8 @@ class TicketThemePickerTest extends TestCase
         $this->saveTheme(['theme' => 'purple-stub'])->assertOk();
         $html = $this->as($this->host)->get("/api/organizer/events/{$this->event->id}/ticket-theme/preview")
             ->assertOk()->assertHeader('Content-Type', 'text/html; charset=UTF-8')->getContent();
-        $this->assertStringContainsString(TicketThemes::gradientForClass('General', TicketThemes::resolve('purple-stub', null))['css'], $html);
-        $this->assertStringContainsString('linear-gradient(135deg, #7C3AED, #984CF3)', $html);
+        $this->assertSame(TicketPageReader::bandOf(TicketThemes::gradientForClass('General', TicketThemes::resolve('purple-stub', null))), TicketPageReader::band($html, 'header'));
+        $this->assertSame('#7C3AED>#984CF3', TicketPageReader::band($html, 'header'));
     }
 
     public function test_organizer_show_returns_the_catalogue_and_class_gradients(): void
@@ -281,7 +283,7 @@ class TicketThemePickerTest extends TestCase
         $this->as($admin)->putJson("/api/admin/events/{$this->event->id}/ticket-theme", ['theme' => 'purple-stub'])->assertOk();
         $html = $this->as($admin)->get("/api/admin/events/{$this->event->id}/ticket-theme/preview")
             ->assertOk()->assertHeader('Content-Type', 'text/html; charset=UTF-8')->getContent();
-        $this->assertStringContainsString(TicketThemes::gradientForClass('General', TicketThemes::resolve('purple-stub', null))['css'], $html);
+        $this->assertSame(TicketPageReader::bandOf(TicketThemes::gradientForClass('General', TicketThemes::resolve('purple-stub', null))), TicketPageReader::band($html, 'header'));
     }
 
     public function test_picker_page_renders_a_shell_with_no_data_no_cookie_and_strict_headers(): void
@@ -358,6 +360,16 @@ class TicketThemePickerTest extends TestCase
         $this->assertStringContainsString('saveForCategory', $js);
         $this->assertStringContainsString("'textToneSeg'", $js);
         $this->assertStringContainsString("'tickabo-event'", $js);
+    }
+
+    /** The colour at the centre of an embedded image, as [r, g, b]. */
+    private function centreColour(string $bytes): array
+    {
+        $img = imagecreatefromstring($bytes);
+        $c = imagecolorat($img, intdiv(imagesx($img), 2), intdiv(imagesy($img), 2));
+        imagedestroy($img);
+
+        return [($c >> 16) & 0xFF, ($c >> 8) & 0xFF, $c & 0xFF];
     }
 
     private function png(int $w, int $h, int $r = 200, int $g = 30, int $b = 90): UploadedFile
@@ -533,15 +545,16 @@ class TicketThemePickerTest extends TestCase
         $this->saveTheme(['theme' => 'purple-stub'])->assertOk();
         [$stubTicket] = $this->paidTicket($type);
         $stub = $this->as(User::findOrFail($stubTicket->holder_user_id))->get("/api/tickets/{$stubTicket->public_code}/view")->assertOk()->getContent();
-        $this->assertStringContainsString('ADMIT ONE', $stub);
+        $this->assertSame(['ADMIT ONE'], TicketPageReader::lines($stub, 'stub.admit'));
         $this->assertStringContainsString('data-layout="stub"', $stub);
-        $this->assertStringContainsString('Terms &amp; Conditions', $stub);
-        $this->assertStringContainsString('Ticketing Partner: <b>Tickabo</b>', $stub);
+        $this->assertSame(['Terms & Conditions'], TicketPageReader::lines($stub, 'terms.heading'));
+        $this->assertSame(['Ticketing Partner: ', 'Tickabo'], TicketPageReader::lines($stub, 'partner'));
 
         $this->saveTheme(['theme' => 'purple-full'])->assertOk();
         [$bannerTicket] = $this->paidTicket($type);
         $banner = $this->as(User::findOrFail($bannerTicket->holder_user_id))->get("/api/tickets/{$bannerTicket->public_code}/view")->assertOk()->getContent();
         $this->assertStringNotContainsString('ADMIT ONE', $banner);
+        $this->assertSame([], TicketPageReader::shapes($banner, 'stub.outline'), 'a banner layout has no stub');
         $this->assertStringContainsString('data-layout="banner"', $banner);
         $this->assertStringContainsString('data-theme="purple-full"', $banner);
     }
@@ -586,9 +599,9 @@ class TicketThemePickerTest extends TestCase
         $this->assertSame('maroon-gold', TicketThemes::forEvent($fresh, 'Premium')['key']);
         $this->assertSame('purple-full', TicketThemes::forEvent($fresh, 'General')['key']);
         // The VIP preview shows the VIP gradient, not the General one.
-        $vipCss = TicketThemes::gradientForClass('VIP', TicketThemes::resolve('red-black', null))['css'];
+        $vipBand = TicketPageReader::bandOf(TicketThemes::gradientForClass('VIP', TicketThemes::resolve('red-black', null)));
         $html = $this->as($this->host)->get("/api/organizer/events/{$this->event->id}/ticket-theme/preview?class=VIP")->assertOk()->getContent();
-        $this->assertStringContainsString($vipCss, $html);
+        $this->assertSame($vipBand, TicketPageReader::band($html, 'header'));
         // The admin can save a per-category design too, and it is audited with the class.
         $admin = $this->user(Role::SUPER_ADMIN);
         $this->as($admin)->putJson("/api/admin/events/{$this->event->id}/ticket-theme", ['theme' => 'white-red', 'class' => 'VVIP'])->assertOk()
@@ -603,15 +616,21 @@ class TicketThemePickerTest extends TestCase
         $this->assertSame('A4', TicketThemes::displayOptions(null)['page_size']);
         $this->assertSame('A4', TicketThemes::resolve('purple-full', null)['page_size']);
         $html = $this->as($this->host)->get("/api/organizer/events/{$this->event->id}/ticket-theme/preview")->assertOk()->getContent();
-        $this->assertStringContainsString('@page { size: A4', $html);
-        $this->assertStringContainsString('margin: 0 10mm', $html, 'the page is widened towards the sides (10mm side space)');
+        // Brief I: the preview is the sheet itself — the page drawing at the A4 size, printed edge to edge,
+        // with the 10 mm margins INSIDE the drawing (exactly as in the PDF).
+        $this->assertStringContainsString('@page { size: 210mm 297mm; margin: 0; }', $html);
+        $this->assertStringContainsString('data-paper="A4"', $html);
+        $this->assertEqualsWithDelta([595.28, 841.89], TicketPageReader::size($html), 0.01, 'the page is A4, in points');
+        [$left, $top, $right, $bottom] = TicketPageReader::bounds($html, 'veil');
+        $this->assertEqualsWithDelta([28.35, 28.35, 566.93, 813.54], [$left, $top, $right, $bottom], 0.01, 'the ticket runs margin to margin: 10 mm on every side, nothing cut off at the bottom');
         $this->assertStringContainsString('@media print', $html);
-        $this->assertStringContainsString('page-break-inside: avoid', $html, 'rows never split — nothing cut off at the bottom');
+        $this->assertStringContainsString('page-break-inside: avoid', $html, 'the page never splits when printed');
         // Legal is selectable and sizes the page. The picker shows no fixed-size labels — the demo
         // has none; the designer specs stay in the API (asset_specs) instead.
         $this->saveTheme(['theme' => 'purple-full', 'page_size' => 'Legal'])->assertOk();
         $html = $this->as($this->host)->get("/api/organizer/events/{$this->event->id}/ticket-theme/preview")->assertOk()->getContent();
-        $this->assertStringContainsString('@page { size: Legal', $html);
+        $this->assertStringContainsString('@page { size: 216mm 356mm; margin: 0; }', $html);
+        $this->assertStringContainsString('data-paper="Legal"', $html);
         $picker = $this->get("/organizer/events/{$this->event->id}/theme")->assertOk()->getContent();
         $this->assertStringNotContainsString('header 1400×560', $picker);
         $this->assertStringNotContainsString('footer 1400×100', $picker);
@@ -693,11 +712,15 @@ class TicketThemePickerTest extends TestCase
         // The ticket renders the background as a full-page layer with the glass veil at the
         // default opacity — and the header no longer hides it behind a solid panel.
         $html = $this->as($this->host)->get("/api/organizer/events/{$this->event->id}/ticket-theme/preview")->assertOk()->getContent();
-        $this->assertStringContainsString('data:image/png;base64,', $html, 'the background is embedded, never linked');
-        $this->assertStringContainsString('rgba(255,255,255,0.12)', $html, 'the glass veil at the default 12% opacity');
-        $this->assertStringContainsString('max-width:720px', $html, 'the ticket spans the usable width (~190 mm)');
+        $this->assertCount(1, TicketPageReader::images($html, 'background'), 'the background is embedded, never linked');
+        $this->assertEqualsWithDelta([0.0, 0.0, 595.28, 841.89], TicketPageReader::box($html, 'background'), 0.01, 'layer 1 covers the whole page');
+        $veil = TicketPageReader::shape($html, 'veil');
+        $this->assertSame(['#FFFFFF', 0.12], [$veil['fill'], $veil['opacity']], 'the glass veil at the default 12% opacity');
+        [$left, , $right] = TicketPageReader::bounds($html, 'grid');
+        $this->assertEqualsWithDelta(538.58, $right - $left, 0.01, 'the ticket spans the usable width (~190 mm)');
         $this->assertStringNotContainsString('backdrop-filter', $html, 'glass is a translucent fill, never backdrop-filter');
-        $this->assertStringNotContainsString('max-width:640px', $html, 'the old narrow container is gone');
+        $this->assertSame([], TicketPageReader::shapes($html, 'header'), 'the header no longer hides the background behind a solid panel');
+        $this->assertSame([], TicketPageReader::shapes($html, 'stub'), 'nor does the stub');
         // Remove it again (admin only).
         $this->as($this->host)->delete("/api/organizer/events/{$this->event->id}/ticket-theme/background")->assertNotFound();
         $this->as($admin)->delete("/api/admin/events/{$this->event->id}/ticket-theme/background")->assertOk()
@@ -715,8 +738,9 @@ class TicketThemePickerTest extends TestCase
         $this->assertStringNotContainsString('backdrop-filter', $html);
         $this->assertStringNotContainsString('ChatGPT', $html);
         $this->assertStringNotContainsString('debug', strtolower($html));
-        $this->assertStringContainsString('max-width:720px', $html);
-        $this->assertStringContainsString('width="100%"', $html, 'the ticket stays pinned at full width — width never narrows');
+        [$left, , $right] = TicketPageReader::bounds($html, 'grid');
+        $this->assertEqualsWithDelta(538.58, $right - $left, 0.01, 'the ticket is 190 mm wide on the 210 mm sheet');
+        $this->assertStringContainsString('width="100%"', $html, 'the page stays pinned at full width — width never narrows');
         $css = file_get_contents(public_path('organizer-assets/event-theme.css'));
         $this->assertStringNotContainsString('zoom', $css);
         $js = file_get_contents(public_path('organizer-assets/event-theme.js'));
@@ -838,9 +862,10 @@ class TicketThemePickerTest extends TestCase
         $this->assertTrue($disk->exists($own2));
         $vvip = $this->as($admin)->get("/api/admin/events/{$this->event->id}/ticket-theme/preview?class=VVIP")->assertOk()->getContent();
         $general = $this->as($admin)->get("/api/admin/events/{$this->event->id}/ticket-theme/preview")->assertOk()->getContent();
-        $this->assertStringContainsString(base64_encode($disk->get($own2)), $vvip);
-        $this->assertStringContainsString(base64_encode($disk->get($eventLevel)), $general);
-        $this->assertStringNotContainsString(base64_encode($disk->get($own2)), $general);
+        // Brief I: the preview carries the background as the page's own layer 1 (flattened to the sheet,
+        // as the PDF embeds it), so each preview is told apart by the artwork it shows.
+        $this->assertSame([0, 90, 0], $this->centreColour(TicketPageReader::images($vvip, 'background')[0]), 'VVIP shows its own background');
+        $this->assertSame([10, 10, 10], $this->centreColour(TicketPageReader::images($general, 'background')[0]), 'General shows the event background');
 
         // Remove only the category's background: the event-level one stays.
         $this->as($admin)->deleteJson($base, ['class' => 'VVIP'])->assertOk()

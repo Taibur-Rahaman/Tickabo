@@ -64,8 +64,9 @@ final class OrganizerStudioEditorTest extends TestCase
             $this->assertStringContainsString('class="stage-col"', $html);
             $this->assertStringContainsString('Open full-page preview', $html);
             $this->assertStringContainsString('Back to preview', $html);
-            // The sample-preview-only rule is stated on the page.
-            $this->assertStringContainsString('typing here changes the sample ticket in the preview, not a real ticket and not the event', $html);
+            // The sample rule is stated on the page (Brief I: samples only where real data cannot exist).
+            $this->assertStringContainsString('Ticket ID, order ID, name and phone are samples — they change the preview only; a real ticket takes them from the buyer and the order.', $html);
+            $this->assertStringContainsString('The category, date, venue, price and gate come from the event automatically.', $html);
         }
     }
 

@@ -15,7 +15,9 @@ use App\Modules\Tickets\EntryPass\EntryPass;
 use App\Modules\Tickets\EntryPass\EntryPassTicket;
 use App\Modules\Tickets\Models\Ticket;
 use App\Modules\Tickets\Services\EntryPassPdfRenderer;
+use App\Modules\Tickets\Render\TicketPageComposer;
 use App\Support\Pdf\BengaliShaper;
+use App\Support\Pdf\FontBook;
 use App\Support\Pdf\Fonts\HindSiliguriBold;
 use App\Support\Pdf\Fonts\HindSiliguriRegular;
 use App\Support\Pdf\OpenTypeFont;
@@ -42,7 +44,11 @@ use Tests\TestCase;
  * never blocks issuance or the email.
  *
  * Phase 4: Bengali on the pass is drawn with the embedded Hind Siliguri font and properly shaped (conjuncts,
- * vowel signs, reph), while a pass without Bengali stays byte-for-byte what it was.
+ * vowel signs, reph).
+ *
+ * Brief I: the pass is drawn by the single ticket renderer (TicketPageComposer), entirely in embedded
+ * faces — the same page the Studio preview and the on-screen ticket show. No ticket text uses Helvetica
+ * (F1 / F2) any more, so a ticket's pages do not list it: every font the PDF names is embedded in it.
  */
 final class EntryPassPdfTest extends TestCase
 {
@@ -94,7 +100,9 @@ final class EntryPassPdfTest extends TestCase
             $this->assertStringContainsString($i < 2 ? 'GENERAL' : 'VIP', $text);
             $this->assertStringContainsString('Rahim Uddin', $text);
             $this->assertStringContainsString('TICKET ID', $text, 'the detail grid');
-            $this->assertStringContainsString('TICKET HOLDER', $text);
+            // Brief I: the one canonical field set, in reading order — the Studio preview's own labels.
+            $this->assertSame(TicketPageComposer::FIELDS, array_values(array_intersect(explode("\n", $text), TicketPageComposer::FIELDS)));
+            $this->assertStringNotContainsString('TICKET HOLDER', $text, 'the holder cell is labelled NAME, as in the preview');
             // The partner line is two runs ("Ticketing Partner: " + bold "Tickabo"), so it is split
             // across two text operators in the page text.
             $this->assertStringContainsString('Ticketing Partner:', $text, 'the partner line');
@@ -249,11 +257,30 @@ final class EntryPassPdfTest extends TestCase
                 QrImageReader::decode(PdfReader::imageAsPng($image)), 'both QRs decode to the account page credential');
         }
         $this->assertStringContainsString('ADMIT ONE', $pages[0]['text']);
-        // Portal QA #7: no ticket code text under the QR. The code still appears once, in the
-        // detail grid's TICKET ID cell, so the pass stays identifiable without the stub print.
-        $this->assertStringNotContainsString('TICKET NO.', $pages[0]['text']);
         $this->assertStringContainsString('GENERAL - ENTRY PASS - 1 of 1', $pages[0]['text']);
-        $this->assertStringContainsString('0.12 0.04 0.22 rg', $pages[0]['content'], 'the dark purple page background');
+        $this->assertStringContainsString(PdfReader::fill('#1E0A38'), $pages[0]['content'], 'the dark purple page background');
+
+        // Owner rule (Portal QA #7, Brief I): NO ticket number under a QR. The stub does carry the number,
+        // as the Studio preview always showed it: running DOWN its own column BESIDE the QR.
+        preg_match_all('#q ([0-9.]+) 0 0 ([0-9.]+) ([0-9.]+) ([0-9.]+) cm /Im\d+ Do Q#', $pages[0]['content'], $placed, PREG_SET_ORDER);
+        $this->assertCount(2, $placed);
+        $numbers = array_values(array_filter($pages[0]['ops'], fn (array $op) => $op['text'] === $ticket->public_code));
+        $this->assertCount(2, $numbers, 'the number is printed twice: in the stub and in the TICKET ID cell');
+        foreach ($placed as [, $w, $h, $x, $y]) { // PDF coordinates: y is the image's BOTTOM edge, growing upwards
+            foreach ($numbers as $op) {
+                $under = $op['x'] > $x - 2 && $op['x'] < $x + $w + 2 && $op['y'] < $y && $op['y'] > $y - 60;
+                $this->assertFalse($under, 'no ticket number under a QR');
+            }
+        }
+        $stubQr = $placed[0];
+        $label = array_values(array_filter($pages[0]['ops'], fn (array $op) => $op['text'] === 'TICKET NO.'))[0] ?? null;
+        $down = array_values(array_filter($numbers, fn (array $op) => $op['turned']))[0] ?? null;
+        $this->assertNotNull($label, 'the stub labels its number');
+        $this->assertNotNull($down, 'the stub number reads down the stub');
+        $this->assertTrue($label['turned']);
+        $this->assertGreaterThan($stubQr[3] + $stubQr[1], $down['x'], 'the number column is to the right of the stub QR, beside it');
+        $this->assertEqualsWithDelta($label['x'], $down['x'], 0.01, 'label and number share one column');
+        $this->assertLessThan($label['y'], $down['y'], 'the number follows its label down the column');
         $this->assertNoCredentialLeak([$this->accountPageCredential($owner, $ticket->public_code)]);
     }
 
@@ -276,11 +303,11 @@ final class EntryPassPdfTest extends TestCase
     public function test_each_of_the_five_designs_renders_with_its_own_primary(): void
     {
         $themes = [
-            'purple-full' => '0.3 0.11 0.58 rg',  // #4C1D95 (OD-042)
-            'purple-stub' => '0.49 0.23 0.93 rg', // #7C3AED (OD-042)
-            'maroon-gold' => '0.42 0.06 0.1 rg',  // #6B0F1A (OD-042)
-            'red-black' => '0.73 0.11 0.11 rg',   // #B91C1C (OD-042)
-            'white-red' => '0.86 0.15 0.15 rg',   // #DC2626
+            'purple-full' => PdfReader::fill('#4C1D95'), // OD-042
+            'purple-stub' => PdfReader::fill('#7C3AED'), // OD-042
+            'maroon-gold' => PdfReader::fill('#6B0F1A'), // OD-042
+            'red-black' => PdfReader::fill('#B91C1C'), // OD-042
+            'white-red' => PdfReader::fill('#DC2626'),
         ];
         foreach ($themes as $key => $primaryOp) {
             $owner = User::factory()->create();
@@ -488,20 +515,22 @@ final class EntryPassPdfTest extends TestCase
             foreach ([self::BENGALI_TITLE, $venue, $tier, 'রহিম উদ্দিন', $tickets[$i]->public_code, 'Asia/Dhaka'] as $expected) {
                 $this->assertStringContainsString($expected, $shown);
             }
-            // ...and not one of their characters went through Helvetica, where it would have become '?'.
+            // ...and not one of their characters became '?': every Bengali character is drawn with Hind
+            // Siliguri (F3 / F4), every other one with a Latin ticket face — nothing goes through Helvetica.
             $this->assertStringNotContainsString('?', $page['text']);
-            $this->assertDoesNotMatchRegularExpression('/[\x{0980}-\x{09FF}]/u', $page['text']);
-
-            $bengali = array_values(array_filter($page['ops'], fn (array $op) => $op['glyphs'] !== []));
-            $this->assertNotEmpty($bengali);
-            foreach ($bengali as $op) {
-                $this->assertContains($op['font'], ['F3', 'F4']);
+            foreach ($page['ops'] as $op) {
+                $this->assertNotContains($op['font'], ['F1', 'F2'], 'no ticket text in Helvetica: "'.$op['text'].'"');
+                $this->assertNotSame([], $op['glyphs'], 'every line is drawn by glyph id in an embedded face');
                 $this->assertNotContains(0, $op['glyphs'], 'no missing-glyph box in "'.$op['text'].'"');
+                $this->assertSame((bool) preg_match('/[\x{0980}-\x{09FF}]/u', $op['text']), in_array($op['font'], ['F3', 'F4'], true), 'Bengali, and only Bengali, is in Hind Siliguri: "'.$op['text'].'"');
             }
-            // The title is bold, like an English title, and so is the tier in the title line ("<TIER> -
-            // ENTRY PASS - N of M"); everything else is regular.
+            $bengali = array_values(array_filter($page['ops'], fn (array $op) => in_array($op['font'], ['F3', 'F4'], true)));
+            $this->assertNotEmpty($bengali);
+            // The title is bold, like an English title, and so are the tier in the class pill ("<TIER> -
+            // ENTRY PASS - N of M"), the bold grid values (the holder's name, the price's taka sign) and the
+            // title again in the footer strip; the venue under the date is regular.
             $bold = array_column(array_filter($bengali, fn (array $op) => $op['font'] === 'F4'), 'text');
-            $this->assertSame([...explode(' ', self::BENGALI_TITLE), 'ভিআইপি', 'গ্যালারি'], array_values($bold));
+            $this->assertSame([...explode(' ', self::BENGALI_TITLE), 'ভিআইপি', 'গ্যালারি', 'রহিম', 'উদ্দিন', '৳', ...explode(' ', self::BENGALI_TITLE)], array_values($bold));
             $this->assertContains('বঙ্গবন্ধু', array_column(array_filter($bengali, fn (array $op) => $op['font'] === 'F3'), 'text'));
 
             // The two fonts are Hind Siliguri, embedded in the file as TrueType: nothing has to be installed.
@@ -512,7 +541,8 @@ final class EntryPassPdfTest extends TestCase
                 $this->assertStringStartsWith("\x00\x01\x00\x00", (string) $font['program']);
                 $this->assertLessThan(20000, strlen((string) $font['program']), 'only the glyphs in use are embedded');
             }
-            $this->assertSame(['Helvetica', 'Helvetica-Bold'], [$page['fonts']['F1']['name'], $page['fonts']['F2']['name']]);
+            $this->assertArrayNotHasKey('F1', $page['fonts'], 'Helvetica is not used, so the page does not name it');
+            $this->assertArrayNotHasKey('F2', $page['fonts']);
 
             // Nothing else about the page changed: one QR, and it is still the account page credential.
             $this->assertCount(1, $page['images']);
@@ -593,17 +623,16 @@ final class EntryPassPdfTest extends TestCase
         }
     }
 
-    public function test_an_all_english_pass_is_byte_identical_to_before_bengali_support(): void
+    public function test_an_all_english_pass_embeds_no_bengali_font_and_renders_the_same_bytes_every_time(): void
     {
-        // Rendered with EntryPassPdfRenderer + PdfDocument as they were on main 410e5930 (before Phase 4), this
-        // exact pass gave 9247 bytes with SHA-256 2d80c459…. The redesigned layout (OD-039, 2026-11-28: the
-        // five Studio designs, default purple-full) re-captured the golden below: 14334 bytes. The OD-042
-        // rebase (2026-11-28: picker primaries, margin 28.35 pt) re-captured it again: 14634 bytes. The H-B1
-        // single-renderer layout (2026-12-12: title on the artwork, PRICE cell, full terms at a reduced size
-        // instead of truncation) re-captured it again: 14564 bytes. It has two
-        // tickets, a title long enough to be cut, a 140-letter word that must be broken, and characters
-        // outside Windows-1252 (which stay '?': Chinese, Hindi, and a ZWNJ and a dotted circle that touch
-        // no Bengali).
+        // Until Brief I this was a byte-for-byte golden of the Helvetica layout (9247, then 14334, 14634 and
+        // 14564 bytes as that layout was redesigned). The single ticket renderer draws every line in an
+        // embedded face, so the file now holds deflated font programs whose bytes depend on the zlib that
+        // packs them: a fixed hash would test the server's zlib, not the ticket. What the golden protected is
+        // asserted directly instead: the same pass gives the same bytes; a pass without Bengali embeds no
+        // Bengali font; and characters outside Windows-1252 still print as '?'. The pass is unchanged: two
+        // tickets, a very long title, a 140-letter word that must be broken, and Chinese, Hindi, a ZWNJ and a
+        // dotted circle that touch no Bengali.
         $pass = new EntryPass(
             orderCode: 'OR-GOLDEN01', holderName: 'Rahim Uddin', holderPhone: '+880 1711-000000',
             eventTitle: 'Dhaka International Rock & Folk Festival 2026 with Special Guests, an Unusually Long Opening Ceremony and a Closing Night Gala (Day 2)',
@@ -617,10 +646,29 @@ final class EntryPassPdfTest extends TestCase
 
         $pdf = (new EntryPassPdfRenderer)->render($pass);
 
-        $this->assertSame(14564, strlen($pdf));
-        $this->assertSame('a0e4eff95e53b7a9fbdb415f01db87964c0180136e4f830b497b426f528399bd', hash('sha256', $pdf));
-        $this->assertStringNotContainsString('HindSiliguri', $pdf, 'no Bengali, so no embedded font and no extra objects');
-        $this->assertSame(['F1', 'F2'], array_keys((new PdfReader($pdf))->pages()[0]['fonts']));
+        $this->assertSame($pdf, (new EntryPassPdfRenderer)->render($pass), 'same pass, same bytes');
+        $this->assertStringNotContainsString('HindSiliguri', $pdf, 'no Bengali, so no Bengali font is embedded');
+        $pages = (new PdfReader($pdf))->pages();
+        $this->assertCount(2, $pages, 'one page per ticket: the long terms do not spill onto a third');
+        // The ticket is drawn in the four Latin faces it uses here: sans, sans bold, mono bold for the IDs, and
+        // the serif bold italic title.
+        $this->assertEqualsCanonicalizing(['F5', 'F6', 'F7', 'F10'], array_keys($pages[0]['fonts']), 'only the embedded faces it draws with: no Helvetica, no Bengali');
+        foreach ($pages as $page) {
+            $shown = implode(' ', array_column($page['ops'], 'text'));
+            $this->assertStringContainsString("Bashundhara Hall \u{2013} Caf\u{E9} entrance, \u{20AC}5 parking", $shown, 'Windows-1252 characters are drawn');
+            // Characters outside Windows-1252 that touch no Bengali are DRAWN as question marks (five of them:
+            // two Chinese, the ZWNJ, the dotted circle, the Hindi letter); /ActualText keeps what was typed.
+            $last = array_values(array_filter($page['ops'], fn (array $op) => str_ends_with($op['text'], '(end)')))[0] ?? null;
+            $this->assertNotNull($last, 'the terms are printed to their last word');
+            $question = FontBook::font(FontBook::SANS)->glyph(0x3F);
+            $this->assertSame(5, count(array_keys($last['glyphs'], $question, true)), 'drawn as ?? ? ? ? (end)');
+            foreach ($page['ops'] as $op) {
+                $this->assertGreaterThan(0, $op['x']);
+                $this->assertLessThan(PdfDocument::A4_WIDTH, $op['x']);
+                $this->assertGreaterThan(0, $op['y']);
+                $this->assertLessThan(PdfDocument::A4_HEIGHT, $op['y']);
+            }
+        }
     }
 
     public function test_mixed_english_and_bengali_are_drawn_on_the_same_page_each_in_its_own_font(): void
@@ -638,23 +686,29 @@ final class EntryPassPdfTest extends TestCase
         $this->assertCount(1, $pages);
         $ops = $pages[0]['ops'];
 
-        // The title is one line made of seven pieces: English in Helvetica-Bold, Bengali in Hind Siliguri Bold.
+        // The title is two centred lines made of six pieces: English in the title face (F10, serif bold
+        // italic), Bengali in Hind Siliguri Bold (F4).
         $start = array_search('Dhaka Rock Fest 2026 - ', array_column($ops, 'text'), true);
         $this->assertNotFalse($start);
-        $title = array_slice($ops, $start, 7);
-        $this->assertSame(['Dhaka Rock Fest 2026 - ', 'ঢাকা', ' ', 'রক', ' ', 'ফেস্ট', ' (Live)'], array_column($title, 'text'));
-        $this->assertSame(['F2', 'F4', 'F2', 'F4', 'F2', 'F4', 'F2'], array_column($title, 'font'));
-        $measure = new PdfDocument;
-        foreach ($title as $n => $op) {
-            $this->assertSame($title[0]['y'], $op['y'], 'one baseline');
-            $this->assertSame(20.0, $op['size']);
-            $this->assertSame($op['glyphs'] !== [], $op['font'] === 'F4', 'glyph ids only in the embedded font');
-            if ($n > 0) { // every piece starts where the one before it ends
-                $this->assertEqualsWithDelta($title[$n - 1]['x'] + $measure->textWidth($title[$n - 1]['text'], 20, true), $op['x'], 0.011);
+        $title = array_slice($ops, $start, 6);
+        $this->assertSame(['Dhaka Rock Fest 2026 - ', 'ঢাকা', ' ', 'রক', 'ফেস্ট', ' (Live)'], array_column($title, 'text'));
+        $this->assertSame(['F10', 'F4', 'F10', 'F4', 'F4', 'F10'], array_column($title, 'font'));
+        $size = $title[0]['size'];
+        $piece = fn (array $op): float => FontBook::width($op['text'], $op['font'] === 'F4' ? FontBook::BENGALI_BOLD : FontBook::SERIF_BOLD_ITALIC, $size);
+        foreach ([array_slice($title, 0, 4), array_slice($title, 4)] as $line) {
+            foreach ($line as $n => $op) {
+                $this->assertSame($line[0]['y'], $op['y'], 'one baseline');
+                $this->assertSame($size, $op['size']);
+                $this->assertNotSame([], $op['glyphs'], 'every piece is drawn by glyph id in an embedded face');
+                if ($n > 0) { // every piece starts where the one before it ends
+                    $this->assertEqualsWithDelta($line[$n - 1]['x'] + $piece($line[$n - 1]), $op['x'], 0.011);
+                }
             }
+            // A line is centred on the page: what is left of it equals what is right of it.
+            $last = $line[count($line) - 1];
+            $this->assertEqualsWithDelta($line[0]['x'], PdfDocument::A4_WIDTH - ($last['x'] + $piece($last)), 0.02, 'the pieces add up to the measured, centred line');
         }
-        $this->assertEqualsWithDelta($measure->textWidth($pass->eventTitle, 20, true),
-            $title[6]['x'] + $measure->textWidth(' (Live)', 20, true) - $title[0]['x'], 0.011, 'the pieces add up to the measured width');
+        $this->assertGreaterThan($title[4]['y'], $title[0]['y'], 'the second line is below the first');
 
         // Regular weight too, and the English around it is untouched.
         $shown = implode('', array_column($ops, 'text'));
@@ -662,7 +716,8 @@ final class EntryPassPdfTest extends TestCase
             $this->assertStringContainsString($expected, $shown);
         }
         $this->assertStringNotContainsString('?', $pages[0]['text']);
-        $this->assertSame(['F1', 'F2', 'F3', 'F4'], array_keys($pages[0]['fonts']));
+        // The two Hind Siliguri weights and the Latin ticket faces in use.
+        $this->assertEqualsCanonicalizing(['F3', 'F4', 'F5', 'F6', 'F7', 'F10'], array_keys($pages[0]['fonts']));
     }
 
     public function test_long_bengali_text_is_wrapped_and_cut_only_between_syllables(): void
@@ -694,8 +749,13 @@ final class EntryPassPdfTest extends TestCase
             venue: 'কেন্দ্রীয় শহীদ মিনার প্রাঙ্গণ', startsAt: '', terms: str_repeat('প্রতিটি কিউআর কোড একবারই ব্যবহার করা যাবে। ', 60),
             tickets: [new EntryPassTicket('TK-LONG0001', 'প্রিমিয়াম', null, (string) base64_decode(self::TINY_PNG))],
         );
-        $ops = (new PdfReader((new EntryPassPdfRenderer)->render($pass)))->pages()[0]['ops'];
-        $this->assertContains(' ...', array_column($ops, 'text'), 'the title was too long and was cut');
+        $pages = (new PdfReader((new EntryPassPdfRenderer)->render($pass)))->pages();
+        $this->assertCount(1, $pages, 'sixty Bengali sentences of terms still fit the one page');
+        $ops = $pages[0]['ops'];
+        // The title is long, so it is set smaller and takes three lines — whole, with nothing cut off.
+        $shown = implode('', array_column($ops, 'text'));
+        $this->assertStringContainsString(str_replace(' ', '', $pass->eventTitle), str_replace(' ', '', $shown), 'the whole title is printed');
+        $this->assertNotContains('…', array_slice(array_column($ops, 'text'), 0, 40), 'the header title needed no ellipsis');
         foreach ($ops as $op) {
             $this->assertNotContains($dottedCircle, $op['glyphs'], 'a cut through a syllable would show as a dotted circle: '.$op['text']);
             $this->assertNotContains(0, $op['glyphs']);

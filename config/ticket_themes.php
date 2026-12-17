@@ -16,8 +16,9 @@
  *   strip   ADMIT ONE strip gradient (stub themes only) + its text colour
  * The per-class gradients (OD-042) still ride on top: each class (General / VIP / VVIP / Premium /
  * Early Bird) gets its own gradient inside the theme's palette — same family, different blend + angle.
- * The HTML ticket view (resources/views/tickets/themed.blade.php) and the PDF entry pass (Fix 1)
- * both read the resolved theme from TicketThemes::forEvent($event, $class) — same fields, same slots.
+ * Brief I: one renderer reads the resolved theme (TicketThemes::forEvent($event, $class)) — the ticket
+ * template App\Modules\Tickets\Render\TicketPageComposer, which the Studio preview, the on-screen ticket
+ * and the PDF entry pass all draw through.
  * Design sources (~/workspace/user/media_library/image/):
  *   purple-stub  image-355eb1d5.png  Purple Stub (dark purple, stub, ADMIT ONE, light grid)
  *   purple-full  image-cd48a35d.png  Purple Full-Page (white page, banner header, dark grid)

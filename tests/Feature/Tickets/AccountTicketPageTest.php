@@ -9,10 +9,10 @@ use App\Modules\Orders\Models\Order;
 use App\Modules\Orders\Services\RefundService;
 use App\Modules\Tickets\Models\Ticket;
 use App\Modules\Tickets\Services\CredentialService;
-use App\Support\Qr\QrEncoder;
 use App\Support\Qr\QrPng;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Support\QrImageReader;
+use Tests\Support\TicketPageReader;
 use Tests\TestCase;
 
 /** Task 24: the /account/tickets/{code} page ticket emails link to. */
@@ -53,24 +53,6 @@ class AccountTicketPageTest extends TestCase
             ->assertOk()->assertHeader('Content-Type', 'text/html; charset=UTF-8')->getContent();
     }
 
-    /** Rebuild the QR module matrix from the rendered SVG (quiet zone removed). Copied from TicketThemeTest. */
-    private function matrixFromHtml(string $html): array
-    {
-        $this->assertSame(1, preg_match('/viewBox="0 0 (\d+) \1"/', $html, $vb));
-        $this->assertSame(1, preg_match('/<rect width="\d+" height="\d+" fill="#ffffff"\/><path d="([^"]+)" fill="#000000"\/>/', $html, $p), 'QR is black on white');
-        $n = (int) $vb[1] - 2 * QrPng::QUIET_ZONE;
-        $m = array_fill(0, $n, array_fill(0, $n, false));
-        preg_match_all('/M(\d+),(\d+)h1v1h-1z/', $p[1], $cells, PREG_SET_ORDER);
-        foreach ($cells as [, $x, $y]) {
-            $x = (int) $x - QrPng::QUIET_ZONE;
-            $y = (int) $y - QrPng::QUIET_ZONE;
-            $this->assertTrue($x >= 0 && $y >= 0 && $x < $n && $y < $n, 'nothing drawn in the quiet zone');
-            $m[$y][$x] = true;
-        }
-
-        return $m;
-    }
-
     public function test_signed_in_owner_sees_their_ticket_with_a_qr_that_decodes_to_the_credential(): void
     {
         $html = $this->pageHtml();
@@ -78,7 +60,11 @@ class AccountTicketPageTest extends TestCase
             $this->assertStringContainsString(e($detail), $html);
         }
         $raw = app(CredentialService::class)->reveal($this->ticket);
-        $this->assertSame($raw, QrImageReader::decodeMatrix($this->matrixFromHtml($html)), 'rendered QR decodes to the credential');
+        // Brief I: the page is the PDF page on screen, so its QR is the PDF's QR image, bytes and all.
+        $qrs = TicketPageReader::images($html, 'qr');
+        $this->assertCount(1, $qrs, 'the default (banner) design has one QR');
+        $this->assertSame($raw, QrImageReader::decode($qrs[0]), 'rendered QR decodes to the credential');
+        $this->assertSame(QrPng::render($raw), $qrs[0], 'the same QR image as the PDF and the email');
         // Task 15 lesson: the raw credential is never in the page as text, attribute, hidden field or JSON.
         $this->assertStringNotContainsString($raw, $html);
         $this->assertStringNotContainsString('data-qr', $html);
@@ -120,8 +106,9 @@ class AccountTicketPageTest extends TestCase
         $this->assertSame(Ticket::STATUS_CONSUMED, $ticket2->fresh()->status);
 
         $html = $this->pageHtml($ticket2);
-        $this->assertStringContainsString('Used', $html);
-        $this->assertStringNotContainsString('<svg', $html, 'no QR once the ticket is used');
+        $this->assertStringStartsWith('Used at ', TicketPageReader::lines($html, 'label')[0] ?? '');
+        $this->assertSame([], TicketPageReader::images($html, 'qr'), 'no QR once the ticket is used');
+        $this->assertContains('NO QR', TicketPageReader::lines($html), 'the QR box says there is none');
     }
 
     public function test_a_refunded_ticket_shows_its_status_and_no_qr(): void
@@ -131,8 +118,8 @@ class AccountTicketPageTest extends TestCase
         $this->assertSame(Ticket::STATUS_REFUNDED, $this->ticket->fresh()->status);
 
         $html = $this->pageHtml();
-        $this->assertStringContainsString('Refunded', $html);
-        $this->assertStringNotContainsString('<svg', $html, 'no QR once the ticket is refunded');
+        $this->assertSame(['Refunded. This ticket is no longer valid.'], TicketPageReader::lines($html, 'label'));
+        $this->assertSame([], TicketPageReader::images($html, 'qr'), 'no QR once the ticket is refunded');
     }
 
     /** P1 (panels audit finding 3): the sign-in block links to the reset page; a plain anchor, directly under the form. */

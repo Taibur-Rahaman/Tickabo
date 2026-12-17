@@ -27,6 +27,8 @@ use Illuminate\Support\Facades\Storage;
 use Symfony\Component\Process\ExecutableFinder;
 use Symfony\Component\Process\Process;
 use Tests\Support\PdfReader;
+use Tests\Support\QrImageReader;
+use Tests\Support\TicketPageReader;
 use Tests\TestCase;
 
 /** OD-031 (Task 15): ticket themes are presentation only. */
@@ -112,22 +114,20 @@ class TicketThemeTest extends TestCase
         return new UploadedFile($path, $name, $mime, null, true);
     }
 
-    /** Rebuild the QR module matrix from the rendered SVG (quiet zone removed). */
+    /**
+     * The QR module matrix of the on-screen ticket (quiet zone removed), as rows of '0' / '1'. Brief I: the
+     * on-screen ticket carries the very PNG the PDF embeds (QrPng::render), not a separate SVG drawing — so
+     * the matrix is read back from that image.
+     */
     private function matrixFromHtml(string $html): array
     {
-        $this->assertSame(1, preg_match('/viewBox="0 0 (\d+) \1"/', $html, $vb));
-        $this->assertSame(1, preg_match('/<rect width="\d+" height="\d+" fill="#ffffff"\/><path d="([^"]+)" fill="#000000"\/>/', $html, $p), 'QR is black on white');
-        $n = (int) $vb[1] - 2 * QrPng::QUIET_ZONE;
-        $m = array_fill(0, $n, array_fill(0, $n, '0'));
-        preg_match_all('/M(\d+),(\d+)h1v1h-1z/', $p[1], $cells, PREG_SET_ORDER);
-        foreach ($cells as [, $x, $y]) {
-            $x = (int) $x - QrPng::QUIET_ZONE;
-            $y = (int) $y - QrPng::QUIET_ZONE;
-            $this->assertTrue($x >= 0 && $y >= 0 && $x < $n && $y < $n, 'nothing drawn in the quiet zone');
-            $m[$y][$x] = '1';
+        $qrs = TicketPageReader::images($html, 'qr');
+        $this->assertNotEmpty($qrs, 'the ticket shows a QR');
+        foreach ($qrs as $png) {
+            $this->assertSame($qrs[0], $png, 'every QR on the ticket is the same image');
         }
 
-        return array_map(fn ($r) => implode('', $r), $m);
+        return array_map(fn (array $row) => implode('', array_map(fn (bool $dark) => $dark ? '1' : '0', $row)), QrImageReader::modules($qrs[0]));
     }
 
     public function test_a_built_in_theme_renders_on_the_customer_ticket(): void
@@ -143,15 +143,17 @@ class TicketThemeTest extends TestCase
         $html = $this->viewHtml($ticket);
         $this->assertStringContainsString('data-theme="purple-stub"', $html);
         // OD-042 (Fix 2): the header is the General-class gradient now, not a solid primary.
-        $this->assertStringContainsString(TicketThemes::gradientForClass('General', TicketThemes::resolve('purple-stub', null))['css'], $html);
-        $this->assertStringContainsString('linear-gradient(135deg, #7C3AED, ', $html, 'the gradient still starts at the theme primary');
+        $gradient = TicketThemes::gradientForClass('General', TicketThemes::resolve('purple-stub', null));
+        $header = TicketPageReader::shape($html, 'header');
+        $this->assertSame([$gradient['from'], $gradient['to']], [$header['from'], $header['to']], 'the header band is the class gradient');
+        $this->assertSame('#7C3AED', $header['from'], 'the gradient still starts at the theme primary');
         foreach ([$this->event->title, $ticket->public_code, '৳500', $this->holder->name, $this->event->public_code] as $detail) {
             $this->assertStringContainsString(e($detail), $html);
         }
         // Brief G item 4 (§D) supersedes Portal QA #7's no-duplicate rule for the stub: the demo
         // prints the ticket number vertically in the stub (QR + barcode + TICKET NO. + ADMIT ONE),
         // so the code now appears there as well as in the detail grid's TICKET ID cell.
-        $this->assertStringContainsString('TICKET NO.', $html);
+        $this->assertSame(['TICKET NO.', $ticket->public_code], TicketPageReader::lines($html, 'stub.ticket-no'));
         $this->as($this->holder)->getJson("/api/tickets/{$ticket->public_code}")->assertOk()
             ->assertJsonPath('data.theme.key', 'purple-stub')->assertJsonPath('data.theme.primary', '#7C3AED')->assertJsonPath('data.theme.on_primary', '#FFFFFF');
     }
@@ -183,37 +185,33 @@ class TicketThemeTest extends TestCase
         [$ticket] = $this->paidTicket($type, $this->holder);
         $html = $this->viewHtml($ticket);
 
-        // One overlaid header block on the artwork; the old separate title band is gone.
-        $this->assertStringContainsString('data-ticket-head', $html);
-        $this->assertStringNotContainsString('padding:14px 20px', $html, 'the old separate title band is gone');
-        $this->assertStringNotContainsString('padding:16px 20px', $html, 'the old separate title band is gone');
-        $head = strpos($html, 'data-ticket-head');
-        $pill = strpos($html, 'ENTRY PASS', $head === false ? 0 : $head);
-        $this->assertTrue($head !== false && $pill !== false, 'the overlaid header and the class pill both render');
-        // The title's first occurrence inside the header block (before the pill row) — the <title>
-        // element in <head> holds it too, so a whole-page strpos would prove nothing.
-        $headBlock = substr($html, $head, $pill - $head);
-        $this->assertStringContainsString(e($this->event->title), $headBlock, 'the title sits inside the artwork header');
+        // One overlaid header block on the artwork: the title is a header line, drawn before the class
+        // pill (Brief I: both are lines of the one composed page, in painting order).
+        $lines = TicketPageReader::lines($html);
+        $this->assertSame([$this->event->title], TicketPageReader::lines($html, 'title'), 'the title sits inside the artwork header');
+        $this->assertLessThan(array_search('GENERAL - ENTRY PASS - 1 of 1', $lines, true), array_search($this->event->title, $lines, true), 'the header comes before the class pill');
 
         // Date pill: short date only, with the calendar mark; the full date stays in the grid/footer.
         $short = mb_strtoupper(Carbon::parse($this->event->starts_at)->setTimezone('Asia/Dhaka')->format('M j').' • '.Carbon::parse($this->event->starts_at)->setTimezone('Asia/Dhaka')->format('Y'));
-        $this->assertStringContainsString($short, $html);
-        $this->assertStringContainsString('data-date-pill', $html);
-        $this->assertStringContainsString('(Asia/Dhaka)', $html, 'the full date with time and timezone is still shown below');
+        $this->assertSame([$short], TicketPageReader::lines($html, 'date-pill'));
+        $this->assertCount(2, TicketPageReader::shapes($html, 'date-pill.icon'), 'the calendar mark');
+        $this->assertStringContainsString('(Asia/Dhaka)', implode("\n", TicketPageReader::lines($html, 'grid.value')), 'the full date with time and timezone is still shown below');
 
         // N-of-M numbering on the class pill (a one-ticket order).
-        $this->assertStringContainsString('GENERAL - ENTRY PASS - 1 of 1', $html);
+        $this->assertSame(['GENERAL - ENTRY PASS - 1 of 1'], TicketPageReader::lines($html, 'pill'));
 
         // Stub: vertical ticket number + decorative barcode + ADMIT ONE.
-        $this->assertStringContainsString('TICKET NO.', $html);
-        $this->assertStringContainsString(e($ticket->public_code), $html);
-        $this->assertStringContainsString('height:26px;background:#000000', $html, 'the stub barcode bars');
-        $this->assertStringContainsString('ADMIT ONE', $html);
+        $this->assertSame(['TICKET NO.', $ticket->public_code], TicketPageReader::lines($html, 'stub.ticket-no'));
+        $bars = TicketPageReader::shapes($html, 'stub.barcode.bar');
+        $this->assertGreaterThan(10, count($bars), 'the stub barcode bars');
+        $this->assertSame(['#000000'], array_values(array_unique(array_column($bars, 'fill'))));
+        $this->assertSame(['ADMIT ONE'], TicketPageReader::lines($html, 'stub.admit'));
 
         // No preview sample lines on a real ticket.
         $this->assertStringNotContainsString('SEASON 01', $html);
         $this->assertStringNotContainsString('A night under the lights', $html);
         $this->assertStringNotContainsString('Artist One', $html);
+        $this->assertSame([], TicketPageReader::lines($html, 'label'), 'a real, usable ticket carries no preview label');
     }
 
     /** Brief G item 4 (§D): each ticket of a two-ticket order carries its own number. */
@@ -250,9 +248,14 @@ class TicketThemeTest extends TestCase
         // OD-042 (Fix 2): the stub is the General-class gradient now, not a solid primary.
         // Its stops are the two custom colours, narrowed only where the label would not read (contrast guard).
         $custom = TicketThemes::resolve(TicketThemes::CUSTOM, ['primary' => '#FFD400', 'accent' => '#0A7C3E', 'layout' => 'stub']);
-        $this->assertStringContainsString(TicketThemes::gradientForClass('General', $custom)['css'], $html);
-        $this->assertStringContainsString('linear-gradient(135deg, #FFD400, ', $html);
-        $this->assertStringContainsString('src="data:image/png;base64,'.base64_encode($bytes).'"', $html);
+        $gradient = TicketThemes::gradientForClass('General', $custom);
+        $header = TicketPageReader::shape($html, 'header');
+        $this->assertSame([$gradient['from'], $gradient['to']], [$header['from'], $header['to']]);
+        $this->assertSame('#FFD400', $header['from']);
+        // The banner is on the ticket as the header artwork: the stored 1200 x 300 image, whole (fit to image).
+        $art = TicketPageReader::images($html, 'header');
+        $this->assertCount(1, $art);
+        $this->assertSame([1200, 300], array_slice((array) getimagesizefromstring($art[0]), 0, 2));
 
         // Replace, then remove. Phase 6 (snapshot integrity): the banner the ticket above was SOLD with
         // stays on disk — its frozen snapshot draws it — while an image no ticket was sold with is deleted,
@@ -260,7 +263,7 @@ class TicketThemeTest extends TestCase
         $this->as($this->host)->post("/api/organizer/events/{$this->event->id}/ticket-theme/banner", ['banner' => $this->png(300, 300)], ['Accept' => 'application/json'])->assertCreated();
         $replacement = $this->event->fresh()->ticket_banner_path;
         $this->assertTrue(Storage::disk('local')->exists($stored), 'the issued ticket still has its banner');
-        $this->assertStringContainsString('src="data:image/png;base64,'.base64_encode($bytes).'"', $this->viewHtml($ticket), 'and still shows it');
+        $this->assertSame($art, TicketPageReader::images($this->viewHtml($ticket), 'header'), 'and still shows it');
         $this->as($this->host)->deleteJson("/api/organizer/events/{$this->event->id}/ticket-theme/banner")->assertOk()->assertJsonPath('data.theme.has_banner', false);
         $this->assertFalse(Storage::disk('local')->exists($replacement), 'an image no ticket was sold with is deleted');
         $this->assertSame([$stored], Storage::disk('local')->allFiles('ticket-banners'));
@@ -307,7 +310,10 @@ class TicketThemeTest extends TestCase
             $this->assertStringNotContainsString($raw, $html, 'the credential is only in the QR image, never as text');
             $this->assertStringNotContainsString('data-qr', $html);
             $matrix = $this->matrixFromHtml($html);
-            $this->assertSame(array_map(fn ($r) => implode('', array_map(fn ($b) => $b ? '1' : '0', $r)), QrEncoder::encode($raw, QrEncoder::ECC_M)), $matrix);
+            // Brief I: on screen and in the PDF it is one image — QrPng::render() of the credential.
+            $this->assertSame(QrPng::render($raw), TicketPageReader::images($html, 'qr')[0], 'the on-screen QR is the PDF\'s QR image');
+            $this->assertSame(array_map(fn ($r) => implode('', array_map(fn ($b) => $b ? '1' : '0', $r)), QrEncoder::encode($raw)), $matrix);
+            $this->assertSame($raw, QrImageReader::decode(TicketPageReader::images($html, 'qr')[0]));
         }
         $this->setTheme(['theme' => 'custom', 'primary' => '#000000', 'accent' => '#FFFFFF', 'layout' => 'banner'])->assertOk();
         $matrix = $this->matrixFromHtml($this->viewHtml());
@@ -373,9 +379,9 @@ class TicketThemeTest extends TestCase
 
         // A used ticket renders without any QR and says so.
         $html = $this->viewHtml($this->ticket->fresh());
-        $this->assertStringNotContainsString('<svg', $html);
+        $this->assertSame([], TicketPageReader::images($html, 'qr'));
         $this->assertStringNotContainsString($raw, $html);
-        $this->assertStringContainsString('Used', $html);
+        $this->assertStringStartsWith('Used', TicketPageReader::lines($html, 'label')[0] ?? '');
     }
 
     public function test_a_theme_change_after_sale_does_not_alter_the_issued_ticket_but_new_tickets_use_it(): void
@@ -554,7 +560,6 @@ class TicketThemeTest extends TestCase
 
         // The admin edits the event's terms afterwards.
         DB::table('events')->where('id', $this->event->id)->update(['terms' => 'Changed line']);
-        $event = $this->event->fresh();
 
         // The PDF entry pass still carries the frozen terms, not the edited ones.
         $order = Order::findOrFail($ticket->order_id);
@@ -563,11 +568,9 @@ class TicketThemeTest extends TestCase
         $this->assertStringContainsString('Frozen line one', $pass->terms ?? '');
         $this->assertStringNotContainsString('Changed line', $pass->terms ?? '');
 
-        // The HTML ticket view shows the frozen lines too.
-        $details = app(TicketRenderer::class)->details($ticket->fresh(), $event);
-        $this->assertContains('Frozen line one', $details['terms']);
-        $this->assertContains('Frozen line two', $details['terms']);
-        $this->assertNotContains('Changed line', $details['terms'] ?? []);
+        // The on-screen ticket shows the frozen lines too (it is drawn from that same pass).
+        $terms = TicketPageReader::lines(app(TicketRenderer::class)->render($ticket->fresh()), 'terms.item');
+        $this->assertSame(['Frozen line one', 'Frozen line two'], $terms);
     }
 
     public function test_a_ticket_whose_snapshot_predates_terms_falls_back_to_the_live_terms(): void
@@ -578,7 +581,6 @@ class TicketThemeTest extends TestCase
         DB::table('tickets')->where('id', $this->ticket->id)->update(['theme_snapshot' => json_encode($snapshot)]);
         DB::table('events')->where('id', $this->event->id)->update(['terms' => 'Live line one']);
 
-        $details = app(TicketRenderer::class)->details($this->ticket->fresh(), $this->event->fresh());
-        $this->assertContains('Live line one', $details['terms']);
+        $this->assertSame(['Live line one'], TicketPageReader::lines(app(TicketRenderer::class)->render($this->ticket->fresh()), 'terms.item'));
     }
 }

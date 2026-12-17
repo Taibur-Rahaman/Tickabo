@@ -17,8 +17,10 @@
  * Demo elements that cannot be reproduced in the real Studio (no demo data, real backend): the demo's
  * event create/rename/delete (events are opened in the Create Event wizard); category rename/delete
  * (categories are the event's own ticket types); the editable ticket-info fields (a real ticket's
- * name/phone/ticket/order numbers come from the buyer and the order, and season/tagline/artists do not
- * exist on a real ticket); the Stretch fit and the separate header-text tone (the server only supports
+ * name/phone/ticket/order numbers come from the buyer and the order — Brief I: those four are the only
+ * sample fields; the category, date, venue, price and gate always show the event's real data, and
+ * season/tagline/artists are the event's stored header lines, saved with the design); the Stretch fit
+ * and the separate header-text tone (the server only supports
  * cover/contain for the background and resolves header text from the artwork automatically); the four
  * custom-theme text colours (the server derives text colours for contrast). The info panel shows the
  * event's real data instead, and the ticket itself is the server render, not the demo's client ticket.
@@ -70,8 +72,12 @@
         ['card_ink', 'customCardInk'], ['terms_bg', 'customTermsBg'], ['terms_ink', 'customTermsInk'], ['pill_bg', 'customPillBg'],
     ];
     const OPTION_KEYS = ['text_color', 'header_text_tone', 'fit', 'page_size', 'glass_opacity', 'background_fit', 'background_position', 'header_position'];
-    // Ticket-info panel fields (preview-only): [input id, sample override key].
-    const INFO_FIELDS = [['infoName', 'name'], ['infoPhone', 'phone'], ['infoTicket', 'ticket'], ['infoOrder', 'order'], ['infoDate', 'date'], ['infoClass', 'class'], ['infoSeason', 'season'], ['infoTagline', 'tagline'], ['infoArtists', 'artists']];
+    // Ticket-info panel fields: [input id, sample override key]. Brief I: a SAMPLE is offered only where
+    // real data cannot exist before a sale (name, phone, ticket ID, order ID). The category and the date
+    // are the event's own and are not editable here. Season / tagline / artists are the event's header
+    // lines: they are filled from the event, preview as typed and are saved with the design (admin).
+    const INFO_FIELDS = [['infoName', 'name'], ['infoPhone', 'phone'], ['infoTicket', 'ticket'], ['infoOrder', 'order'], ['infoSeason', 'season'], ['infoTagline', 'tagline'], ['infoArtists', 'artists']];
+    const LINE_KEYS = ['season', 'tagline', 'artists'];
     // The demo's glass slider runs 0–40 (default 10). The server still accepts 0–100; a design saved
     // earlier with a higher value keeps it — the slider only writes when the user moves it.
     const GLASS_MAX = 40;
@@ -325,7 +331,9 @@
         }
     }
 
-    // Ticket-info overrides (preview-only): the sample_* query params the preview endpoints accept.
+    // Ticket-info fields as the sample_* query params the preview endpoints accept. For a real event
+    // the three header lines are sent as the whole draft (sample_lines=1: an empty field = no line), so
+    // the preview shows exactly what saving them prints; on Sample Fest an empty field keeps its sample.
     function infoQuery() {
         const p = new URLSearchParams();
         const o = S.info || {};
@@ -333,12 +341,31 @@
         if (o.phone) p.set('sample_phone', o.phone);
         if (o.ticket) p.set('sample_ticket', o.ticket);
         if (o.order) p.set('sample_order', o.order);
-        if (o.date) p.set('sample_date', o.date);
-        if (o.class) p.set('sample_class', o.class);
         if (o.season) p.set('sample_season', o.season);
         if (o.tagline) p.set('sample_tagline', o.tagline);
         if (o.artists) p.set('sample_artists', o.artists);
+        if (!isSample()) p.set('sample_lines', '1');
         return p.toString();
+    }
+
+    // The event's stored header lines (season / tagline / artists), or empty strings.
+    function storedLines() {
+        const hl = (!isSample() && S.data && S.data.header_lines) || {};
+        const out = {};
+        LINE_KEYS.forEach((k) => { out[k] = typeof hl[k] === 'string' ? hl[k] : ''; });
+        return out;
+    }
+
+    // The Ticket-info fields at rest: no samples typed, the header lines as the event has them stored.
+    function resetInfo() {
+        S.info = {};
+        const lines = storedLines();
+        LINE_KEYS.forEach((k) => { if (lines[k]) S.info[k] = lines[k]; });
+    }
+
+    function linesChanged() {
+        const lines = storedLines();
+        return LINE_KEYS.some((k) => ((S.info || {})[k] || '') !== lines[k]);
     }
 
     async function previewHtml() {
@@ -352,12 +379,12 @@
         return apiHtml(base() + '/preview?class=' + encodeURIComponent(S.cls) + q + extra);
     }
 
-    // The preview HTML embeds the page background as a data URI in the body style (the style attribute
-    // is HTML-escaped, so the url() quotes are &quot;). Read it back so the current-background thumbnail
-    // can show a stored background, which has no public URL of its own.
+    // The preview page carries the full-page background as an embedded image (the page drawing's
+    // background layer). Read it back so the current-background thumbnail can show a stored background,
+    // which has no public URL of its own.
     function extractBgThumb(html) {
         if (!html) return null;
-        const m = html.match(/background:\s*url\(&quot;([^&]+)&quot;\)/);
+        const m = html.match(/<image data-part="background"[^>]*\shref="(data:image\/[a-z]+;base64,[A-Za-z0-9+\/=]+)"/);
         return m ? m[1] : null;
     }
 
@@ -871,22 +898,22 @@
             : 'Auto reads the header artwork and picks the text that reads on it.');
     }
 
-    // Ticket info — preview-only fields (the demo's Ticket info panel). Typing here changes the
-    // sample ticket in the preview, never a real ticket and never the event. The event select here
-    // is the same event list as the top bar. An empty field means "keep the sample default".
+    // Ticket info (the demo's Ticket info panel). Name, phone, ticket ID and order ID are samples: they
+    // change the preview only (an empty field keeps the sample default) — a real ticket takes them from
+    // the buyer and the order. Season, tagline and artists are the event's header lines: filled from the
+    // event, previewed as typed, saved with the design by the Tickabo team. The category, the date, the
+    // venue, the price and the gate are the event's own and always show as they are. The event select
+    // here is the same event list as the top bar.
     function renderInfo() {
         const sel = $('infoEventSelect');
         if (sel) sel.value = isSample() ? SAMPLE : S.event;
         INFO_FIELDS.forEach(([id, key]) => { const el = $(id); if (el) el.value = (S.info || {})[key] || ''; });
-        const ev = (!isSample() && S.data && S.data.event) || {};
-        let when = '';
-        if (ev.starts_at) {
-            try { when = new Date(ev.starts_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }); } catch (e) { when = String(ev.starts_at); }
-        }
-        const dateEl = $('infoDate');
-        if (dateEl) dateEl.placeholder = (when + (ev.venue ? ' · ' + ev.venue : '')) || 'Event date & venue';
-        const classEl = $('infoClass');
-        if (classEl) classEl.placeholder = S.cls || 'General';
+        const can = !isSample() && AREA === 'admin' && S.data && S.data.can_edit_header_lines;
+        setText('linesHint', isSample()
+            ? 'Sample Fest is practice only — nothing here is saved.'
+            : (can
+                ? 'Season, tagline and artists are printed on the ticket header. They are saved with the design; tickets already sold keep the lines they were sold with.'
+                : 'Season, tagline and artists are set by the Tickabo team. Typing here only tries them on the preview.'));
     }
 
     // 05 · Saved designs: one row per category with its own saved design (demo's saved list).
@@ -981,6 +1008,13 @@
         // opens the same panels + fixed preview as the admin side, but nothing is ever saved:
         // the save controls stay hidden + disabled in the blade and saveForCategory refuses.
         S.editing = on;
+        // Brief I: outside edit mode the preview is the SAVED ticket, so header lines that were typed but
+        // not saved go back to what the event has stored (the sample name / IDs stay as typed).
+        if (!on) {
+            const typed = S.info || {};
+            resetInfo();
+            ['name', 'phone', 'ticket', 'order'].forEach((k) => { if (typed[k]) S.info[k] = typed[k]; });
+        }
         // Brief H-A1: leaving edit mode folds every Advanced folder away again, so the next
         // open starts with all of them hidden by default.
         if (!on) document.querySelectorAll('.adv-section').forEach((sec) => { sec.open = false; });
@@ -999,7 +1033,7 @@
 
     async function switchClass(name) {
         S.cls = name || 'General';
-        S.info = {};
+        resetInfo();
         // Brief H-A1 v2 (owner flow: category FIRST, then preset): switching the category loads
         // that category's own saved design — a preset picked for another category never carries over.
         if (!isSample()) S.draft = savedDesign(S.cls);
@@ -1014,10 +1048,21 @@
         // in the blade and the server PUT is 403 + audit; refuse here too so no call is even made.
         if (AREA === 'organizer') { setEditing(false); await loadPreview(); banner('Only the Tickabo team can save a ticket design. Your changes previewed here only.', 'ok'); return; }
         banner('');
+        // Brief I: the header lines typed in Ticket info are part of what the preview shows, so Save
+        // stores them too (admin only; the same PUT the API has had since Brief H) — what was previewed
+        // is what tickets sold from now on print.
+        const lines = { season_line: S.info.season || '', tagline: S.info.tagline || '', artists_line: S.info.artists || '' };
+        const saveLines = S.data && S.data.can_edit_header_lines && linesChanged();
         const r = await api(base(), { method: 'PUT', body: saveBody() });
         if (handleError(r)) return;
         S.data = r.data.data || {};
+        if (saveLines) {
+            const h = await api('/admin/events/' + S.event + '/ticket-header-lines', { method: 'PUT', body: lines });
+            if (handleError(h)) return;
+            S.data = h.data.data || S.data;
+        }
         S.draft = savedDesign(S.cls);
+        resetInfo();
         setEditing(false);
         render();
         await loadPreview();
@@ -1047,6 +1092,7 @@
         S.artwork = null;
         S.info = {};
         S.bgThumb = null;
+        S.data = null;
         if (isSample()) {
             S.data = null;
             S.draft = sampleDesign();
@@ -1055,6 +1101,7 @@
             if (handleError(r)) return;
             S.data = r.data.data || {};
             S.draft = savedDesign(S.cls);
+            resetInfo();
             const a = await api(artworkBase().replace(/\/$/, ''));
             if (a.ok) S.artwork = a.data.data || null;
             // The Studio lives at /organizer/events/{id}/theme and /admin/events/{id}/theme; keep the
@@ -1177,13 +1224,14 @@
         on('eventSelect', 'change', () => { const n = $('eventSelect'); if (n) { setEditing(false); loadEvent(n.value); } });
         on('eventSelectEdit', 'change', () => { const n = $('eventSelectEdit'); if (n) { setEditing(false); loadEvent(n.value); } });
         on('infoEventSelect', 'change', () => { const n = $('infoEventSelect'); if (n) { setEditing(false); loadEvent(n.value); } });
-        // Ticket info (preview-only): typing changes the sample ticket in the preview, never a real ticket.
+        // Ticket info: typing changes the preview. The sample fields never reach a real ticket; the header
+        // lines are saved with the design (saveForCategory).
         INFO_FIELDS.forEach(([id, key]) => {
             on(id, 'input', () => {
                 const n = $(id);
                 if (!n) return;
                 const v = n.value.trim();
-                const max = key === 'name' || key === 'date' || key === 'tagline' || key === 'artists' ? 120 : key === 'class' || key === 'season' ? 60 : 30;
+                const max = key === 'name' || key === 'tagline' || key === 'artists' ? 120 : key === 'season' ? 60 : 30;
                 if (v) S.info[key] = v.slice(0, max); else delete S.info[key];
                 schedulePreview();
             });

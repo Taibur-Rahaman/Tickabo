@@ -7,6 +7,10 @@ namespace App\Modules\Tickets\EntryPass;
  * EntryPassBuilder; rendered by EntryPassPdfRenderer. Data only, no layout: a theme (Task 15) changes how
  * this is drawn, never what it contains.
  *
+ * Brief I: this is the ONE view-model of a ticket. The Studio preview and the on-screen ticket are built as
+ * an EntryPass too (EntryPassBuilder::forPreview / forTicket) and drawn by the same TicketPageComposer, so
+ * all three show the same fields from the same data.
+ *
  * Holds QR images, which encode raw credentials: keep it in memory, never serialize, cache, log or queue it.
  */
 final class EntryPass
@@ -25,7 +29,7 @@ final class EntryPass
         public readonly array $tickets,
         public readonly ?array $theme = null,      // TicketThemes::forEvent() result; null = the default look
         public readonly ?string $bannerPng = null, // flattened RGB PNG bytes for the header, or null (theme band)
-        public readonly string $shortDate = '',    // e.g. "5 Dec 2026, 7:00 PM (Asia/Dhaka)"; '' falls back to startsAt
+        public readonly string $shortDate = '',    // the date as printed in the grid and the footer, e.g. "Sat 5 Dec 2026, 7:00 PM (Asia/Dhaka)"; '' falls back to startsAt
         public readonly string $city = '',         // derived from the venue; '' falls back to the venue
         // Phase 6 (FINAL A4 SPEC, layer 1 + 2): the full-page background flattened to an opaque RGB PNG at
         // the page aspect (cover/contain + position already applied), or null = the solid-colour page. The
@@ -43,6 +47,11 @@ final class EntryPass
         // Brief H, H-B1 (gap G3): the paper size the ticket was sold at (A4 | Legal | A3, from
         // the frozen theme) — the issued PDF is printed at this size, not always A4.
         public readonly string $pageSize = 'A4',
+        // Brief I: the event's public code (EV-...), printed in the small footer line; '' = not printed.
+        public readonly string $eventCode = '',
+        // Brief I: true only for the Studio preview — the page is labelled as a preview (its holder name,
+        // ticket ID and order ID are samples and its QR is not a credential). Never true for a real ticket.
+        public readonly bool $preview = false,
     ) {}
 
     /**
@@ -53,7 +62,8 @@ final class EntryPass
     {
         return new self($this->orderCode, $this->holderName, $this->holderPhone, $this->eventTitle, $this->venue,
             $this->startsAt, $this->terms, $this->tickets, $theme, $bannerPng, $this->shortDate, $this->city,
-            $backgroundPng, $glassOpacity, $this->season, $this->tagline, $this->artists, $this->datePill, $this->pageSize);
+            $backgroundPng, $glassOpacity, $this->season, $this->tagline, $this->artists, $this->datePill, $this->pageSize,
+            $this->eventCode, $this->preview);
     }
 
     /** @return list<string> public ticket codes, page order */

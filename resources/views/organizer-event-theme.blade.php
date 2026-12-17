@@ -386,13 +386,14 @@
                     <p id="resolvedText" class="muted small"></p>
                 </details>
 
-                {{-- Panel 3 — Ticket info: what the ticket shows. The fields below edit the PREVIEW only —
-                     they change the sample ticket shown here, never a real ticket and never the event. A real
-                     ticket's name, phone, ticket number and order number come from the buyer and the order.
-                     Brief G item 4 (§D): season, tagline and artists ARE offered here as preview-only sample
-                     fields — the demo overlays them on the artwork. A real ticket has no such data on the
-                     event, so it omits those lines; the ticket has no separate Ticket No. either — the
-                     Ticket ID is its number. --}}
+                {{-- Panel 3 — Ticket info: what the ticket shows. Brief I: the preview is the real ticket
+                     page (the same renderer and the same data as the PDF), so a SAMPLE is offered only
+                     where real data cannot exist before a sale: the holder's name and phone, the ticket ID
+                     and the order ID. The category, date, venue, price and gate always show the event's own
+                     data (the old "Class / pass" and "Date & venue" sample fields are gone: a preview that
+                     shows another date than the ticket prints is not a preview). Season, tagline and
+                     artists are the event's header lines: filled from the event, previewed as typed and
+                     saved with the design by the Tickabo team. --}}
                 <details class="adv-section" id="advLines">
                     <summary>Lines — Ticket info — type and the preview changes</summary>
                     <label class="catbar-field">Event
@@ -404,9 +405,6 @@
                         </select>
                     </label>
                     <div class="custom-grid" style="margin-top:12px">
-                        <label class="catbar-field">Class / pass
-                            <input id="infoClass" class="input" type="text" maxlength="60" placeholder="General" aria-label="Class or pass shown on the ticket" autocomplete="off">
-                        </label>
                         <label class="catbar-field">Ticket ID
                             <input id="infoTicket" class="input" type="text" maxlength="30" placeholder="TK-PREVIEW00" aria-label="Ticket ID shown on the ticket" autocomplete="off">
                         </label>
@@ -419,9 +417,6 @@
                         <label class="catbar-field">Phone
                             <input id="infoPhone" class="input" type="text" maxlength="30" placeholder="01XXXXXXXXX" aria-label="Holder phone shown on the ticket" autocomplete="off">
                         </label>
-                        <label class="catbar-field">Date &amp; venue
-                            <input id="infoDate" class="input" type="text" maxlength="120" placeholder="Event date &amp; venue" aria-label="Date and venue shown on the ticket" autocomplete="off">
-                        </label>
                         <label class="catbar-field">Season
                             <input id="infoSeason" class="input" type="text" maxlength="60" placeholder="SEASON 01" aria-label="Season shown on the ticket header" autocomplete="off">
                         </label>
@@ -432,7 +427,8 @@
                             <input id="infoArtists" class="input" type="text" maxlength="120" placeholder="Artist One • Artist Two" aria-label="Artists shown on the ticket header" autocomplete="off">
                         </label>
                     </div>
-                    <p class="hint">Preview only — typing here changes the sample ticket in the preview, not a real ticket and not the event. Gate number, gate opening time and venue come from the event automatically.</p>
+                    <p class="hint">Ticket ID, order ID, name and phone are samples — they change the preview only; a real ticket takes them from the buyer and the order. The category, date, venue, price and gate come from the event automatically.</p>
+                    <p class="hint" id="linesHint"></p>
                 </details>
 
                 {{-- Panel 4 — 05 Print & save. --}}

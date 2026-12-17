@@ -55,9 +55,14 @@ final class TicketStudio
     {
         $data = Validator::make($request->query(), self::sampleRules())->validate();
         $event = new Event;
+        // Brief I: Sample Fest is the Studio's practice ticket — it is no event, so everything on it is
+        // a sample, its header lines included (they show what the three lines look like). A REAL event's
+        // preview never borrows these: it shows only the lines that event has stored, because that is
+        // what its tickets print.
         $event->forceFill([
             'title' => self::SAMPLE_TITLE, 'venue' => 'Dhaka', 'timezone' => 'Asia/Dhaka',
             'starts_at' => now('Asia/Dhaka')->addDays(30)->setTime(18, 0)->utc(), 'public_code' => 'EV-SAMPLE',
+            'season_line' => 'SEASON 01', 'tagline' => 'A night under the lights', 'artists_line' => 'Artist One • Artist Two',
         ]);
         $class = TicketThemes::cleanClassName($data['class'] ?? null) ?? 'General';
         if (isset($data['theme'])) {

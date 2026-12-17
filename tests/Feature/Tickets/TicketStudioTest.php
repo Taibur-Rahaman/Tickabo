@@ -13,6 +13,7 @@ use App\Modules\Tickets\Themes\TicketThemes;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Tests\Support\TicketPageReader;
 use Tests\TestCase;
 
 /**
@@ -103,11 +104,16 @@ final class TicketStudioTest extends TestCase
             ->assertOk()->getContent();
         $this->assertStringContainsString('Sample Fest', $html);
         $this->assertStringContainsString('data-theme="red-black"', $html);
-        $this->assertStringContainsString('VIP - ENTRY PASS', $html);
-        $this->assertStringContainsString('rgba(255,255,255,0.30)', $html, 'the draft glass level');
-        $this->assertStringContainsString('data:image/jpeg;base64,', $html, 'the preset background is embedded');
+        $this->assertSame(['VIP - ENTRY PASS - 1 of 1'], TicketPageReader::lines($html, 'pill'));
+        $this->assertSame(0.3, TicketPageReader::shape($html, 'veil')['opacity'], 'the draft glass level');
+        $this->assertCount(1, TicketPageReader::images($html, 'background'), 'the preset background is embedded');
+        $this->assertCount(1, TicketPageReader::images($html, 'header'), 'and so is the preset header artwork');
         $this->assertStringContainsString('6:00 PM (Asia/Dhaka)', $html, 'the sample starts at 6 PM Dhaka time');
-        $this->assertStringContainsString('Preview: this QR is not a ticket.', $html);
+        // Brief I: the page says it is a preview, and which of its values are samples.
+        $this->assertSame([\App\Modules\Tickets\Render\TicketPageComposer::PREVIEW_LABEL], TicketPageReader::lines($html, 'label'));
+        // Sample Fest is no event: it has no category, so there is no price and no gate to show — never a made-up one.
+        $this->assertSame(['TK-PREVIEW00', array_values(array_filter(TicketPageReader::lines($html, 'grid.value'), fn ($v) => str_contains($v, 'Asia/Dhaka')))[0], 'OR-PREVIEW00', '—', 'Sample Holder · 01XXXXXXXXX', '—'],
+            TicketPageReader::lines($html, 'grid.value'));
         $this->assertSame($before, DB::table('events')->count(), 'Sample Fest is never stored');
         $this->as($this->host)->get('/api/organizer/ticket-studio/sample-preview?background_preset=../../.env', ['Accept' => 'application/json'])->assertUnprocessable();
         $this->as($this->host)->get('/api/organizer/ticket-studio/sample-preview?theme=custom&primary=red&accent=%23000000', ['Accept' => 'application/json'])->assertUnprocessable();
@@ -118,14 +124,13 @@ final class TicketStudioTest extends TestCase
     {
         $html = $this->as($this->host)->get('/api/organizer/ticket-studio/sample-preview?class=General&theme=purple-stub')
             ->assertOk()->getContent();
-        $this->assertStringContainsString('data-ticket-head', $html, 'the overlaid header, no separate title band');
-        $this->assertStringContainsString('SEASON 01', $html);
-        $this->assertStringContainsString('A night under the lights', $html);
-        $this->assertStringContainsString('Artist One • Artist Two', $html);
-        $this->assertStringContainsString('GENERAL - ENTRY PASS - 1 of 1', $html, 'one sample ticket: 1 of 1');
-        $this->assertStringContainsString('TICKET NO.', $html);
-        $this->assertStringContainsString('TK-PREVIEW00', $html);
-        $this->assertStringContainsString('data-date-pill', $html);
+        $this->assertSame(['Sample Fest'], TicketPageReader::lines($html, 'title'), 'the title is a header line, on the artwork');
+        $this->assertSame(['SEASON 01'], TicketPageReader::lines($html, 'season'));
+        $this->assertSame(['A night under the lights'], TicketPageReader::lines($html, 'tagline'));
+        $this->assertSame(['Artist One • Artist Two'], TicketPageReader::lines($html, 'artists'));
+        $this->assertSame(['GENERAL - ENTRY PASS - 1 of 1'], TicketPageReader::lines($html, 'pill'), 'one sample ticket: 1 of 1');
+        $this->assertSame(['TICKET NO.', 'TK-PREVIEW00'], TicketPageReader::lines($html, 'stub.ticket-no'));
+        $this->assertCount(1, TicketPageReader::lines($html, 'date-pill'));
         // The sample starts 30 days out at 6 PM Dhaka time: short date only, no time or timezone.
         $short = mb_strtoupper(now('Asia/Dhaka')->addDays(30)->format('M j').' • '.now('Asia/Dhaka')->addDays(30)->format('Y'));
         $this->assertStringContainsString($short, $html);
@@ -188,11 +193,12 @@ final class TicketStudioTest extends TestCase
         foreach (['GENERAL - ENTRY PASS - 1 of 3', 'VIP - ENTRY PASS - 2 of 3', 'VIP - ENTRY PASS - 3 of 3'] as $i => $line) {
             $this->assertStringContainsString($line, $pages[$i]['text']);
         }
-        $this->assertStringContainsString('0.42 0.06 0.1 rg', $pages[0]['content'], 'General page: Maroon & Gold primary');
-        $this->assertStringContainsString('0.73 0.11 0.11 rg', $pages[1]['content'], 'VIP page: Red & Black primary');
+        $this->assertStringContainsString(\Tests\Support\PdfReader::fill('#6B0F1A'), $pages[0]['content'], 'General page: Maroon & Gold primary');
+        $this->assertStringContainsString(\Tests\Support\PdfReader::fill('#B91C1C'), $pages[1]['content'], 'VIP page: Red & Black primary');
         $single = app(OrderService::class)->create($this->user(Role::CUSTOMER), [$this->general->id => 1]);
         $this->payCallback($single)->assertOk();
-        $this->assertStringContainsString('GENERAL - ENTRY PASS - 1 of 1', (string) $this->as(User::find($single->user_id))->get('/api/orders/'.$single->public_code.'/tickets.pdf')->getContent());
+        $this->assertStringContainsString('GENERAL - ENTRY PASS - 1 of 1',
+            (new \Tests\Support\PdfReader((string) $this->as(User::find($single->user_id))->get('/api/orders/'.$single->public_code.'/tickets.pdf')->getContent()))->pages()[0]['text']);
     }
 
     public function test_custom_theme_builder_colours_are_validated_saved_and_rendered_with_readable_text(): void
@@ -209,9 +215,10 @@ final class TicketStudioTest extends TestCase
         $this->assertSame('light', $vip['grid'], 'a light info box gets dark text');
         $this->assertSame('dark', $vip['terms'], 'a dark terms box gets light text');
         $html = $this->as($this->host)->get("/api/organizer/events/{$this->event->id}/ticket-theme/preview?class=VIP")->getContent();
-        $this->assertStringContainsString('background:#FAFAFA;color:#000000', $html, 'info box: readable text, never white on white');
-        $this->assertStringContainsString('background:#202060;color:#FFFFFF', $html, 'terms box: readable text');
-        $this->assertStringContainsString('border:1px solid #00FF00', $html);
+        $this->assertSame(['#FAFAFA', '#000000'], [TicketPageReader::shape($html, 'grid')['fill'], TicketPageReader::ink($html, 'grid.value')], 'info box: readable text, never white on white');
+        $this->assertSame(['#202060', '#FFFFFF'], [TicketPageReader::shape($html, 'terms')['fill'], TicketPageReader::ink($html, 'terms.item')], 'terms box: readable text');
+        $this->assertSame('#00FF00', TicketPageReader::shape($html, 'grid.outline')['stroke']);
+        $this->assertSame('#EE1111', TicketPageReader::shape($html, 'pill')['fill'], 'the custom pill colour');
         // Built-in themes carry none of the custom keys (they render exactly as before).
         $this->assertArrayNotHasKey('grid_bg', TicketThemes::resolve('purple-stub', null));
         $this->saveTheme(['theme' => 'custom', 'primary' => '#123456', 'accent' => '#ffaa00', 'grid_bg' => 'white'])
@@ -231,7 +238,7 @@ final class TicketStudioTest extends TestCase
             ->assertJsonPath('data.can_edit_terms', true)
             ->assertJsonPath('data.terms', "No re-entry.\nBring your ID.");
         $html = $this->as($this->host)->get("/api/organizer/events/{$this->event->id}/ticket-theme/preview")->getContent();
-        $this->assertStringContainsString('<li>No re-entry.</li>', $html);
+        $this->assertSame(['No re-entry.', 'Bring your ID.'], TicketPageReader::lines($html, 'terms.item'));
         $this->assertStringNotContainsString('Age limit: 16+', $html, 'the event terms replace the standard ones');
 
         $buyer = $this->user(Role::CUSTOMER);
@@ -270,8 +277,13 @@ final class TicketStudioTest extends TestCase
         // Brief E follow-up item 5 (layered rebuild): the edit panels are a div.panels-col, closed on entry.
         $this->assertMatchesRegularExpression('#<div class="panels-col" id="editPanel"[^>]*\bhidden\b#', $page, 'the edit panels are closed on entry');
         $this->assertMatchesRegularExpression('#<section id="termsBox"[^>]*\bhidden\b#', $page, 'the terms editor starts hidden (admin only)');
-        foreach (['eventSelect', 'eventSelectEdit', 'topClass', 'editBtn', 'exitEditBtn', 'fullPreviewBtn', 'printBtn', 'saveDesignBtn', 'copyCfgBtn', 'addClassBtn', 'saveClassCustom', 'classList', 'termsSaveBtn', 'termsStandardBtn', 'printNowBtn', 'printCloseBtn', 'customForm', 'themeBtns', 'customThemes', 'bgPresets', 'bgDropZone', 'bgFile', 'bgReset', 'bgClear', 'orgPreview', 'headFile', 'headReset', 'glassOpacity', 'textToneSeg', 'headToneSeg', 'fitSeg', 'pageSeg', 'savedList', 'infoEventSelect', 'infoName', 'infoPhone', 'infoTicket', 'infoOrder', 'infoClass', 'infoDate'] as $id) {
+        foreach (['eventSelect', 'eventSelectEdit', 'topClass', 'editBtn', 'exitEditBtn', 'fullPreviewBtn', 'printBtn', 'saveDesignBtn', 'copyCfgBtn', 'addClassBtn', 'saveClassCustom', 'classList', 'termsSaveBtn', 'termsStandardBtn', 'printNowBtn', 'printCloseBtn', 'customForm', 'themeBtns', 'customThemes', 'bgPresets', 'bgDropZone', 'bgFile', 'bgReset', 'bgClear', 'orgPreview', 'headFile', 'headReset', 'glassOpacity', 'textToneSeg', 'headToneSeg', 'fitSeg', 'pageSeg', 'savedList', 'infoEventSelect', 'infoName', 'infoPhone', 'infoTicket', 'infoOrder', 'infoSeason', 'infoTagline', 'infoArtists'] as $id) {
             $this->assertStringContainsString('id="'.$id.'"', $page);
+        }
+        // Brief I: no sample field for what the event itself decides — the category and the date always
+        // show the real data, so those two inputs are gone.
+        foreach (['infoClass', 'infoDate'] as $id) {
+            $this->assertStringNotContainsString('id="'.$id.'"', $page);
         }
         $js = file_get_contents(public_path('organizer-assets/event-theme.js'));
         // Every button on the page is wired to a handler — directly, or through the null-safe on()
