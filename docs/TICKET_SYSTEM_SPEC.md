@@ -128,6 +128,13 @@ Rate limit: `TICKET_EMAIL_RESEND_PER_HOUR` (default 3) send attempts per order p
 
 ### 7.2 PDF entry pass — Task 19 (OD-004 / A2)
 
+> **Brief I (supersedes the layout notes below).** The PDF, the on-screen ticket and the Studio preview are
+> one drawing: `TicketPageComposer` lays a ticket out once, `TicketPagePdf` paints it into the PDF and
+> `TicketPageSvg` paints it on screen. Field set: TICKET ID, DATE & VENUE, ORDER ID, GATE, NAME ("Name ·
+> phone"), PRICE. QR caption: "Show this QR at the gate. Do not share it." No ticket number under any QR.
+> The `STYLE` constant and the Helvetica layout mentioned below are gone. Details: `docs/OPEN_DECISIONS.md`,
+> "Brief I".
+
 One PDF per order, one A4 page per ticket, pages numbered "N of M". Generated on demand from the database every time: no stored file, no new table, no new column, no queue.
 
 **Which tickets.** Every ticket of the order whose status is `issued` (a consumed, refunded or cancelled ticket cannot get anyone in and has no QR on the account page either). Same order as the email: by order item, then sequence.

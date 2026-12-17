@@ -273,6 +273,181 @@ final class OpenTypeFont
         return substr_replace($font, pack('N', (0xB1B0AFBA - $checksum($font)) & 0xFFFFFFFF), $headAt + 8, 4);
     }
 
+    /**
+     * Brief I: one glyph's outline as SVG path data ("M x y L x y Q cx cy x y Z ..."), in font units with y
+     * growing UPWARDS as in the font (the SVG painter flips it with a negative y scale). It is the same
+     * outline the PDF embeds as the font program, so a ticket drawn as SVG paths and the same ticket drawn
+     * as PDF text show identical letter shapes on every device, with no font installed anywhere.
+     * An empty glyph (the space) is an empty string. Composite glyphs are flattened.
+     */
+    public function outline(int $glyph): string
+    {
+        $path = '';
+        foreach ($this->contours($glyph, 0) as $points) {
+            $n = count($points);
+            if ($n < 2) {
+                continue;
+            }
+            // Start on an on-curve point; when the contour has none, on the midpoint of two control points.
+            $start = null;
+            foreach ($points as $i => $p) {
+                if ($p[2]) {
+                    $start = $i;
+                    break;
+                }
+            }
+            if ($start === null) {
+                $origin = [($points[0][0] + $points[$n - 1][0]) / 2, ($points[0][1] + $points[$n - 1][1]) / 2];
+                $start = 0;
+                $order = $points;
+            } else {
+                $origin = [$points[$start][0], $points[$start][1]];
+                $order = array_merge(array_slice($points, $start + 1), array_slice($points, 0, $start));
+            }
+            $path .= 'M'.self::coord($origin[0]).' '.self::coord($origin[1]);
+            $control = null;
+            foreach ([...$order, [$origin[0], $origin[1], true]] as $p) {
+                if ($p[2]) {
+                    $path .= $control === null
+                        ? 'L'.self::coord($p[0]).' '.self::coord($p[1])
+                        : 'Q'.self::coord($control[0]).' '.self::coord($control[1]).' '.self::coord($p[0]).' '.self::coord($p[1]);
+                    $control = null;
+                } else {
+                    if ($control !== null) {
+                        // Two control points in a row: the on-curve point between them is implied.
+                        $path .= 'Q'.self::coord($control[0]).' '.self::coord($control[1]).' '.self::coord(($control[0] + $p[0]) / 2).' '.self::coord(($control[1] + $p[1]) / 2);
+                    }
+                    $control = $p;
+                }
+            }
+            $path .= 'Z';
+        }
+
+        return $path;
+    }
+
+    /**
+     * The contours of a glyph: each a list of [x, y, on-curve]. A composite glyph is its parts, moved and
+     * scaled as its component records say (offsets only; point-matched components are placed at 0,0).
+     *
+     * @return list<list<array{0: float, 1: float, 2: bool}>>
+     */
+    private function contours(int $glyph, int $depth): array
+    {
+        if ($glyph < 0 || $glyph >= $this->glyphCount || $depth > 8) {
+            return [];
+        }
+        $glyf = $this->table('glyf');
+        $loca = $this->table('loca');
+        $long = $this->s16($this->table('head') + 50) === 1;
+        $from = $long ? $this->u32($loca + 4 * $glyph) : 2 * $this->u16($loca + 2 * $glyph);
+        $to = $long ? $this->u32($loca + 4 * $glyph + 4) : 2 * $this->u16($loca + 2 * $glyph + 2);
+        if ($to - $from < 10) {
+            return [];
+        }
+        $at = $glyf + $from;
+        $count = $this->s16($at);
+        if ($count < 0) {
+            $out = [];
+            $pos = $at + 10;
+            do {
+                $flags = $this->u16($pos);
+                $part = $this->u16($pos + 2);
+                $pos += 4;
+                if ($flags & 0x0001) {
+                    [$dx, $dy] = [$this->s16($pos), $this->s16($pos + 2)];
+                    $pos += 4;
+                } else {
+                    [$dx, $dy] = [$this->s8($pos), $this->s8($pos + 1)];
+                    $pos += 2;
+                }
+                if (! ($flags & 0x0002)) {
+                    [$dx, $dy] = [0, 0];
+                }
+                [$a, $b, $c, $d] = [1.0, 0.0, 0.0, 1.0];
+                if ($flags & 0x0008) {
+                    $a = $d = $this->s16($pos) / 16384;
+                    $pos += 2;
+                } elseif ($flags & 0x0040) {
+                    [$a, $d] = [$this->s16($pos) / 16384, $this->s16($pos + 2) / 16384];
+                    $pos += 4;
+                } elseif ($flags & 0x0080) {
+                    [$a, $b, $c, $d] = [$this->s16($pos) / 16384, $this->s16($pos + 2) / 16384, $this->s16($pos + 4) / 16384, $this->s16($pos + 6) / 16384];
+                    $pos += 8;
+                }
+                foreach ($this->contours($part, $depth + 1) as $points) {
+                    $out[] = array_map(fn (array $p) => [$a * $p[0] + $c * $p[1] + $dx, $b * $p[0] + $d * $p[1] + $dy, $p[2]], $points);
+                }
+            } while ($flags & 0x0020);
+
+            return $out;
+        }
+        if ($count === 0) {
+            return [];
+        }
+        $ends = [];
+        for ($i = 0; $i < $count; $i++) {
+            $ends[] = $this->u16($at + 10 + 2 * $i);
+        }
+        $total = $ends[$count - 1] + 1;
+        $pos = $at + 10 + 2 * $count;
+        $pos += 2 + $this->u16($pos); // skip the hinting instructions
+        $flags = [];
+        while (count($flags) < $total) {
+            $flag = ord($this->data[$pos++]);
+            $flags[] = $flag;
+            if ($flag & 0x08) {
+                for ($repeat = ord($this->data[$pos++]); $repeat > 0 && count($flags) < $total; $repeat--) {
+                    $flags[] = $flag;
+                }
+            }
+        }
+        $read = function (int $short, int $same) use (&$pos, $flags): array {
+            $values = [];
+            $value = 0;
+            foreach ($flags as $flag) {
+                if ($flag & $short) {
+                    $delta = ord($this->data[$pos++]);
+                    $value += ($flag & $same) ? $delta : -$delta;
+                } elseif (! ($flag & $same)) {
+                    $value += $this->s16($pos);
+                    $pos += 2;
+                }
+                $values[] = $value;
+            }
+
+            return $values;
+        };
+        $xs = $read(0x02, 0x10);
+        $ys = $read(0x04, 0x20);
+        $out = [];
+        $first = 0;
+        foreach ($ends as $end) {
+            $points = [];
+            for ($i = $first; $i <= $end; $i++) {
+                $points[] = [(float) $xs[$i], (float) $ys[$i], (bool) ($flags[$i] & 0x01)];
+            }
+            $out[] = $points;
+            $first = $end + 1;
+        }
+
+        return $out;
+    }
+
+    private static function coord(float $v): string
+    {
+        $s = rtrim(rtrim(sprintf('%.1F', $v), '0'), '.');
+
+        return $s === '-0' ? '0' : $s;
+    }
+
+    private function s8(int $at): int
+    {
+        $v = ord($this->data[$at]);
+
+        return $v >= 0x80 ? $v - 0x100 : $v;
+    }
+
     private function readCmap(): void
     {
         $cmap = $this->table('cmap');

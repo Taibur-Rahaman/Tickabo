@@ -14,6 +14,11 @@ use RuntimeException;
  *
  * Phase 4: every page also lists its text operators in drawing order ('ops': font, position, text and, for
  * text drawn by glyph id with an embedded font, the glyph ids) and the fonts it can use ('fonts').
+ *
+ * Brief I: the ticket is drawn entirely in embedded faces (TJ glyph arrays that carry their characters as
+ * /ActualText), so a page's 'text' is what ALL of its text operators say, one line per operator, in drawing
+ * order — Helvetica "(..) Tj" strings and embedded-font runs alike. A line that mixes two fonts (Latin and
+ * Bengali) is several operators; join 'ops' text with '' to read such a line whole.
  */
 final class PdfReader
 {
@@ -55,10 +60,23 @@ final class PdfReader
                     $images[] = $this->image((int) $ref);
                 }
             }
-            $pages[] = ['text' => $this->text($content), 'content' => $content, 'images' => $images, 'ops' => $this->ops($content), 'fonts' => $this->fonts($dict)];
+            $ops = $this->ops($content);
+            $pages[] = ['text' => implode("\n", array_column($ops, 'text')), 'content' => $content, 'images' => $images, 'ops' => $ops, 'fonts' => $this->fonts($dict)];
         }
 
         return $pages;
+    }
+
+    /**
+     * Brief I: the fill operator the ticket's drawing writes for a #RRGGBB colour ("0.4863 0.2275 0.9294 rg").
+     * Four decimals, so the PDF's colour is exactly the hex the on-screen page paints, to the 8-bit value.
+     */
+    public static function fill(string $hex): string
+    {
+        $n = fn (int $v): string => ($s = rtrim(rtrim(sprintf('%.4F', $v / 255), '0'), '.')) === '' ? '0' : $s;
+        [$r, $g, $b] = array_map(hexdec(...), str_split(ltrim($hex, '#'), 2));
+
+        return $n($r).' '.$n($g).' '.$n($b).' rg';
     }
 
     /** Rebuilds a PNG from a Flate + PNG-predictor image XObject (its data is exactly a PNG's IDAT stream). */
@@ -169,25 +187,36 @@ final class PdfReader
      * embedded font is a TJ array of glyph ids inside a /Span that carries the original characters as /ActualText;
      * 'body' is everything between Td and ET, for assertions on the exact operators.
      *
-     * @return list<array{font: string, size: float, x: float, y: float, text: string, glyphs: list<int>, body: string}>
+     * Brief I: 'colour' is the fill colour the text is drawn in (#RRGGBB). A line drawn turned (the stub's
+     * vertical labels) is written at 0,0 inside its own "q a b c d e f cm ... Q"; its 'x' / 'y' are then where
+     * it starts on the page (e, f) and 'turned' is true.
+     *
+     * @return list<array{font: string, size: float, x: float, y: float, text: string, glyphs: list<int>, body: string, colour: string, turned: bool}>
      */
     private function ops(string $content): array
     {
-        preg_match_all('/(?:\/Span\s*<<\s*\/ActualText\s*<([0-9A-F]*)>\s*>>\s*BDC\s+)?BT\s+(?:\S+\s+g|\S+\s+\S+\s+\S+\s+rg)\s+\/(\w+)\s+(\S+)\s+Tf\s+(\S+)\s+(\S+)\s+Td\s+(?:(\((?:[^\\\\()]|\\\\.)*\))\s*Tj|([^()]*?))\s*ET/s',
-            $content, $matches, PREG_SET_ORDER);
+        preg_match_all('/(?:q\s+(?:\/GS\d+\s+gs\s+)?(?:(?<a>\S+)\s+(?<b>\S+)\s+(?<c>\S+)\s+(?<d>\S+)\s+(?<e>\S+)\s+(?<f>\S+)\s+cm\s+)?)?'
+            .'(?:\/Span\s*<<\s*\/ActualText\s*<(?<actual>[0-9A-F]*)>\s*>>\s*BDC\s+)?BT\s+(?<colour>\S+\s+g|\S+\s+\S+\s+\S+\s+rg)\s+\/(?<font>\w+)\s+(?<size>\S+)\s+Tf\s+(?<x>\S+)\s+(?<y>\S+)\s+Td\s+'
+            .'(?:(?<string>\((?:[^\\\\()]|\\\\.)*\))\s*Tj|(?<body>[^()]*?))\s*ET/s',
+            $content, $matches, PREG_SET_ORDER | PREG_UNMATCHED_AS_NULL);
         $ops = [];
         foreach ($matches as $m) {
             $glyphs = [];
-            if (($m[6] ?? '') === '') {
-                preg_match_all('/<([0-9A-F]+)>/', $m[7], $hex);
+            if (($m['string'] ?? '') === '') {
+                preg_match_all('/<([0-9A-F]+)>/', (string) $m['body'], $hex);
                 foreach ($hex[1] as $h) {
                     $glyphs = array_merge($glyphs, array_map(hexdec(...), str_split($h, 4)));
                 }
-                $text = mb_convert_encoding((string) hex2bin(substr($m[1], 4)), 'UTF-8', 'UTF-16BE');
+                $text = mb_convert_encoding((string) hex2bin(substr((string) $m['actual'], 4)), 'UTF-8', 'UTF-16BE');
             } else {
-                $text = $this->text($m[6].' Tj');
+                $text = $this->text($m['string'].' Tj');
             }
-            $ops[] = ['font' => $m[2], 'size' => (float) $m[3], 'x' => (float) $m[4], 'y' => (float) $m[5], 'text' => $text, 'glyphs' => $glyphs, 'body' => trim($m[7] ?? '')];
+            $parts = preg_split('/\s+/', trim((string) $m['colour'])) ?: [];
+            $rgb = count($parts) === 2 ? [(float) $parts[0], (float) $parts[0], (float) $parts[0]] : [(float) $parts[0], (float) $parts[1], (float) $parts[2]];
+            $turned = $m['e'] !== null;
+            $ops[] = ['font' => $m['font'], 'size' => (float) $m['size'], 'x' => $turned ? (float) $m['e'] : (float) $m['x'], 'y' => $turned ? (float) $m['f'] : (float) $m['y'],
+                'text' => $text, 'glyphs' => $glyphs, 'body' => trim((string) ($m['body'] ?? '')),
+                'colour' => sprintf('#%02X%02X%02X', (int) round($rgb[0] * 255), (int) round($rgb[1] * 255), (int) round($rgb[2] * 255)), 'turned' => $turned];
         }
 
         return $ops;

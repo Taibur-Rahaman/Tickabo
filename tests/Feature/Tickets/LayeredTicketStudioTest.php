@@ -9,6 +9,8 @@ use App\Modules\Inventory\Models\TicketType;
 use App\Modules\Tickets\EntryPass\EntryPassBackdrop;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
+use Tests\Support\QrImageReader;
+use Tests\Support\TicketPageReader;
 use Tests\TestCase;
 
 /**
@@ -64,9 +66,14 @@ final class LayeredTicketStudioTest extends TestCase
             'data-ttone="white"', 'data-ttone="black"', 'id="headToneSeg"', 'data-htone="auto"', 'data-htone="light"',
             'data-htone="dark"', 'id="fitSeg"', 'data-fit="cover"', 'data-fit="contain"', 'data-fit="stretch"',
             'id="pageSeg"', 'data-page="A4"', 'data-page="A3"', 'data-page="Legal"', 'id="infoEventSelect"',
-            'id="infoName"', 'id="infoPhone"', 'id="infoTicket"', 'id="infoOrder"', 'id="infoClass"', 'id="infoDate"',
+            'id="infoName"', 'id="infoPhone"', 'id="infoTicket"', 'id="infoOrder"', 'id="infoSeason"', 'id="infoTagline"', 'id="infoArtists"',
             'id="savedList"', 'id="copyCfgBtn"', 'Copy template configuration'] as $needle) {
             $this->assertStringContainsString($needle, $page, $needle.' is on the page');
+        }
+        // Brief I: the demo's "Class / pass" and "Date & venue" sample fields are gone — the preview is the
+        // real ticket page, so the category and the date always show the event's own data.
+        foreach (['id="infoClass"', 'id="infoDate"'] as $gone) {
+            $this->assertStringNotContainsString($gone, $page, $gone.' was removed: real data only');
         }
         // The demo's glass slider runs 0–40 with the demo's 10% default.
         $this->assertMatchesRegularExpression('#<input[^>]*id="glassOpacity"[^>]*min="0"[^>]*max="40"[^>]*value="10"#', $page);
@@ -94,29 +101,34 @@ final class LayeredTicketStudioTest extends TestCase
             ->assertOk()->getContent();
         $this->assertStringContainsString('Sample Fest', $html);
         $this->assertStringContainsString('data-theme="purple-stub"', $html);
-        $this->assertStringContainsString('VIP - ENTRY PASS', $html);
-        // Layer 1: the full-page background, embedded — never linked.
-        $this->assertStringContainsString('data:image/jpeg;base64,', $html, 'the preset background is embedded');
-        // The preview body carries the background as an embedded data URI — the Studio reads it back
-        // for the current-background thumbnail (a stored background has no public URL of its own).
-        $this->assertStringContainsString('background:url(&quot;data:image/jpeg;base64,', $html, 'the background is embedded in the body style');
-        // Layer 2: the glass veil at the demo's 10%.
-        $this->assertStringContainsString('rgba(255,255,255,0.10)', $html, 'the glass layer');
-        // Layer 3: the header artwork, embedded and fitted — Brief G item 4 (§D): it fills the
-        // fixed 180px overlay slot behind the title, no separate title band below it.
-        $this->assertStringContainsString('data-ticket-head', $html, 'the overlaid header');
-        $this->assertStringContainsString('height:100%;object-fit:cover', $html, 'the header artwork slot');
-        // Dynamic info + server QR (an SVG from the server encoder, never a client QR library).
-        $this->assertStringContainsString('<svg', $html, 'the server QR');
-        $this->assertStringContainsString('Preview: this QR is not a ticket.', $html);
-        $this->assertStringContainsString('Terms &amp; Conditions', $html);
-        $this->assertStringContainsString('ADMIT ONE', $html, 'the stub strip');
-        // Footer artwork + the Tickabo partner line.
-        $this->assertStringContainsString('Ticketing Partner:', $html);
-        $this->assertStringContainsString('Tickabo', $html);
+        $this->assertSame(['VIP - ENTRY PASS - 1 of 1'], TicketPageReader::lines($html, 'pill'));
+        // Layer 1: the full-page background, embedded — never linked — over the whole page.
+        $this->assertCount(1, TicketPageReader::images($html, 'background'), 'the preset background is embedded');
+        $this->assertEqualsWithDelta([0.0, 0.0, 595.28, 841.89], TicketPageReader::box($html, 'background'), 0.01, 'the background covers the entire page');
+        // The preview carries the background as an embedded image — the Studio reads it back for the
+        // current-background thumbnail (a stored background has no public URL of its own). This is the
+        // exact pattern event-theme.js extractBgThumb() uses.
+        $this->assertMatchesRegularExpression('/<image data-part="background"[^>]*\shref="(data:image\/[a-z]+;base64,[A-Za-z0-9+\/=]+)"/', $html, 'the Studio can read the background back');
+        $this->assertStringContainsString('/<image data-part="background"[^>]*\\shref="(data:image\\/[a-z]+;base64,[A-Za-z0-9+\\/=]+)"/', (string) file_get_contents(public_path('organizer-assets/event-theme.js')));
+        // Layer 2: the glass veil at the demo's 10%, over the ticket area.
+        $this->assertSame(['#FFFFFF', 0.1], [TicketPageReader::shape($html, 'veil')['fill'], TicketPageReader::shape($html, 'veil')['opacity']], 'the glass layer');
+        // Layer 3: the header artwork, embedded, on the background — no solid panel behind it, no
+        // separate title band below it: the title is a header line.
+        $this->assertCount(1, TicketPageReader::images($html, 'header'), 'the header artwork');
+        $this->assertSame([], TicketPageReader::shapes($html, 'header'), 'no solid header panel hides the background');
+        $this->assertSame(['Sample Fest'], TicketPageReader::lines($html, 'title'), 'the overlaid header');
+        // Dynamic info + server QR (the server's own QR image, never a client QR library).
+        $qrs = TicketPageReader::images($html, 'qr');
+        $this->assertCount(2, $qrs, 'the stub QR and the terms QR');
+        $this->assertSame('TICKABO-PREVIEW-NOT-A-TICKET', QrImageReader::decode($qrs[0]), 'the preview QR is a marker, never a credential');
+        $this->assertSame([\App\Modules\Tickets\Render\TicketPageComposer::PREVIEW_LABEL], TicketPageReader::lines($html, 'label'));
+        $this->assertSame(['Terms & Conditions'], TicketPageReader::lines($html, 'terms.heading'));
+        $this->assertSame(['ADMIT ONE'], TicketPageReader::lines($html, 'stub.admit'), 'the stub strip');
+        // Footer strip + the Tickabo partner line.
+        $this->assertSame(['Ticketing Partner: ', 'Tickabo'], TicketPageReader::lines($html, 'partner'));
         // Full-width A4 (190 mm usable, 10 mm margins) — never shrunk to fit the height.
-        $this->assertStringContainsString('max-width:720px', $html, 'the ticket spans the usable width');
-        $this->assertStringContainsString('margin: 0 10mm', $html, 'the 10 mm page margins');
+        [$left, $top, $right, $bottom] = TicketPageReader::bounds($html, 'veil');
+        $this->assertEqualsWithDelta([28.35, 28.35, 566.93, 813.54], [$left, $top, $right, $bottom], 0.01, 'the ticket spans the usable width, inside 10 mm margins');
         $this->assertStringNotContainsString('transform:scale', $html, 'no shrinking the ticket to fit');
         $this->assertStringNotContainsString('zoom:', $html, 'no zooming the ticket to fit');
     }
@@ -126,8 +138,10 @@ final class LayeredTicketStudioTest extends TestCase
     {
         $html = $this->as($this->host)->get('/api/organizer/ticket-studio/sample-preview?class=General&theme=purple-stub&background_fit=stretch&background_preset=purple-night&header_preset=header-background-sunset')
             ->assertOk()->getContent();
-        $this->assertStringContainsString('100% 100%', $html, 'the page background stretches to the page');
-        $this->assertStringContainsString('object-fit:fill', $html, 'the header image stretches too');
+        $this->assertEqualsWithDelta([0.0, 0.0, 595.28, 841.89], TicketPageReader::box($html, 'background'), 0.01, 'the page background stretches to the page');
+        // The header image stretches too: it is placed exactly on its slot, not cover-cropped past it.
+        [$l, $t, $r, $b] = TicketPageReader::bounds($html, 'header.outline');
+        $this->assertEqualsWithDelta([$l, $t, $r - $l, $b - $t], TicketPageReader::box($html, 'header'), 0.01, 'the header image stretches too');
         // The PDF backdrop stretches as well (same fit value, no crop).
         $flat = EntryPassBackdrop::flatten($this->pngBytes(400, 200, 30, 60, 120), 'stretch');
         $this->assertNotNull($flat);
@@ -142,11 +156,11 @@ final class LayeredTicketStudioTest extends TestCase
         // Dark page + light tone = white header text.
         $html = $this->as($this->host)->get('/api/organizer/ticket-studio/sample-preview?theme=custom&primary=%237C3AED&accent=%23A855F7&page_bg=%231E0A38&header_text_tone=light')
             ->assertOk()->getContent();
-        $this->assertMatchesRegularExpression('/border-radius:12px 0 0 12px;background:[^;]+;color:#FFFFFF/', $html, 'light tone on a dark page');
+        $this->assertSame('#FFFFFF', TicketPageReader::ink($html, 'title'), 'light tone on a dark page');
         // Light page + dark tone = black header text.
         $html = $this->as($this->host)->get('/api/organizer/ticket-studio/sample-preview?theme=custom&primary=%237C3AED&accent=%23A855F7&page_bg=%23FFFFFF&header_text_tone=dark')
             ->assertOk()->getContent();
-        $this->assertMatchesRegularExpression('/border-radius:12px 0 0 12px;background:[^;]+;color:#000000/', $html, 'dark tone on a light page');
+        $this->assertSame('#000000', TicketPageReader::ink($html, 'title'), 'dark tone on a light page');
         // An invalid tone is rejected, never rendered.
         $this->as($this->host)->get('/api/organizer/ticket-studio/sample-preview?theme=custom&primary=%237C3AED&accent=%23A855F7&header_text_tone=bright')
             ->assertUnprocessable();
@@ -167,9 +181,11 @@ final class LayeredTicketStudioTest extends TestCase
             ->assertJsonPath('data.theme.head_bg', '#7C3AED');
         $html = $this->as($this->host)->get("/api/organizer/events/{$this->event->id}/ticket-theme/preview")->assertOk()->getContent();
         // Main text: the hand-picked #111827 on a white page (passes 4.5:1).
-        $this->assertStringContainsString('color:#111827', $html, 'the custom main text colour');
+        $this->assertSame('#111827', TicketPageReader::ink($html, 'notice'), 'the custom main text colour');
+        $this->assertSame('#111827', TicketPageReader::ink($html, 'grid.value'), 'the custom info-box text');
+        $this->assertSame('#FFFFFF', TicketPageReader::ink($html, 'terms.item'), 'the custom terms text');
         // Header box: the hand-picked background, with the header text on it.
-        $this->assertStringContainsString('background:#7C3AED', $html, 'the custom header box background');
+        $this->assertSame('#7C3AED', TicketPageReader::shape($html, 'header')['fill'], 'the custom header box background');
         // A hand-picked main text that fails contrast on its box falls back to the readable colour.
         $this->as($admin)->putJson("/api/admin/events/{$this->event->id}/ticket-theme", [
             'theme' => 'custom', 'primary' => '#7C3AED', 'accent' => '#A855F7',
@@ -177,19 +193,23 @@ final class LayeredTicketStudioTest extends TestCase
         ])->assertOk()->assertJsonPath('data.theme.page_fg', '#000000');
     }
 
-    /** Ticket-info fields change only the preview — never a real ticket, never the event. */
+    /**
+     * Ticket-info fields change only the preview — never a real ticket, never the event. Brief I: a sample
+     * is accepted only where real data cannot exist before a sale (name, phone, ticket ID, order ID); the
+     * category and the date are the event's own and cannot be overridden.
+     */
     public function test_ticket_info_fields_change_only_the_preview(): void
     {
         $before = $this->event->fresh()->getAttributes();
         $html = $this->as($this->host)->get('/api/organizer/ticket-studio/sample-preview?class=General&sample_name=Ayesha&sample_phone=01711111111&sample_ticket=TK-TEST123&sample_order=OR-TEST123&sample_date=10%20Dec%202026&sample_class=VIP')
             ->assertOk()->getContent();
-        $this->assertStringContainsString('Ayesha', $html);
-        $this->assertStringContainsString('01711111111', $html);
-        $this->assertStringContainsString('TK-TEST123', $html);
-        $this->assertStringContainsString('OR-TEST123', $html);
-        $this->assertStringContainsString('10 Dec 2026', $html);
-        $this->assertStringContainsString('VIP - ENTRY PASS', $html, 'the class pill label follows the field');
+        $values = TicketPageReader::lines($html, 'grid.value');
+        $this->assertSame(['TK-TEST123', 'OR-TEST123', 'Ayesha · 01711111111'], [$values[0], $values[2], $values[4]], 'the holder is "Name · phone" on one line');
         $this->assertStringNotContainsString('TK-PREVIEW00', $html, 'the sample Ticket ID is replaced');
+        // The old sample_date / sample_class are no longer read: the date and the category are real data.
+        $this->assertStringNotContainsString('10 Dec 2026', $html, 'a made-up date never shows on the preview');
+        $this->assertStringContainsString('(Asia/Dhaka)', $values[1], 'the date cell shows the event\'s own date');
+        $this->assertSame(['GENERAL - ENTRY PASS - 1 of 1'], TicketPageReader::lines($html, 'pill'), 'the class pill is the category being previewed');
         $this->assertSame($before, $this->event->fresh()->getAttributes(), 'nothing was stored');
         // An over-long value is rejected, never rendered.
         $this->as($this->host)->get('/api/organizer/ticket-studio/sample-preview?sample_name='.str_repeat('x', 121))->assertUnprocessable();
@@ -239,6 +259,6 @@ final class LayeredTicketStudioTest extends TestCase
             ['theme' => 'purple-stub', 'glass_opacity' => 60])->assertOk()
             ->assertJsonPath('data.display_options.glass_opacity', 60);
         $html = $this->as($this->host)->get("/api/organizer/events/{$this->event->id}/ticket-theme/preview")->getContent();
-        $this->assertStringContainsString('rgba(255,255,255,0.60)', $html, 'the stored glass level still renders');
+        $this->assertSame(0.6, TicketPageReader::shape($html, 'veil')['opacity'], 'the stored glass level still renders');
     }
 }

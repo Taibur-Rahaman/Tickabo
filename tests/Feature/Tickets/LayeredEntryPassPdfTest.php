@@ -28,7 +28,9 @@ use Tests\TestCase;
  *
  * Checked on the actual generated PDF, not the HTML preview: one A4 page per ticket; layer 1 (the
  * background) is the first thing drawn and covers the whole page; layer 2 (the glass veil) lightens the
- * ticket area by exactly the frozen opacity while the margins keep the raw artwork; the header sits on the
+ * ticket area by exactly the frozen opacity while the margins keep the raw artwork (Brief I: the veil is a
+ * true translucent white fill over the artwork now, not baked into it — PdfDocument has transparency, and
+ * the on-screen page paints the very same fill); the header sits on the
  * background with no solid panel over it; the info is readable (contrast guard); the footer and the
  * "Ticketing Partner: Tickabo" line are on the page; nothing is cut — with a long holder name, a long event
  * title and the full ten-item terms. Per-category backgrounds follow the frozen snapshot, and a theme or
@@ -81,11 +83,17 @@ final class LayeredEntryPassPdfTest extends TestCase
         $this->assertNotNull($backdrop, 'the full-page backdrop is embedded at page aspect');
         $img = imagecreatefromstring(PdfReader::imageAsPng($backdrop));
 
-        // Layer 2, pixel-sampled: the margin keeps the raw artwork; the header area (transparent cells)
-        // is the artwork lightened toward white by exactly the frozen 20%.
-        $this->assertRgbNear([40, 10, 90], $this->pixelAt($img, 8, 420), 2, 'side margin: background, no veil');
-        $veiled = array_map(fn ($c) => $c + (255 - $c) * 0.20, [40, 10, 90]);
-        $this->assertRgbNear($veiled, $this->pixelAt($img, 60, 40), 3, 'header area: background under a 20% glass veil');
+        // Layer 1 is the raw artwork, edge to edge: nothing is baked into it any more.
+        $this->assertRgbNear([40, 10, 90], $this->pixelAt($img, 8, 420), 2, 'side margin: the artwork');
+        $this->assertRgbNear([40, 10, 90], $this->pixelAt($img, 60, 40), 2, 'header area: the same artwork');
+        // Layer 2: the second thing drawn is the glass veil — white at exactly the frozen 20%, over the
+        // ticket area only (inside the 10 mm margins), so the margins keep the raw artwork.
+        $this->assertMatchesRegularExpression('#^q [^\n]+ Do Q\nq /(GS\d+) gs 1 1 1 rg 28\.35 813\.54 m 566\.93 813\.54 l 566\.93 28\.35 l 28\.35 28\.35 l 28\.35 813\.54 l h f Q\n#', $page['content']);
+        $this->assertStringContainsString('<< /Type /ExtGState /ca 0.2 /CA 1 >>', $pdf, 'the veil is a 20% fill');
+        // Layer 3: the header and the stub are outlines on the background, never a solid panel over it.
+        // (The header's shape starts at 39.15 / 813.54: the left margin plus its corner radius, on the top margin.)
+        $this->assertMatchesRegularExpression('#RG 0\.75 w 39\.15 813\.54 m [^\n]* S\n#', $page['content'], 'the header outline is drawn');
+        $this->assertDoesNotMatchRegularExpression('#39\.15 813\.54 m [^\n]*(?: f|/Sh\d+ sh)\b#', $page['content'], 'no solid or gradient header panel');
 
         // The ticket info, the server QR and the branding are on the page.
         $text = $page['text'];
@@ -99,7 +107,7 @@ final class LayeredEntryPassPdfTest extends TestCase
         $credential = $this->actingAs($owner, 'sanctum')->getJson('/api/tickets/'.$ticket->public_code)->json('data.qr.value');
         $this->assertSame($credential, QrImageReader::decode(PdfReader::imageAsPng($qrs[0])));
         // Contrast guard: the title over the dark artwork is white.
-        $this->assertStringContainsString('BT 1 1 1 rg /F2 20 Tf', $page['content']);
+        $this->assertSame('#FFFFFF', $this->titleColour($page, 'Dhaka Live'));
     }
 
     public function test_long_names_long_title_and_the_full_terms_fit_on_one_page_with_nothing_cut_or_off_page(): void
@@ -121,7 +129,9 @@ final class LayeredEntryPassPdfTest extends TestCase
                         $this->assertStringContainsString($term, (string) $flat, "{$label} p".($i + 1).': term printed in full');
                     }
                     $termsText = substr($text, (int) strpos($text, 'Terms & Conditions'));
-                    $this->assertStringNotContainsString(' ...', substr($termsText, 0, (int) strpos($termsText, 'Scan at the gate')), $label.': no term cut');
+                    $termsOnly = substr($termsText, 0, (int) strpos($termsText, 'Show this QR'));
+                    $this->assertStringNotContainsString(' ...', $termsOnly, $label.': no term cut');
+                    $this->assertStringNotContainsString('…', $termsOnly, $label.': no term cut');
                     $this->assertStringContainsString('ENTRY PASS - '.($i + 1).' of 2', $text);
                     $this->assertStringContainsString('Ticketing Partner:', $text);
                     $ys = [];
@@ -141,9 +151,20 @@ final class LayeredEntryPassPdfTest extends TestCase
                     }
                     $this->assertNotNull($lastTerm, $label);
                     $this->assertGreaterThan($ys['Ticketing Partner: '] + 30, $lastTerm, $label.': terms end above the footer');
-                    $this->assertSame(min(array_values($ys)), $ys['Ticketing Partner: '], $label.': partner line is the lowest text');
-                    // A long holder name is cut inside its cell, never run past the page.
+                    // Under the partner line sits only the small theme line (Brief I: the preview's footer,
+                    // whole), on the bottom margin: the content fills the sheet from margin to margin.
+                    $small = array_values(array_filter($page['ops'], fn (array $op) => str_contains($op['text'], 'Valid once.')))[0] ?? null;
+                    $this->assertNotNull($small, $label.': the small footer line is printed');
+                    $this->assertSame(min(array_values($ys)), $small['y'], $label.': the small line is the lowest text');
+                    $this->assertGreaterThan($small['y'], $ys['Ticketing Partner: '], $label.': the partner line is just above it');
+                    $this->assertEqualsWithDelta(28.35, $small['y'], 4.0, $label.': the footer sits on the 10 mm bottom margin');
+                    // A long holder name wraps inside its cell and never runs past the page.
                     $this->assertStringContainsString('Mohammad Abdur Rahman', $text);
+                    foreach ($page['ops'] as $op) {
+                        if (str_contains($op['text'], 'Mohammad')) {
+                            $this->assertLessThan(PdfDocument::A4_WIDTH / 2, $op['x'], $label.': the name starts in its own (left) cell');
+                        }
+                    }
                 }
             }
         }
@@ -154,13 +175,31 @@ final class LayeredEntryPassPdfTest extends TestCase
         $theme = TicketThemes::resolve('white-red', null);
         $theme['display_options'] = ['text_color' => 'white'];
         $pdf = (new EntryPassPdfRenderer)->render($this->pass($theme, $this->solidPng(800, 1131, [250, 250, 250]), 12, false));
-        $content = (new PdfReader($pdf))->pages()[0]['content'];
-        $this->assertStringContainsString('BT 0 0 0 rg /F2 20 Tf', $content, 'the title flips to black on the light background');
-        $this->assertStringNotContainsString('BT 1 1 1 rg /F2 20 Tf', $content);
+        // Text that sits straight on the artwork: the header title, the notice under the grid, the partner line.
+        $page = (new PdfReader($pdf))->pages()[0];
+        $this->assertSame('#000000', $this->titleColour($page, 'Sample Night'), 'the title is black on the light background');
+        foreach (['The entry pass is not transferable', 'Ticketing Partner: '] as $needle) {
+            $this->assertSame('#000000', $this->titleColour($page, $needle), '"'.$needle.'": white was chosen, but it flips to black on the light background');
+        }
 
         $theme['display_options'] = ['text_color' => 'black'];
-        $dark = (new EntryPassPdfRenderer)->render($this->pass($theme, $this->solidPng(800, 1131, [10, 10, 10]), 0, false));
-        $this->assertStringContainsString('BT 1 1 1 rg /F2 20 Tf', (new PdfReader($dark))->pages()[0]['content'], 'black flips to white on black');
+        $dark = (new PdfReader((new EntryPassPdfRenderer)->render($this->pass($theme, $this->solidPng(800, 1131, [10, 10, 10]), 0, false))))->pages()[0];
+        $this->assertSame('#FFFFFF', $this->titleColour($dark, 'Sample Night'), 'the title is white on the dark background');
+        foreach (['The entry pass is not transferable', 'Ticketing Partner: '] as $needle) {
+            $this->assertSame('#FFFFFF', $this->titleColour($dark, $needle), '"'.$needle.'": black flips to white on black');
+        }
+    }
+
+    /** The colour of the first text line that starts with $text (#RRGGBB), or null when the page has none. */
+    private function titleColour(array $page, string $text): ?string
+    {
+        foreach ($page['ops'] as $op) {
+            if (str_starts_with($op['text'], $text)) {
+                return $op['colour'];
+            }
+        }
+
+        return null;
     }
 
     public function test_the_background_is_embedded_once_for_a_multi_ticket_order(): void
@@ -197,8 +236,8 @@ final class LayeredEntryPassPdfTest extends TestCase
         $this->assertRgbNear([200, 30, 30], $this->pixelAt($byTier['General'], 8, 420), 3, 'General page: the event background');
         $this->assertRgbNear([20, 160, 60], $this->pixelAt($byTier['VIP'], 8, 420), 3, 'VIP page: the VIP background');
         $this->assertRgbNear([20, 160, 60], $this->pixelAt($byTier['VIP'], 60, 40), 3, 'VIP design saved with no glass');
-        $this->assertStringContainsString('0.86 0.15 0.15 rg', $byTier['VIP-content'], 'the VIP page uses the VIP design (White & Red primary)');
-        $this->assertStringNotContainsString('0.86 0.15 0.15 rg', $byTier['General-content'], 'the General page keeps the event design');
+        $this->assertStringContainsString(PdfReader::fill('#DC2626'), $byTier['VIP-content'], 'the VIP page uses the VIP design (White & Red primary)');
+        $this->assertStringNotContainsString(PdfReader::fill('#DC2626'), $byTier['General-content'], 'the General page keeps the event design');
     }
 
     public function test_a_theme_or_background_change_after_purchase_never_alters_an_issued_ticket(): void
@@ -230,7 +269,7 @@ final class LayeredEntryPassPdfTest extends TestCase
         $laterPdf = (new PdfReader($this->actingAs($later->user_id ? User::find($later->user_id) : $owner, 'sanctum')
             ->get('/api/orders/'.$later->public_code.'/tickets.pdf')->assertOk()->getContent()))->pages()[0];
         $this->assertNull($this->imageOfSize($laterPdf, EntryPassBackdrop::WIDTH_PX, EntryPassBackdrop::HEIGHT_PX), 'the background was removed before this sale');
-        $this->assertStringContainsString('0.86 0.15 0.15 rg', $laterPdf['content'], 'and it uses the new theme');
+        $this->assertStringContainsString(PdfReader::fill('#DC2626'), $laterPdf['content'], 'and it uses the new theme');
     }
 
     public function test_an_unused_background_is_still_deleted_when_replaced(): void

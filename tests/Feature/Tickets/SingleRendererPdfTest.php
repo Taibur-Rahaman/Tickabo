@@ -21,12 +21,15 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\PdfReader;
+use Tests\Support\TicketPageReader;
 use Tests\TestCase;
 
 /**
  * Brief H, H-B1 — PDF vs preview, ONE renderer (plus the H-A2 gaps folded in: G2 `fit`,
- * G3 page size, G4 Rules text). Asserted on the real generated PDF, not the HTML preview:
- * one shared view-model feeds both renderers, so the PDF draws what the preview shows —
+ * G3 page size, G4 Rules text). Asserted on the real generated PDF, not the HTML preview.
+ * Brief I made the claim true: there is one renderer now (TicketPageComposer), not one
+ * view-model feeding two — see Tests\Feature\BriefI\TicketSameToSameTest for the parity
+ * proof. These tests keep asserting what the PDF must show —
  * title on the artwork with the season / tagline / artists lines and the date pill, the
  * PRICE cell, the full standard ten terms (never the generic line, never cut), and the
  * chosen paper size. Header lines come from the event's columns, frozen at sale.
@@ -133,12 +136,12 @@ final class SingleRendererPdfTest extends TestCase
 
         // Title above the pill in the header (PdfReader ops use PDF-native y:
         // it grows upward from the bottom, so the higher text has the larger y).
-        // The title is drawn twice (header bold 20pt, footer regular 11pt) — the header one
-        // is the 20pt run.
+        // The title is drawn twice (in the header, and inside the footer strip's line) — the
+        // header one is the run in the title face (F10, serif bold italic).
         $titleY = null;
         $pillY = null;
         foreach ($pages[0]['ops'] as $op) {
-            if ($op['text'] === 'Dhaka Live' && $op['size'] === 20.0 && $titleY === null) {
+            if ($op['text'] === 'Dhaka Live' && $op['font'] === 'F10' && $titleY === null) {
                 $titleY = $op['y'];
             }
             if ($op['text'] === $this->datePill() && $pillY === null) {
@@ -298,35 +301,39 @@ final class SingleRendererPdfTest extends TestCase
 
     public function test_fit_image_shows_the_whole_banner_and_fit_page_fills_the_fixed_slot(): void
     {
-        // A 1200x300 banner (aspect 0.25) on the banner layout, no background: page() path.
+        // A 1200x300 banner (aspect 0.25) on the banner layout, no background.
         $banner = $this->solidPng(1200, 300);
         $themeImage = TicketThemes::resolve('purple-full', null);
         $themeImage['fit'] = 'image';
         $pdfImage = (new EntryPassPdfRenderer)->render($this->pass($themeImage, $banner));
         $placedImage = $this->bannerPlacement($pdfImage);
         $this->assertNotNull($placedImage, 'the banner is placed');
-        // Slot height follows the artwork: 538.58pt wide x 0.25 ≈ 134.65pt, not the 264pt slot.
+        // Slot height follows the artwork: 538.58pt wide x 0.25 ≈ 134.65pt — the whole image, uncropped.
         $this->assertEqualsWithDelta(538.58, $placedImage[0], 0.01, 'fit=image: full width');
         $this->assertEqualsWithDelta(134.65, $placedImage[1], 0.5, 'fit=image: height follows the artwork');
 
+        // fit=page: the header keeps its own height and the artwork COVERS it — enlarged in proportion
+        // (never stretched) and cropped by the slot's rounded outline.
         $themePage = TicketThemes::resolve('purple-full', null);
         $themePage['fit'] = 'page';
         $pdfPage = (new EntryPassPdfRenderer)->render($this->pass($themePage, $banner));
         $placedPage = $this->bannerPlacement($pdfPage);
         $this->assertNotNull($placedPage, 'the banner is placed');
-        $this->assertEqualsWithDelta(538.58, $placedPage[0], 0.01, 'fit=page: full width');
-        $this->assertEqualsWithDelta(264.0, $placedPage[1], 0.01, 'fit=page: the fixed slot height');
+        $this->assertGreaterThan(538.58, $placedPage[0], 'fit=page: the artwork is wider than the slot, so it is cropped at the sides');
+        $this->assertEqualsWithDelta(0.25, $placedPage[1] / $placedPage[0], 0.001, 'fit=page: its own aspect, never stretched');
+        $this->assertGreaterThan(160.0, $placedPage[1], 'fit=page: the slot is the header\'s own height, taller than the artwork alone');
+        $this->assertMatchesRegularExpression('#W n q [0-9.]+ 0 0 [0-9.]+ [0-9.-]+ [0-9.]+ cm /Im\d+ Do Q Q#', (new PdfReader($pdfPage))->pages()[0]['content'], 'the artwork is clipped to the header');
     }
 
-    /** The [width, height] of the placement whose width is the ticket content width (the banner). */
+    /** The [width, height] of the first image placed that is not a square QR (the header banner). */
     private function bannerPlacement(string $pdf): ?array
     {
         $content = (new PdfReader($pdf))->pages()[0]['content'];
-        if (! preg_match_all('#q ([0-9.]+) 0 0 ([0-9.]+) [0-9.]+ [0-9.]+ cm /Im\d+ Do Q#', $content, $m, PREG_SET_ORDER)) {
+        if (! preg_match_all('#q ([0-9.]+) 0 0 ([0-9.]+) [0-9.-]+ [0-9.]+ cm /Im\d+ Do Q#', $content, $m, PREG_SET_ORDER)) {
             return null;
         }
         foreach ($m as [$whole, $w, $h]) {
-            if (abs((float) $w - 538.58) < 0.01) {
+            if (abs((float) $w - (float) $h) > 1.0) {
                 return [(float) $w, (float) $h];
             }
         }
@@ -338,12 +345,17 @@ final class SingleRendererPdfTest extends TestCase
     {
         $banner = 'data:image/png;base64,'.base64_encode($this->solidPng(1200, 300));
         $html = app(TicketRenderer::class)->preview($this->event, null, ['banner' => $banner]);
-        // Banner layout slot is 640px wide; 640 x 0.25 = 160px, not the fixed 180px.
-        $this->assertStringContainsString('height:160px', $html, 'fit=image: slot follows the artwork');
+        // The preview is the same page as the PDF above: full width, height = width x 0.25.
+        [, , $w, $h] = TicketPageReader::box($html, 'header');
+        $this->assertEqualsWithDelta([538.58, 134.65], [$w, $h], 0.5, 'fit=image: slot follows the artwork');
 
         $this->as($this->admin)->putJson("/api/admin/events/{$this->event->id}/ticket-theme",
             ['theme' => 'purple-full', 'fit' => 'page'])->assertOk();
         $html = app(TicketRenderer::class)->preview($this->event->fresh(), null, ['banner' => $banner]);
-        $this->assertStringContainsString('height:180px', $html, 'fit=page: the fixed slot');
+        [, , $w, $h] = TicketPageReader::box($html, 'header');
+        [$l, $t, $r, $b] = TicketPageReader::bounds($html, 'header.outline');
+        $this->assertGreaterThan(160.0, $b - $t, 'fit=page: the header keeps its own height');
+        $this->assertGreaterThanOrEqual($r - $l, $w, 'fit=page: the artwork covers the slot');
+        $this->assertGreaterThanOrEqual($b - $t - 0.01, $h, 'fit=page: top to bottom');
     }
 }

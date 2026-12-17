@@ -768,3 +768,60 @@ a VIP ticket scanned valid at the General gate and a General ticket at the VIP g
   rejections with the ticket unconsumed, one gate admitting two categories, legacy event still
   scanning, snapshot gate_map + wrong-gate offline sync rejection without consuming, gate names on
   the entry pass, gate with bindings cannot be deleted).
+
+## Brief I — ticket PDF = Studio preview, same-to-same (one renderer)
+
+Evidence: EV-EWBFTH "Michale Jackson Live in Dhaka", category Gorib (৳1, Gate001), Purple Stub; Studio
+preview screenshot vs the real PDF of TK-6XCRUYGT3T. The two were separate layouts (an HTML table and a
+hand-drawn Helvetica PDF). Now there is one.
+
+- **Architecture.** `App\Modules\Tickets\Render\TicketPageComposer` is the only ticket layout. It turns one
+  ticket of an `EntryPass` into a `TicketPage` (a finished drawing: shapes, images, text lines with every
+  position, size, colour and line break decided). `TicketPagePdf` paints that drawing into the PDF;
+  `TicketPageSvg` paints the same drawing as inline SVG for the Studio preview and the on-screen ticket.
+  The painters measure and decide nothing. `tickets/themed.blade.php` is a shell around the SVG.
+- **Fonts.** Every glyph is drawn from fonts embedded in the repo, the same outlines in both outputs (PDF:
+  embedded subsets; screen: the glyph outlines as SVG paths plus invisible selectable text). Faces, all SIL
+  OFL 1.1, Windows-1252 subsets, renamed: Tickabo Sans Regular/Bold and Tickabo Mono Bold (from Liberation
+  Sans/Mono 2.1.5, metric-compatible with the preview's Arial / Courier New; SHA-256 of the sources:
+  LiberationSans-Regular `4659bc0c58c5028dd488ec928d41d9265db43d9b669fc14ca8b0832daca7b144`,
+  LiberationSans-Bold `3973aa5054fb467dd5627245d3dc82e37bf16fe075756156a570455871351582`,
+  LiberationMono-Bold `626655e94dd82f3f42549daf995c921b0915fa8ab1f4b839559e8892ea41d240`); Tickabo Serif
+  Regular/Italic/Bold Italic (from Gelasio 1.008 variable fonts at wght 400/400/700, metric-compatible with
+  Georgia; `Gelasio[wght].ttf` `4daecea457258c9ebeb8bc99ed3fd24353618bfad3ea4b93fa0b5d0468fc04e4`,
+  `Gelasio-Italic[wght].ttf` `52559e845a4d33514e5f93bb9ae7dbeae1894a53f2c565a15f18af40cd337c09`). Bengali
+  still falls back to Hind Siliguri. Rebuild (fontTools 4.67): instantiate the Gelasio variable font at the
+  weight, `pyftsubset` to U+0020-007E, U+00A0-00FF and the 27 extra cp1252 characters, no hinting, no layout
+  tables (no kerning, no ligatures: both painters place glyphs by advance), name IDs 0/13/14 kept, family
+  renamed; then `base64(gzdeflate(file, 9))` into the class's `DATA`. No composer package, no server fonts.
+- **Choices made where the brief left one (each matches the Studio preview).**
+  - Field set, decided once (`TicketPageComposer::FIELDS`): TICKET ID, DATE & VENUE (venue under the date),
+    ORDER ID, GATE (OD-049), NAME ("Name · phone" on one line, as the preview shows it), PRICE. The
+    preview's second VENUE cell became GATE; the PDF's "TICKET HOLDER" became NAME.
+  - Date as the preview shows it (weekday, start time, no end time): "Fri 1 Jan 2027, 7:30 PM (Asia/Dhaka)".
+  - Stub: ticket number runs down beside the QR ("TICKET NO. TK-…"), never under it. ADMIT ONE strip and
+    barcode as in the preview.
+  - One QR caption everywhere: "Show this QR at the gate. Do not share it."
+  - Footer: centred "title | date" strip, "Ticketing Partner: Tickabo", then "{theme} theme · {event code} ·
+    Valid once…" at 75% opacity.
+  - Page fill: 10 mm margins on all sides; one fixed density per paper size so content runs margin to
+    margin; long text shrinks the terms first, then everything, never a second page and never truncation.
+  - The preview's yellow "Preview: this QR is not a ticket." bar is now a small label pill in the top margin
+    (outside the layout), so the preview and the real ticket have identical layouts. It says which values
+    are samples.
+  - Preview data: real event, category price and bound gate; samples only for holder name/phone, ticket ID,
+    order ID. Header lines (season / tagline / artists) on a real event are the stored ones only; the
+    Studio's fields for them are saved with the design. Sample Fest keeps its sample lines and shows "—"
+    for price and gate (it has no category). The "Class / pass" and "Date & venue" sample fields are gone.
+  - Glass veil is a true translucent white fill (PDF transparency), drawn identically on screen.
+  - Issued tickets keep their frozen sale-time snapshot (theme, artwork, terms, header lines, paper size);
+    they are drawn by the new engine, so an already-issued ticket's PDF changes look once, then stays fixed.
+- **Tests.** `tests/Feature/BriefI/TicketSameToSameTest.php` (49 cases): on-screen ticket vs downloaded PDF
+  compared line by line (position, size, colour, rotation, glyph ids per face), image boxes, shape starts
+  and fill colours, for all five presets × {theme band, header artwork, background + glass, artwork +
+  background with glass off}, and A4 / Legal / A3; preview vs real ticket identical except the label and
+  the QR; real price and gate on the preview; one field set and one caption in all three; no ticket number
+  under any QR; rounded corners; page filled; sale-time design kept.
+- **Known limits.** Rasterisers anti-alias edges differently (Chrome vs poppler: about 1% of pixels differ
+  by more than 25%, all on glyph and shape edges, no shifts). Font packing via zlib is not bit-identical
+  across zlib builds, so the old byte-golden PDF test became a determinism + structure test.

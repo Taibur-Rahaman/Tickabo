@@ -6,7 +6,9 @@ use InvalidArgumentException;
 
 /**
  * Minimal PDF 1.4 writer: pages, text (Helvetica, plus embedded Hind Siliguri for Bengali), lines, rectangles
- * and PNG images.
+ * and PNG images. Brief I adds what the single ticket renderer draws with: paths (rounded shapes), true
+ * transparency, two-colour gradients, clipped images and text in the embedded FontBook faces (see path(),
+ * pngClipped() and glyphs() below).
  *
  * Task 19. Tickabo needs one kind of PDF (the entry pass: a few lines of text and one QR image per page), so,
  * like App\Support\Qr, this is a small in-house class instead of a composer package. It needs only ext-zlib
@@ -15,7 +17,9 @@ use InvalidArgumentException;
  *
  * - Coordinates are in points (1/72 inch) with the origin at the TOP-left of the page; y grows downwards.
  *   Text y is the baseline.
- * - Text uses the PDF standard fonts (Helvetica, Helvetica-Bold) with WinAnsi encoding. Input is UTF-8.
+ * - text() / textUp() use the PDF standard fonts (Helvetica, Helvetica-Bold) with WinAnsi encoding. Input is
+ *   UTF-8. (Brief I: the ticket draws none of its text this way any more; glyphs() sets it in the embedded
+ *   FontBook faces, and a page that uses no Helvetica does not name it.)
  * - Bengali text (Phase 4) is drawn with Hind Siliguri Regular / Bold, shaped by BengaliShaper (conjuncts,
  *   vowel signs, reph, mark placement) and embedded as a subset holding only the glyphs the document uses.
  *   The fonts ship inside the repo (Fonts\HindSiliguri*), so nothing has to be installed on the server. A
@@ -81,6 +85,22 @@ final class PdfDocument
     /** @var array<string, int> sha1 of PNG bytes => image index, for pngShared() only */
     private array $shared = [];
 
+    /** @var array<string, array<int, true>> Brief I: FontBook face => the glyphs drawn with glyphs() */
+    private array $faces = [];
+
+    /** @var array<string, string> Brief I: "fill stroke" opacity => graphics-state resource name */
+    private array $alphas = [];
+
+    /** @var list<array{x1: float, y1: float, x2: float, y2: float, from: string, to: string}> Brief I: gradients */
+    private array $shadings = [];
+
+    /**
+     * Brief I: whether text() / textUp() drew anything, i.e. whether the standard Helvetica pair (F1 / F2,
+     * which a PDF may name without embedding) is used at all. A ticket is drawn entirely in embedded faces,
+     * so its pages do not list Helvetica: every font the file names is in the file.
+     */
+    private bool $standard = false;
+
     /**
      * Phase 4: loaded the first time Bengali text is measured or drawn, keyed by (int) bold. 'used' collects
      * the glyphs that were actually drawn, which are the only ones embedded.
@@ -109,6 +129,7 @@ final class PdfDocument
     public function text(float $x, float $y, string $text, float $size = 11, bool $bold = false, float $grey = 0, ?string $hex = null): void
     {
         $font = $bold ? 'F2' : 'F1';
+        $this->standard = true;
         $runs = $this->runs($text, $bold);
         foreach ($runs as [$bengali, $run]) {
             if ($bengali) {
@@ -237,6 +258,7 @@ final class PdfDocument
     public function textUp(float $x, float $y, string $text, float $size = 11, bool $bold = false, float $grey = 0, ?string $hex = null): void
     {
         $font = $bold ? 'F2' : 'F1';
+        $this->standard = true;
         $this->draw(sprintf("BT %s /%s %s Tf 0 1 -1 0 %s %s Tm (%s) Tj ET\n",
             self::colour($grey, $hex), $font, self::n($size), self::n($x), self::n($this->height - $y), self::escape(self::winAnsi($text))));
     }
@@ -283,24 +305,215 @@ final class PdfDocument
         $this->draw(sprintf("q %s 0 0 %s %s %s cm /%s Do Q\n", self::n($w), self::n($h), self::n($x), self::n($this->height - $y - $h), $name));
     }
 
+    // ------------------------------------------------------------------------------------------------
+    // Brief I: what the single ticket renderer needs beyond straight lines and Helvetica — rounded shapes,
+    // translucent fills, two-colour gradients, images clipped to a shape, and text drawn glyph by glyph in
+    // a FontBook face. All additive: a document that calls none of these keeps exactly the bytes it had.
+    // A path is a list of segments in page coordinates (points, origin top-left, y down):
+    //   ['M', x, y]  ['L', x, y]  ['C', x1, y1, x2, y2, x, y]  ['Z']
+    // ------------------------------------------------------------------------------------------------
+
+    /**
+     * Fills and/or strokes a path. $fill / $stroke are #RRGGBB or null; opacities are 0-1 (true PDF
+     * transparency, so what is underneath shows through); $dash is [on, off] in points; $gradient replaces
+     * the fill with a two-colour axial gradient ['x1', 'y1', 'x2', 'y2', 'from', 'to'] in page coordinates.
+     *
+     * @param  list<array<int, string|float|int>>  $segments
+     * @param  array{x1: float, y1: float, x2: float, y2: float, from: string, to: string}|null  $gradient
+     * @param  array{0: float, 1: float}|null  $dash
+     */
+    public function path(array $segments, ?string $fill = null, ?string $stroke = null, float $lineWidth = 0.75, float $fillOpacity = 1.0, float $strokeOpacity = 1.0, ?array $dash = null, ?array $gradient = null): void
+    {
+        $shape = $this->pathOps($segments);
+        if ($shape === '') {
+            return;
+        }
+        if ($gradient !== null) {
+            $this->shadings[] = $gradient;
+            $name = 'Sh'.count($this->shadings);
+            $this->pages[$this->currentPage()]['shadings'][$name] = count($this->shadings) - 1;
+            $this->draw('q '.$this->alpha($fillOpacity, 1.0).$shape.'W n /'.$name." sh Q\n");
+        } elseif ($fill !== null) {
+            $ops = self::exact($fill, 'rg').' '.$shape.'f';
+            $this->draw($fillOpacity < 1.0 ? 'q '.$this->alpha($fillOpacity, 1.0).$ops." Q\n" : $ops."\n");
+        }
+        if ($stroke !== null && $lineWidth > 0) {
+            $ops = self::exact($stroke, 'RG').' '.self::n($lineWidth).' w '
+                .($dash !== null ? '['.self::n($dash[0]).' '.self::n($dash[1]).'] 0 d ' : '').$shape.'S'.($dash !== null ? ' [] 0 d' : '');
+            $this->draw($strokeOpacity < 1.0 ? 'q '.$this->alpha(1.0, $strokeOpacity).$ops." Q\n" : $ops."\n");
+        }
+    }
+
+    /**
+     * Places a PNG like png() / pngShared(), visible only inside $clip (a path): a header artwork with
+     * rounded corners, or one that covers its slot and is cropped by it. Null $clip places it whole.
+     *
+     * @param  list<array<int, string|float|int>>|null  $clip
+     */
+    public function pngClipped(string $png, float $x, float $y, float $w, float $h, ?array $clip = null, bool $shared = false): void
+    {
+        $key = sha1($png);
+        if ($shared && isset($this->shared[$key])) {
+            $index = $this->shared[$key];
+        } else {
+            $this->images[] = self::parsePng($png);
+            $index = count($this->images) - 1;
+            if ($shared) {
+                $this->shared[$key] = $index;
+            }
+        }
+        $name = 'Im'.($index + 1);
+        $this->pages[$this->currentPage()]['images'][$name] = $index;
+        $place = sprintf('q %s 0 0 %s %s %s cm /%s Do Q', self::n($w), self::n($h), self::n($x), self::n($this->height - $y - $h), $name);
+        $shape = $clip === null ? '' : $this->pathOps($clip);
+        $this->draw($shape === '' ? $place."\n" : 'q '.$shape.'W n '.$place." Q\n");
+    }
+
+    /**
+     * Draws one run of glyphs of a FontBook face, starting at ($x, $y) on the baseline, and returns how far
+     * the pen moved, in points. $glyphs is FontBook::shape()'s list ([glyph id, advance, x offset, y offset]
+     * in font units); $text is what the run says, kept as /ActualText so copying and searching the PDF give
+     * the real characters. $spacing (letter-spacing) is put BEFORE every advancing glyph except the first,
+     * so a mark never drifts away from its letter; $leadingGap puts it before the first one too (a run that
+     * continues a line). $rotate turns the run clockwise around its start, in degrees (90 = reading top to
+     * bottom). Only the glyphs a document draws are embedded.
+     *
+     * @param  list<array{0: int, 1: int, 2: int, 3: int}>  $glyphs
+     */
+    public function glyphs(string $face, array $glyphs, string $text, float $x, float $y, float $size, string $hex, float $spacing = 0.0, bool $leadingGap = false, float $rotate = 0.0, float $opacity = 1.0): float
+    {
+        $font = FontBook::font($face);
+        $resource = FontBook::definition($face)[1];
+        $scale = 1000 / $font->unitsPerEm;
+        $gap = $spacing === 0.0 ? null : self::n(-$spacing / $size * 1000);
+        $show = fn (array $items): string => $items === [] ? '' : '['.str_replace('> <', '', implode(' ', $items)).'] TJ ';
+        $ops = '';
+        $items = [];
+        $rise = 0;
+        $units = 0;
+        $gaps = 0;
+        $advanced = $leadingGap;
+        foreach ($glyphs as [$glyph, $advance, $dx, $dy]) {
+            $this->faces[$face][$glyph] = true;
+            if ($dy !== $rise) {
+                $ops .= $show($items).self::n($dy * $size / $font->unitsPerEm).' Ts ';
+                $items = [];
+                $rise = $dy;
+            }
+            if ($advance > 0) {
+                if ($gap !== null && $advanced) {
+                    $items[] = $gap;
+                    $gaps++;
+                }
+                $advanced = true;
+            }
+            array_push($items, ...($dx === 0 ? [sprintf('<%04X>', $glyph)] : [self::n(-$dx * $scale), sprintf('<%04X>', $glyph), self::n($dx * $scale)]));
+            $units += $advance;
+        }
+        $ops .= $show($items).($rise === 0 ? '' : '0 Ts ');
+        $this->pages[$this->currentPage()]['compress'] = true;
+        $turned = $rotate !== 0.0;
+        $open = '';
+        if ($opacity < 1.0 || $turned) {
+            $open = 'q '.$this->alpha($opacity, 1.0);
+            if ($turned) {
+                $cos = cos(deg2rad($rotate));
+                $sin = sin(deg2rad($rotate));
+                $open .= sprintf('%s %s %s %s %s %s cm ', self::n4($cos), self::n4(-$sin), self::n4($sin), self::n4($cos), self::n($x), self::n($this->height - $y));
+            }
+        }
+        $this->draw(sprintf("%s/Span << /ActualText <FEFF%s> >> BDC BT %s /%s %s Tf %s %s Td %sET EMC%s\n",
+            $open, strtoupper(bin2hex(mb_convert_encoding($text, 'UTF-16BE', 'UTF-8'))), self::exact($hex, 'rg'), $resource,
+            self::n($size), $turned ? '0' : self::n($x), $turned ? '0' : self::n($this->height - $y), $ops, $open === '' ? '' : ' Q'));
+
+        return $units * $size / $font->unitsPerEm + $spacing * $gaps;
+    }
+
+    /** The graphics-state operator for a fill / stroke opacity, or '' when both are opaque. */
+    private function alpha(float $fill, float $stroke): string
+    {
+        $fill = max(0.0, min(1.0, $fill));
+        $stroke = max(0.0, min(1.0, $stroke));
+        if ($fill >= 1.0 && $stroke >= 1.0) {
+            return '';
+        }
+        $key = self::n($fill).' '.self::n($stroke);
+        if (! isset($this->alphas[$key])) {
+            $this->alphas[$key] = 'GS'.(count($this->alphas) + 1);
+        }
+        $this->pages[$this->currentPage()]['alphas'][$this->alphas[$key]] = $key;
+
+        return '/'.$this->alphas[$key].' gs ';
+    }
+
+    /** Path construction operators (no painting) for a list of segments; '' for an empty path. */
+    private function pathOps(array $segments): string
+    {
+        $ops = '';
+        foreach ($segments as $s) {
+            $ops .= match ($s[0]) {
+                'M' => self::n((float) $s[1]).' '.self::n($this->height - (float) $s[2]).' m ',
+                'L' => self::n((float) $s[1]).' '.self::n($this->height - (float) $s[2]).' l ',
+                'C' => self::n((float) $s[1]).' '.self::n($this->height - (float) $s[2]).' '.self::n((float) $s[3]).' '.self::n($this->height - (float) $s[4]).' '
+                    .self::n((float) $s[5]).' '.self::n($this->height - (float) $s[6]).' c ',
+                'Z' => 'h ',
+                default => throw new InvalidArgumentException('Unknown path segment.'),
+            };
+        }
+
+        return $ops;
+    }
+
     public function output(): string
     {
         if ($this->pages === []) {
             throw new InvalidArgumentException('A PDF needs at least one page.');
         }
         // Object numbers: 1 catalog, 2 page tree, 3-4 fonts, 5 info, then images, then (page, content) pairs,
-        // then (Phase 4, only when Bengali text was drawn) five objects per embedded font.
+        // then (Phase 4, only when Bengali text was drawn) five objects per embedded font, then (Brief I, only
+        // when used) the opacity states, the gradients and five objects per FontBook face.
         $firstImage = 6;
         $firstPage = $firstImage + count($this->images);
         $objects = [];
         $unicodeFonts = '';
         $unicodeObjects = [];
+        // A Bengali run drawn through glyphs() and one drawn through text() share the same embedded font.
+        foreach ([false => FontBook::BENGALI, true => FontBook::BENGALI_BOLD] as $bold => $face) {
+            if (($this->faces[$face] ?? []) !== []) {
+                $this->unicodeFont((bool) $bold);
+                $this->unicode[(int) $bold]['used'] += $this->faces[$face];
+            }
+        }
         foreach ([false, true] as $bold) {
             if (($this->unicode[(int) $bold]['used'] ?? []) !== []) {
                 $first = $firstPage + 2 * count($this->pages) + count($unicodeObjects);
                 $unicodeFonts .= ' /'.self::UNICODE_FONTS[$bold][0].' '.$first.' 0 R';
                 $unicodeObjects += $this->unicodeFontObjects($first, $bold);
             }
+        }
+        $next = $firstPage + 2 * count($this->pages) + count($unicodeObjects);
+        $extraObjects = [];
+        $alphaRefs = [];
+        foreach ($this->alphas as $key => $name) {
+            [$fill, $stroke] = explode(' ', $key);
+            $alphaRefs[$name] = $next;
+            $extraObjects[$next++] = '<< /Type /ExtGState /ca '.$fill.' /CA '.$stroke.' >>';
+        }
+        $shadingRefs = [];
+        foreach ($this->shadings as $i => $g) {
+            $shadingRefs[$i] = $next;
+            $extraObjects[$next++] = sprintf('<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [%s %s %s %s] /Function << /FunctionType 2 /Domain [0 1] /C0 [%s] /C1 [%s] /N 1 >> /Extend [true true] >>',
+                self::n((float) $g['x1']), self::n($this->height - (float) $g['y1']), self::n((float) $g['x2']), self::n($this->height - (float) $g['y2']),
+                implode(' ', array_map(self::n4(...), self::rgb($g['from']))), implode(' ', array_map(self::n4(...), self::rgb($g['to']))));
+        }
+        foreach ($this->faces as $face => $used) {
+            if ($used === [] || $face === FontBook::BENGALI || $face === FontBook::BENGALI_BOLD) {
+                continue;
+            }
+            [, $resource, $name, $stem, $italic] = FontBook::definition($face);
+            $unicodeFonts .= ' /'.$resource.' '.$next.' 0 R';
+            $extraObjects += $this->embeddedFontObjects($next, FontBook::font($face), $used, $name, $stem, $italic);
+            $next += 5;
         }
         $kids = [];
         foreach ($this->pages as $i => $_) {
@@ -321,12 +534,26 @@ final class PdfDocument
             foreach ($page['images'] as $name => $index) {
                 $xobjects .= ' /'.$name.' '.($firstImage + $index).' 0 R';
             }
+            $states = '';
+            foreach ($page['alphas'] ?? [] as $name => $_) {
+                $states .= ' /'.$name.' '.$alphaRefs[$name].' 0 R';
+            }
+            $shadings = '';
+            foreach ($page['shadings'] ?? [] as $name => $index) {
+                $shadings .= ' /'.$name.' '.$shadingRefs[$index].' 0 R';
+            }
             $objects[$firstPage + 2 * $i] = sprintf(
-                '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %s %s] /Resources << /Font << /F1 3 0 R /F2 4 0 R%s >>%s >> /Contents %d 0 R >>',
-                self::n($this->width), self::n($this->height), $unicodeFonts, $xobjects === '' ? '' : ' /XObject <<'.$xobjects.' >>', $firstPage + 2 * $i + 1);
-            $objects[$firstPage + 2 * $i + 1] = self::stream('', $page['content']);
+                '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %s %s] /Resources << /Font <<%s%s >>%s%s%s >> /Contents %d 0 R >>',
+                self::n($this->width), self::n($this->height), $this->standard || $unicodeFonts === '' ? ' /F1 3 0 R /F2 4 0 R' : '', $unicodeFonts, $xobjects === '' ? '' : ' /XObject <<'.$xobjects.' >>',
+                $states === '' ? '' : ' /ExtGState <<'.$states.' >>', $shadings === '' ? '' : ' /Shading <<'.$shadings.' >>', $firstPage + 2 * $i + 1);
+            // Brief I: a page drawn by the ticket renderer is a few thousand glyph operators; it is stored
+            // deflated. A page that uses none of the new primitives stays uncompressed, byte for byte.
+            $objects[$firstPage + 2 * $i + 1] = ($page['compress'] ?? false)
+                ? self::stream('/Filter /FlateDecode', (string) gzcompress($page['content'], 9))
+                : self::stream('', $page['content']);
         }
         $objects += $unicodeObjects;
+        $objects += $extraObjects;
 
         $out = "%PDF-1.4\n%\xE2\xE3\xCF\xD3\n";
         $offsets = [];
@@ -457,6 +684,18 @@ final class PdfDocument
     {
         ['font' => $font, 'used' => $used] = $this->unicode[(int) $bold];
         [, $name, , $stem] = self::UNICODE_FONTS[$bold];
+
+        return $this->embeddedFontObjects($first, $font, $used, $name, $stem, 0);
+    }
+
+    /**
+     * The same five objects for any font read by OpenTypeFont (Brief I: the FontBook faces use it too).
+     *
+     * @param  array<int, true>  $used  the glyphs drawn
+     * @return array<int, string> object number => body, starting at $first
+     */
+    private function embeddedFontObjects(int $first, OpenTypeFont $font, array $used, string $name, int $stem, int $italicAngle): array
+    {
         ksort($used);
         $glyphs = array_keys($used);
         // Subset tag: six letters that depend only on the glyphs used, so the same content gives the same bytes.
@@ -483,8 +722,8 @@ final class PdfDocument
             $first => sprintf('<< /Type /Font /Subtype /Type0 /BaseFont /%s /Encoding /Identity-H /DescendantFonts [%d 0 R] /ToUnicode %d 0 R >>', $name, $first + 1, $first + 4),
             $first + 1 => sprintf('<< /Type /Font /Subtype /CIDFontType2 /BaseFont /%s /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor %d 0 R /DW 1000 /W [%s]] /CIDToGIDMap /Identity >>',
                 $name, $first + 2, $widths),
-            $first + 2 => sprintf('<< /Type /FontDescriptor /FontName /%s /Flags 4 /FontBBox [%s] /ItalicAngle 0 /Ascent %s /Descent %s /CapHeight %s /StemV %d /FontFile2 %d 0 R >>',
-                $name, implode(' ', array_map(fn (int $v) => self::n($v * $scale), $font->bbox)), self::n($font->ascent * $scale), self::n($font->descent * $scale),
+            $first + 2 => sprintf('<< /Type /FontDescriptor /FontName /%s /Flags %d /FontBBox [%s] /ItalicAngle %d /Ascent %s /Descent %s /CapHeight %s /StemV %d /FontFile2 %d 0 R >>',
+                $name, $italicAngle === 0 ? 4 : 68, implode(' ', array_map(fn (int $v) => self::n($v * $scale), $font->bbox)), $italicAngle, self::n($font->ascent * $scale), self::n($font->descent * $scale),
                 self::n($font->capHeight * $scale), $stem, $first + 3),
             $first + 3 => self::stream('/Filter /FlateDecode /Length1 '.strlen($program), (string) gzcompress($program, 9)),
             $first + 4 => self::stream('/Filter /FlateDecode', (string) gzcompress($toUnicode, 9)),
@@ -583,6 +822,26 @@ final class PdfDocument
     private static function n(float $v): string
     {
         $s = rtrim(rtrim(sprintf('%.2F', $v), '0'), '.');
+
+        return $s === '-0' ? '0' : $s;
+    }
+
+    /**
+     * A colour operator ('rg' fills, 'RG' strokes) for #RRGGBB at four decimals: every 8-bit channel comes
+     * out of the PDF as exactly the value the on-screen page paints. (The older two-decimal operators can
+     * be one step off, which is why the ticket's own drawing does not use them.)
+     */
+    private static function exact(string $hex, string $operator): string
+    {
+        [$r, $g, $b] = self::rgb($hex);
+
+        return self::n4($r).' '.self::n4($g).' '.self::n4($b).' '.$operator;
+    }
+
+    /** Four decimals, for the sine and cosine of a rotation and for exact colours. */
+    private static function n4(float $v): string
+    {
+        $s = rtrim(rtrim(sprintf('%.4F', $v), '0'), '.');
 
         return $s === '-0' ? '0' : $s;
     }

@@ -152,8 +152,10 @@ final class StudioUiRedesignTest extends TestCase
             'glassOpacity', 'glassValue', 'textToneSeg', 'headToneSeg', 'guardState', 'resolvedText', 'headToneState',
             'headerPresets', 'headFile', 'headReset', 'headState', 'fitSeg', 'backgroundPosition', 'headerPosition',
             'artworkSlots', 'pageSeg', 'pageState',
-            'infoEventSelect', 'infoClass', 'infoTicket', 'infoOrder', 'infoName', 'infoPhone', 'infoDate',
-            'infoSeason', 'infoTagline', 'infoArtists',
+            // Brief I: infoClass / infoDate are gone on purpose — the preview shows the event's own category
+            // and date, never a sample of them (LayeredTicketStudioTest asserts their absence).
+            'infoEventSelect', 'infoTicket', 'infoOrder', 'infoName', 'infoPhone',
+            'infoSeason', 'infoTagline', 'infoArtists', 'linesHint',
             'fullPreviewBtn', 'printBtn', 'printNowBtn', 'printCloseBtn', 'saveDesignBtn', 'saveDesignBottom',
             'saveHint', 'saveState', 'savedList', 'copyCfgBtn', 'copyState',
             'termsBox', 'termsText', 'termsStandardBtn', 'termsSaveBtn'] as $id) {

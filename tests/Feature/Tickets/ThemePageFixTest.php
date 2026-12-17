@@ -194,12 +194,13 @@ final class ThemePageFixTest extends TestCase
             ->assertOk()->getContent();
 
         $this->assertStringContainsString($this->event->title, $html);
-        $this->assertStringContainsString('<svg', $html);
+        $this->assertStringContainsString('<svg data-ticket-page', $html, 'the preview is the ticket page itself');
         $this->assertStringContainsString('ENTRY PASS', $html);
         $this->assertStringContainsString('Terms', $html);
         $this->assertStringContainsString('Ticketing Partner:', $html);
-        $this->assertStringContainsString('max-width:720px', $html);
-        $this->assertStringContainsString('TICKET ID', $html);
+        $this->assertCount(1, \Tests\Support\TicketPageReader::images($html, 'qr'), 'with its QR');
+        // The one canonical field set, in reading order.
+        $this->assertSame(\App\Modules\Tickets\Render\TicketPageComposer::FIELDS, \Tests\Support\TicketPageReader::lines($html, 'grid.label'));
     }
 
     public function test_boot_endpoints_return_what_the_studio_needs(): void

@@ -8,6 +8,7 @@ use App\Modules\Identity\Models\User;
 use App\Modules\Inventory\Models\TicketType;
 use App\Modules\Tickets\Themes\TicketThemes;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Support\TicketPageReader;
 use Tests\TestCase;
 
 /**
@@ -95,11 +96,11 @@ class PerCategoryThemeSaveTest extends TestCase
         $vip = $this->as($this->host)->get("{$base}/preview?class=VIP")->assertOk()->getContent();
         $this->assertStringContainsString('VIP - ENTRY PASS', $vip);
         $this->assertStringContainsString('data-theme="maroon-gold"', $vip);
-        $this->assertStringContainsString(TicketThemes::gradientForClass('VIP', TicketThemes::resolve('maroon-gold', null))['css'], $vip);
+        $this->assertSame(TicketPageReader::bandOf(TicketThemes::gradientForClass('VIP', TicketThemes::resolve('maroon-gold', null))), TicketPageReader::band($vip, 'header'));
         $general = $this->as($this->host)->get("{$base}/preview?class=General")->assertOk()->getContent();
         $this->assertStringContainsString('GENERAL - ENTRY PASS', $general);
         $this->assertStringContainsString('data-theme="red-black"', $general);
-        $this->assertStringContainsString(TicketThemes::gradientForClass('General', TicketThemes::resolve('red-black', null))['css'], $general);
+        $this->assertSame(TicketPageReader::bandOf(TicketThemes::gradientForClass('General', TicketThemes::resolve('red-black', null))), TicketPageReader::band($general, 'header'));
         // No class in the preview URL still means General — and it is the saved General design.
         $default = $this->as($this->host)->get("{$base}/preview")->assertOk()->getContent();
         $this->assertStringContainsString('GENERAL - ENTRY PASS', $default);

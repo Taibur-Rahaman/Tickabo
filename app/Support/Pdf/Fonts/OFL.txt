@@ -1,4 +1,15 @@
+This directory holds fonts from three projects, each under the SIL Open Font License, Version 1.1.
+
+Hind Siliguri (HindSiliguriRegular.php, HindSiliguriBold.php):
 Copyright (c) 2015 Indian Type Foundry (info@indiantypefoundry.com)
+
+Tickabo Sans and Tickabo Mono (TicketSansRegular.php, TicketSansBold.php, TicketMonoBold.php), subsets of
+Liberation Sans and Liberation Mono 2.1.5, renamed because "Liberation" is a Reserved Font Name:
+Digitized data copyright (c) 2010 Google Corporation.
+Copyright (c) 2012 Red Hat, Inc. with Reserved Font Name Liberation.
+
+Tickabo Serif (TicketSerifRegular.php, TicketSerifItalic.php, TicketSerifBoldItalic.php), subsets of Gelasio 1.008:
+Copyright 2022 The Gelasio Project Authors (https://github.com/SorkinType/Gelasio)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
