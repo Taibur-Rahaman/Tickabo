@@ -143,6 +143,25 @@ final class GuestCheckoutPageController
         ]);
     }
 
+    /**
+     * Brief J: GET /orders/{code}/complete, where a guest lands after the purchase (the payment return, or straight
+     * from the checkout for a free order). A shell: the tickets and their PDF links come from
+     * POST /api/checkout/orders/{code}/tickets with the checkout token this browser kept. Only a well-formed order
+     * code is echoed back; nothing about the order is rendered server-side.
+     */
+    public function complete(Request $request, string $code): Response
+    {
+        $code = strtoupper(trim($code));
+        abort_unless(PublicCode::isValid('OR', 10, $code), 404);
+        $payment = $request->query('payment');
+
+        return $this->page('marketplace.complete', [
+            'title' => 'Your tickets | Tickabo',
+            'code' => $code,
+            'payment' => in_array($payment, ['paid', 'review'], true) ? $payment : null,
+        ]);
+    }
+
     private function page(string $view, array $data): Response
     {
         return response()->view($view, $data + [
@@ -167,7 +186,7 @@ final class GuestCheckoutPageController
 
     private static function assetVersion(): string
     {
-        $mtimes = array_map(fn ($f) => is_file($p = public_path('marketplace-assets/'.$f)) ? filemtime($p) : 0, ['site.css', 'site.js', 'guest.css', 'guest.js']);
+        $mtimes = array_map(fn ($f) => is_file($p = public_path('marketplace-assets/'.$f)) ? filemtime($p) : 0, ['site.css', 'site.js', 'guest.css', 'guest.js', 'complete.js']);
 
         return (string) max($mtimes);
     }

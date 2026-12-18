@@ -10,7 +10,10 @@ use App\Modules\Identity\Services\AccessControl;
 use App\Modules\Inventory\Exceptions\InsufficientInventory;
 use App\Modules\Inventory\Exceptions\SaleConditionsChanged;
 use App\Modules\Inventory\Models\TicketType;
+use App\Modules\Orders\Models\Order;
 use App\Modules\Orders\Services\AdminComplimentaryTicketService;
+use App\Modules\Tickets\Services\TicketFileLinks;
+use App\Support\PublicCode;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -29,6 +32,13 @@ use Illuminate\Validation\Rule;
  *      The form's cascading lists: organizers, then that organizer's events,
  *      then that event's categories (with price + availability, so the admin
  *      sees what they are generating).
+ *  GET /api/admin/orders/{code}/tickets
+ *      Brief J: any order's tickets with signed links to each ticket's own PDF
+ *      (download, and view in the browser) and one ZIP of them all. The
+ *      Custom Ticket results and the Orders page use it, so every generated
+ *      ticket can be viewed and downloaded from the admin console at once.
+ *      store() returns the same block as `files`, so the batch's PDFs are on
+ *      the page the moment it is generated.
  */
 final class AdminComplimentaryTicketController
 {
@@ -36,6 +46,7 @@ final class AdminComplimentaryTicketController
         private readonly AccessControl $access,
         private readonly AuditLogger $audit,
         private readonly AdminComplimentaryTicketService $service,
+        private readonly TicketFileLinks $links,
     ) {}
 
     public function store(Request $request): JsonResponse
@@ -83,8 +94,27 @@ final class AdminComplimentaryTicketController
                 'quantity' => count($result['tickets']),
                 'tickets' => array_map(fn ($t) => ['code' => $t->public_code, 'status' => $t->status], $result['tickets']),
                 'issued_for' => ['name' => $order->issued_for_name, 'phone' => $order->issued_for_phone, 'email' => $order->issued_for_email],
+                // Brief J: the full ticket PDFs, one per ticket (download + view), and one ZIP for the batch.
+                'files' => $this->links->present($order->fresh()),
             ],
         ], 201);
+    }
+
+    /** Brief J: GET /api/admin/orders/{code}/tickets. */
+    public function orderTickets(Request $request, string $code): JsonResponse
+    {
+        if ($denied = $this->deny($request, 'admin.orders.tickets')) {
+            return $denied;
+        }
+        $code = strtoupper(trim($code));
+        abort_unless(PublicCode::isValid('OR', 10, $code), 404);
+        $order = Order::query()->where('public_code', $code)->firstOrFail();
+        // Handing out ticket files (they carry the QR) is recorded; ticket codes only, never a credential.
+        $this->audit->record('admin.order_tickets.viewed', 'success', $request->user()->id, 'order', $order->id, [
+            'order_code' => $order->public_code,
+        ]);
+
+        return response()->json(['data' => $this->links->present($order)], 200, ['Cache-Control' => 'no-store, private']);
     }
 
     public function options(Request $request): JsonResponse

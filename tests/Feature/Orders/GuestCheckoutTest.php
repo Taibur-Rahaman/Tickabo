@@ -143,7 +143,10 @@ class GuestCheckoutTest extends TestCase
         // Same body as POST /api/orders: the account endpoint answers with exactly these keys.
         $account = $this->actingAs($this->user(Role::CUSTOMER), 'sanctum')
             ->postJson('/api/orders', ['buyer' => ['phone' => '01712345678'], 'items' => [['ticket_type_id' => $type->id, 'quantity' => 1]]])->assertCreated();
-        $this->assertSame(array_keys($account->json('data')), array_keys($res->json('data')));
+        // Brief J: plus the guest-only checkout token and post-purchase page (an account order has neither).
+        $this->assertSame(array_keys($account->json('data')), array_values(array_diff(array_keys($res->json('data')), ['checkout_token', 'complete_url'])));
+        $this->assertIsString($res->json('data.checkout_token'));
+        $this->assertSame(url('/orders/'.$order->public_code.'/complete'), $res->json('data.complete_url'));
         $this->assertSame(array_keys($account->json('data.payment')), array_keys($res->json('data.payment')));
         // The response never echoes the buyer's contact details back.
         $this->assertStringNotContainsStringIgnoringCase('rahim', $res->getContent());
@@ -208,17 +211,22 @@ class GuestCheckoutTest extends TestCase
         $this->assertTrue($mail->hasEntryPassPdf());
         $this->assertTrue($mail->guest);
         $html = $mail->render();
-        $this->assertStringContainsString('/tickets/lookup?code='.$order->public_code, $html);
+        // Brief J: no verify-to-download link; the tickets are the attached PDFs.
+        $this->assertStringNotContainsString('/tickets/lookup', $html);
         $this->assertStringNotContainsString('/account/tickets', $html);
+        $this->assertStringContainsString('Keep this email: it holds your tickets.', $html);
         $this->assertStringNotContainsString('sign in', strtolower($html));
         preg_match_all('/href\s*=\s*"([^"]*)"/i', $html, $links);
         foreach ($links[1] as $link) {
             $this->assertStringNotContainsStringIgnoringCase('rahim', $link, 'the buyer email is never in a URL');
         }
         // The PDF names the buyer as holder (there is no account to take a name from).
-        $pages = (new PdfReader($mail->entryPassPdf))->pages();
-        $this->assertCount(2, $pages);
-        $this->assertStringContainsString('Rahim Uddin', $pages[0]['text']);
+        $this->assertCount(2, $mail->ticketPdfs, 'one PDF per ticket');
+        foreach ($mail->ticketPdfs as $pdf) {
+            $pages = (new PdfReader($pdf))->pages();
+            $this->assertCount(1, $pages);
+            $this->assertStringContainsString('Rahim Uddin', $pages[0]['text']);
+        }
 
         // A duplicate callback sends nothing more.
         $this->payCallback($order)->assertJson(['outcome' => 'duplicate']);

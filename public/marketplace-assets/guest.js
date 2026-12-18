@@ -2,7 +2,8 @@
    1. Checkout (#co-form): quantity steppers, live total, POST /api/guest/orders, then the payment redirect.
    2. Lookup (#lk-form): order code + email, POST /api/guest/orders/lookup, ticket list with PDF links.
    The server is the authority on prices, stock, limits and totals; this file only shows them and reports errors.
-   The buyer's name, phone and email live in the form fields and the request body only: never in a URL or in storage. */
+   The buyer's name, phone and email live in the form fields and the request body only: never in a URL or in storage.
+   Brief J: the order's checkout token (not personal data) is kept in sessionStorage for the post-purchase page. */
 (function () {
     'use strict';
 
@@ -41,6 +42,8 @@
 
     function remember(code) { try { localStorage.setItem(LAST_ORDER, code); } catch (e) { /* private mode: the code is on screen anyway */ } }
     function recall() { try { return localStorage.getItem(LAST_ORDER) || ''; } catch (e) { return ''; } }
+    /* Brief J: read back by complete.js on /orders/{code}/complete. This tab only; gone when the tab closes. */
+    function keepToken(code, token) { if (!token) { return; } try { sessionStorage.setItem('tickabo.checkout.' + code, token); } catch (e) { /* private mode: the ticket email has the PDFs */ } }
 
     function clearErrors(form, alertBox) {
         hide(alertBox); alertBox.textContent = '';
@@ -180,24 +183,27 @@
             }
         }
 
-        function finish(order, email) {
+        function finish(order) {
             var title = document.getElementById('co-done-title'), text = document.getElementById('co-done-text');
-            var pay = document.getElementById('co-done-pay'), list = document.getElementById('co-done-tickets');
+            var pay = document.getElementById('co-done-pay');
             var redirect = order.payment && order.payment.redirect_url;
+            // Brief J: the order's checkout token stays in THIS tab only (sessionStorage, never a URL), so the
+            // post-purchase page can hand this browser the ticket PDFs straight away: no code, no email check.
+            keepToken(order.public_code, order.checkout_token);
             remember(order.public_code);
             document.getElementById('co-done-code').textContent = order.public_code;
             hide(form); show(done);
             if (redirect) {
                 title.textContent = 'অর্ডার তৈরি হয়েছে';
-                text.textContent = 'আপনাকে পেমেন্টের পাতায় নেওয়া হচ্ছে। পেমেন্ট নিশ্চিত হলে টিকিট আর QR কোড আপনার ইমেইলে যাবে।';
+                text.textContent = 'আপনাকে পেমেন্টের পাতায় নেওয়া হচ্ছে। পেমেন্ট নিশ্চিত হলেই টিকিটের PDF সরাসরি নামাতে পারবেন, ইমেইলেও যাবে।';
                 pay.href = redirect; show(pay);
                 window.setTimeout(function () { window.location.assign(redirect); }, 2500);
-            } else if (order.status === 'paid') {
-                title.textContent = 'টিকিট নিশ্চিত হয়েছে';
-                text.textContent = 'টিকিট আর QR কোড আপনার ইমেইলে পাঠানো হচ্ছে। নিচ থেকে এখনই PDF নামিয়ে রাখতে পারেন।';
-                post(api + '/guest/orders/lookup', { public_code: order.public_code, email: email }).then(function (res) {
-                    if (res.status === 200 && res.json.data) { renderTickets(list, res.json.data.tickets || []); }
-                }).catch(function () { /* the lookup page still works */ });
+            } else if (order.complete_url) {
+                // A free order is already paid; any other order without a payment redirect is confirmed by the
+                // server. Either way the post-purchase page shows the tickets (and waits while it is confirmed).
+                title.textContent = order.status === 'paid' ? 'টিকিট নিশ্চিত হয়েছে' : 'অর্ডার তৈরি হয়েছে';
+                text.textContent = 'আপনার টিকিটের পাতা খোলা হচ্ছে।';
+                window.location.assign(order.complete_url);
             } else {
                 title.textContent = 'অর্ডার তৈরি হয়েছে';
                 text.textContent = 'পেমেন্ট নিশ্চিত হলে টিকিট আর QR কোড আপনার ইমেইলে যাবে।';
@@ -223,7 +229,7 @@
 
             busy = true; submit.disabled = true; submit.textContent = 'অর্ডার হচ্ছে';
             post(api + '/guest/orders', body, { 'Idempotency-Key': key }).then(function (res) {
-                if (res.status === 201 && res.json.data) { finish(res.json.data, email); return; }
+                if (res.status === 201 && res.json.data) { finish(res.json.data); return; }
                 fail(res);
             }).catch(function () {
                 show(alertBox, 'সংযোগ পাওয়া যায়নি। ইন্টারনেট দেখে আবার চাপ দিন: একই অর্ডার দুবার হবে না।');

@@ -84,8 +84,8 @@ final class PaymentCallbackController
     }
 
     /**
-     * Where the browser goes for each verified outcome. The ticket page is the guest lookup
-     * (code pre-filled; the email is never in a URL) for a guest order, and the account's
+     * Where the browser goes for each verified outcome. The ticket page is the post-purchase page
+     * (Brief J: direct PDF downloads for the browser that placed the order) for a guest order, and the account's
      * order-tickets view for a signed-in customer's order. A failed payment goes back to the
      * event checkout it was bought from, with a failure message.
      *
@@ -141,9 +141,12 @@ final class PaymentCallbackController
             return $this->appUrl('/account').'#tickets/'.$order->public_code;
         }
 
-        $url = $this->appUrl('/tickets/lookup?code='.$order->public_code);
+        // Brief J: a guest goes straight to the post-purchase page, where the browser that placed the order
+        // downloads each ticket's PDF directly (no code entry, no email check). The lookup page stays for
+        // a buyer on another device.
+        $url = $this->appUrl('/orders/'.$order->public_code.'/complete');
 
-        return $notice !== null ? $url.'&payment='.$notice : $url;
+        return $notice !== null ? $url.'?payment='.$notice : $url;
     }
 
     /**

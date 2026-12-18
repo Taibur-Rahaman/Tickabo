@@ -26,18 +26,17 @@ use Throwable;
  * - One email per order, to the ORDER OWNER's address (orders.user_id), never anyone else's.
  * - Only tickets that are still `issued` and not already `sent` go in it. A ticket marked sent is never
  *   emailed again (dedupe on ticket id), so retries and duplicate triggers cannot send it twice.
- * - The QR in the email is rendered from CredentialService::reveal(), the exact value the account page
- *   returns. The raw credential exists only in memory and inside the PNG; it is never put in a URL, a log
- *   line or audit metadata. The only link points at the authenticated account page, keyed by the public
- *   ticket code (which grants nothing on its own, spec §7).
+ * - The QR is rendered from CredentialService::reveal(), the exact value the account page returns. The raw
+ *   credential exists only in memory and inside the PDFs (or the inline PNGs of the fallback); it is never put
+ *   in a URL, a log line or audit metadata. Brief J: the email has no link at all.
  * - Per-order cache lock: two deliveries of the same order cannot run at once.
- * - Task 19: the email also carries the order's PDF entry pass (the same PDF as GET /api/orders/{code}/tickets.pdf).
- *   A PDF failure never blocks the email: it is logged and audited (`tickets.pdf_failed`, ticket codes only) and
- *   the email goes out without the attachment.
+ * - Brief J: the tickets are attachments, one PDF per ticket (the same file the post-purchase page and the
+ *   admin console download), or one ZIP of them above email_pdf_attachment_cap. A PDF failure never blocks the
+ *   email: it is logged and audited (`tickets.pdf_failed`, ticket codes only) and the email goes out with each
+ *   ticket's QR inline instead, so it still holds a usable ticket.
  * - Task 28 (OD-035): a guest order (orders.user_id NULL) has no owner account. Its one email goes to the
- *   order's own buyer_email, with the same tickets, QR and PDF, under the same dedupe, lock, failure and resend
- *   rules. It links to the guest lookup page (order code only in the URL, never the address) instead of the
- *   account page. No users row is read or created. Whether the address the buyer typed can receive mail is
+ *   order's own buyer_email, with the same tickets and PDFs, under the same dedupe, lock, failure and resend
+ *   rules. No users row is read or created. Whether the address the buyer typed can receive mail is
  *   not something this class can know: `sent` means the mail server accepted it, exactly as for accounts.
  */
 final class TicketEmailDelivery
@@ -53,6 +52,7 @@ final class TicketEmailDelivery
         private readonly AuditLogger $audit,
         private readonly ?EntryPassBuilder $passes = null,       // Task 19; optional so existing constructions keep working
         private readonly ?EntryPassPdfRenderer $renderer = null, // Task 19; resolved lazily when not injected
+        private readonly ?TicketPdfFiles $files = null,           // Brief J; built from the two above when not injected
     ) {}
 
     /**
@@ -146,8 +146,10 @@ final class TicketEmailDelivery
         try {
             [$toEmail, $toName] = $this->recipient($order);
             $pass = $this->passes()->build($order, $tickets->all());
-            $pdf = $this->entryPassPdf($order, $pass, $trigger); // never throws; null = send without it
-            $mail = $this->build($pass, $pdf, $order->user_id === null);
+            // Brief J: one PDF per ticket (or one ZIP above the cap). Never throws; [[], null] = no files, and
+            // the email then carries each ticket's QR inline instead, so it still holds a usable ticket.
+            [$pdfs, $zip] = $this->ticketFiles($order, $pass, $trigger);
+            $mail = $this->build($pass, $pdfs, $zip, $order->user_id === null);
             Mail::to($toEmail, $toName)->send($mail);
         } catch (Throwable $e) {
             $this->mark($ids, Ticket::EMAIL_FAILED);
@@ -158,7 +160,8 @@ final class TicketEmailDelivery
 
         $this->mark($ids, Ticket::EMAIL_SENT, now());
         $this->audit->record('tickets.emailed', 'success', null, 'order', $order->id, [
-            'ticket_codes' => $codes, 'trigger' => $trigger, 'pdf_attached' => $pdf !== null,
+            'ticket_codes' => $codes, 'trigger' => $trigger, 'pdf_attached' => $pdfs !== [] || $zip !== null,
+            'pdf_files' => $zip !== null ? 'zip' : count($pdfs),
         ]);
 
         return self::SENT;
@@ -193,17 +196,17 @@ final class TicketEmailDelivery
         return [$owner->email, $owner->name];
     }
 
-    private function build(EntryPass $pass, ?string $pdf, bool $guest = false): TicketsIssuedMail
+    /** @param  array<string, string>  $pdfs */
+    private function build(EntryPass $pass, array $pdfs, ?string $zip, bool $guest = false): TicketsIssuedMail
     {
-        // Task 19: ticket data comes from EntryPassBuilder (same QR: CredentialService::reveal(), the value
-        // GET /api/tickets/{code} returns), so the email and the PDF cannot disagree.
+        // Ticket data comes from EntryPassBuilder (same QR: CredentialService::reveal(), the value
+        // GET /api/tickets/{code} returns), so the email and the PDFs cannot disagree.
         $entries = [];
         foreach ($pass->tickets as $t) {
             $entries[] = [
                 'code' => $t->code,
                 'ticket_type' => $t->ticketType,
                 'qr_png' => $t->qrPng,
-                'url' => $guest ? $this->guestLookupUrl($pass->orderCode) : $this->accountUrl($t->code),
             ];
         }
 
@@ -213,27 +216,39 @@ final class TicketEmailDelivery
             venue: $pass->venue,
             startsAt: $pass->startsAt,
             tickets: $entries,
-            entryPassPdf: $pdf,
+            ticketPdfs: $zip === null ? $pdfs : [],
+            ticketZip: $zip,
             guest: $guest,
         );
     }
 
     /**
-     * Task 19: the order's PDF entry pass, i.e. exactly what the download endpoint serves (every usable ticket
-     * of the order). Reuses the email's pass when it covers the same tickets, which is the normal case at
-     * issuance. Never throws: on any failure it logs, audits and returns null.
+     * Brief J: the emailed tickets as files. Each is its own PDF, drawn from the order's whole pass (so it is
+     * that ticket's page of the order PDF: same design, same "N of M") — the same file the post-purchase page
+     * and the admin console download. Above email_pdf_attachment_cap tickets, one ZIP of them instead. Never
+     * throws: on any failure it logs, audits (`tickets.pdf_failed`, ticket codes only) and returns no files.
+     *
+     * @return array{0: array<string, string>, 1: ?string} [ticket code => PDF bytes, ZIP bytes or null]
      */
-    private function entryPassPdf(Order $order, EntryPass $emailPass, string $trigger): ?string
+    private function ticketFiles(Order $order, EntryPass $emailPass, string $trigger): array
     {
         try {
             $usable = $this->passes()->usableTickets($order);
             $codes = array_map(fn (Ticket $t) => (string) $t->public_code, $usable);
             $pass = $codes === $emailPass->codes() ? $emailPass : $this->passes()->build($order, $usable);
+            $pdfs = $this->files()->renderPass($pass, $emailPass->codes());
+            $cap = max(1, (int) config('tickabo.tickets.email_pdf_attachment_cap', 10));
+            if (count($pdfs) > $cap) {
+                $zip = $this->files()->zip($pdfs);
+                if ($zip !== null) {
+                    return [[], $zip];
+                }
+            }
 
-            return $this->renderer()->render($pass);
+            return [$pdfs, null];
         } catch (Throwable $e) {
             try {
-                Log::warning('Ticket PDF could not be generated; the email is sent without it. Tickets remain available on the account page.', [
+                Log::warning('Ticket PDFs could not be generated; the email is sent with the QR codes inline instead.', [
                     'order_code' => $order->public_code, 'ticket_codes' => $emailPass->codes(), 'trigger' => $trigger,
                     'error' => $e::class, 'detail' => $this->scrub($e),
                 ]);
@@ -244,8 +259,13 @@ final class TicketEmailDelivery
                 // Logging must not become the thing that blocks the email.
             }
 
-            return null;
+            return [[], null];
         }
+    }
+
+    private function files(): TicketPdfFiles
+    {
+        return $this->files ?? new TicketPdfFiles($this->passes(), $this->renderer());
     }
 
     private function passes(): EntryPassBuilder
@@ -256,25 +276,6 @@ final class TicketEmailDelivery
     private function renderer(): EntryPassPdfRenderer
     {
         return $this->renderer ?? app(EntryPassPdfRenderer::class);
-    }
-
-    /** Authenticated account page for the ticket. Public code only: it grants nothing without the owner's login. */
-    private function accountUrl(string $code): string
-    {
-        $base = config('tickabo.tickets.account_url') ?: rtrim((string) config('app.url'), '/').'/account/tickets';
-
-        return rtrim((string) $base, '/').'/'.rawurlencode($code);
-    }
-
-    /**
-     * Task 28: the guest lookup page, where order code + buyer email bring the tickets back. Only the public
-     * order code is in the link; the address is typed there, never carried in a URL.
-     */
-    private function guestLookupUrl(string $orderCode): string
-    {
-        $base = config('tickabo.tickets.guest_lookup_url') ?: rtrim((string) config('app.url'), '/').'/tickets/lookup';
-
-        return rtrim((string) $base, '/').'?code='.rawurlencode($orderCode);
     }
 
     /** @param  list<string>  $ids */

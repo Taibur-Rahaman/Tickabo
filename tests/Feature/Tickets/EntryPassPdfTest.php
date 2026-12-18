@@ -15,6 +15,7 @@ use App\Modules\Tickets\EntryPass\EntryPass;
 use App\Modules\Tickets\EntryPass\EntryPassTicket;
 use App\Modules\Tickets\Models\Ticket;
 use App\Modules\Tickets\Services\EntryPassPdfRenderer;
+use App\Modules\Tickets\Services\TicketPdfFiles;
 use App\Modules\Tickets\Render\TicketPageComposer;
 use App\Support\Pdf\BengaliShaper;
 use App\Support\Pdf\FontBook;
@@ -204,7 +205,11 @@ final class EntryPassPdfTest extends TestCase
         $this->assertNoCredentialLeak([$this->accountPageCredential($owner, $ticket->public_code)]);
     }
 
-    public function test_ticket_email_carries_exactly_one_pdf_attachment_with_every_ticket_identical_to_the_download(): void
+    /**
+     * Brief J: the email carries each ticket as its OWN PDF (one attachment per ticket). Each file is that
+     * ticket's page of the order download, drawn from the same pass: same text, same QR, same "N of M".
+     */
+    public function test_ticket_email_carries_one_pdf_per_ticket_each_identical_to_its_page_of_the_download(): void
     {
         $this->useArrayMailer();
         $owner = User::factory()->create(['email' => 'pdf@example.test']);
@@ -214,26 +219,26 @@ final class EntryPassPdfTest extends TestCase
         $email = $this->onlySentEmail();
         $this->assertSame(['pdf@example.test'], array_map(fn ($a) => $a->getAddress(), $email->getTo()));
         $attached = $this->pdfAttachments($email);
-        $this->assertCount(1, $attached, 'exactly one PDF attachment');
-        $this->assertSame(EntryPass::filename($order->public_code), $attached[0]->getFilename());
-        $this->assertCount(3, $this->inlineQrs($email), 'the inline QR images are still there');
-        $pdf = $attached[0]->getBody();
-
         $tickets = $this->orderTickets($order);
-        $pages = (new PdfReader($pdf))->pages();
-        $this->assertCount(3, $pages);
-        $credentials = [];
-        foreach ($tickets as $i => $ticket) {
-            $accountValue = $this->accountPageCredential($owner, $ticket->public_code);
-            $credentials[] = $accountValue;
-            $this->assertStringContainsString($ticket->public_code, $pages[$i]['text']);
-            $this->assertSame($accountValue, QrImageReader::decode(PdfReader::imageAsPng($pages[$i]['images'][0])));
-        }
-        $this->assertSame(Ticket::EMAIL_SENT, $tickets[0]->email_status);
+        $this->assertCount(3, $attached, 'one PDF attachment per ticket');
+        $this->assertSame(array_map(fn (Ticket $t) => TicketPdfFiles::filename($t->public_code), $tickets),
+            array_map(fn ($a) => $a->getFilename(), $attached));
+        $this->assertCount(0, $this->inlineQrs($email), 'the QR travels in the PDFs, not inline');
 
         Sanctum::actingAs($owner);
-        $this->assertSame($pdf, $this->get('/api/orders/'.$order->public_code.'/tickets.pdf')->assertOk()->getContent(),
-            'the attachment is the same PDF as the download');
+        $download = (new PdfReader($this->get('/api/orders/'.$order->public_code.'/tickets.pdf')->assertOk()->getContent()))->pages();
+        $credentials = [];
+        foreach ($tickets as $i => $ticket) {
+            $pages = (new PdfReader($attached[$i]->getBody()))->pages();
+            $this->assertCount(1, $pages);
+            $accountValue = $this->accountPageCredential($owner, $ticket->public_code);
+            $credentials[] = $accountValue;
+            $this->assertStringContainsString($ticket->public_code, $pages[0]['text']);
+            $this->assertStringContainsString(($i + 1).' of 3', $pages[0]['text']);
+            $this->assertSame($download[$i]['text'], $pages[0]['text'], 'the attachment is that ticket\'s page of the download');
+            $this->assertSame($accountValue, QrImageReader::decode(PdfReader::imageAsPng($pages[0]['images'][0])));
+        }
+        $this->assertSame(Ticket::EMAIL_SENT, $tickets[0]->email_status);
 
         $this->assertNoCredentialLeak($credentials);
     }
@@ -392,14 +397,14 @@ final class EntryPassPdfTest extends TestCase
         $this->assertCount(2, $tickets);
         $email = $this->onlySentEmail();
         $this->assertCount(0, $this->pdfAttachments($email), 'email sent without the attachment');
-        $this->assertCount(2, $this->inlineQrs($email));
+        $this->assertCount(2, $this->inlineQrs($email), 'Brief J fallback: each ticket QR inline, so the email still holds a usable ticket');
         $credentials = [];
         foreach ($tickets as $t) {
             $this->assertSame(Ticket::STATUS_ISSUED, $t->status);
             $this->assertSame(Ticket::EMAIL_SENT, $t->email_status);
             $credentials[] = $this->accountPageCredential($owner, $t->public_code); // still on the account page
         }
-        $failures = array_values(array_filter($this->logs, fn ($l) => str_contains($l, 'Ticket PDF could not be generated')));
+        $failures = array_values(array_filter($this->logs, fn ($l) => str_contains($l, 'Ticket PDFs could not be generated')));
         $this->assertCount(1, $failures);
         $this->assertStringContainsString($order->public_code, $failures[0]);
         $this->assertStringContainsString('[redacted]', $failures[0], 'credential-shaped text in the error is scrubbed');
@@ -505,7 +510,13 @@ final class EntryPassPdfTest extends TestCase
 
         Sanctum::actingAs($owner);
         $pdf = $this->get('/api/orders/'.$order->public_code.'/tickets.pdf')->assertOk()->getContent();
-        $this->assertSame($pdf, $this->pdfAttachments($this->onlySentEmail())[0]->getBody(), 'the emailed PDF is the same bytes as the download');
+        // Brief J: the email attaches each ticket's own PDF; it is that ticket's page of the download.
+        $attached = $this->pdfAttachments($this->onlySentEmail());
+        $this->assertCount(2, $attached);
+        $downloadPages = (new PdfReader($pdf))->pages();
+        foreach ($attached as $i => $part) {
+            $this->assertSame($downloadPages[$i]['text'], (new PdfReader($part->getBody()))->pages()[0]['text'], 'the emailed PDF is that ticket\'s page of the download');
+        }
 
         $pages = (new PdfReader($pdf))->pages();
         $this->assertCount(2, $pages);
@@ -823,6 +834,11 @@ final class EntryPassPdfTest extends TestCase
         $this->app->instance(EntryPassPdfRenderer::class, new class extends EntryPassPdfRenderer
         {
             public function render(EntryPass $pass): string
+            {
+                throw new RuntimeException('PDF engine failed near '.str_repeat('Ab3_-', 9));
+            }
+
+            public function renderTicket(EntryPass $pass, int $index): string
             {
                 throw new RuntimeException('PDF engine failed near '.str_repeat('Ab3_-', 9));
             }

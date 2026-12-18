@@ -133,7 +133,7 @@ class GuestFakePayStationTest extends TestCase
 
         $back = $this->choose($checkout, 'pay');
         // §P: the browser is redirected to the ticket page, never left on raw {"outcome":"paid"} JSON.
-        $this->assertBrowserRedirect($this->browserReturn($back), self::ORIGIN.'/tickets/lookup?code='.$order->public_code.'&payment=paid');
+        $this->assertBrowserRedirect($this->browserReturn($back), self::ORIGIN.'/orders/'.$order->public_code.'/complete?payment=paid');
         Http::assertSent(fn (HttpRequest $r) => $r->url() === self::ORIGIN.'/api/fake-paystation/transaction-status' && $r['invoice_number'] === $order->public_code);
 
         $this->assertSame(Order::STATUS_PAID, $order->fresh()->status);
@@ -147,7 +147,7 @@ class GuestFakePayStationTest extends TestCase
 
         // A repeated return is a duplicate: no second issuance, no second email — and the browser
         // is redirected to the ticket page again, not shown raw {"outcome":"duplicate"} JSON (§P).
-        $this->assertBrowserRedirect($this->browserReturn($back), self::ORIGIN.'/tickets/lookup?code='.$order->public_code.'&payment=paid');
+        $this->assertBrowserRedirect($this->browserReturn($back), self::ORIGIN.'/orders/'.$order->public_code.'/complete?payment=paid');
         $this->assertSame(2, Ticket::query()->count());
         Mail::assertSentCount(1);
 

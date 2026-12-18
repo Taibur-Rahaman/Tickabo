@@ -31,6 +31,7 @@ use App\Modules\Orders\Http\Controllers\Admin\AdminBalanceController;
 use App\Modules\Orders\Http\Controllers\Admin\AdminComplimentaryTicketController;
 use App\Modules\Orders\Http\Controllers\Admin\AdminSalesController;
 use App\Modules\Orders\Http\Controllers\Admin\PaymentGatewayAdminController;
+use App\Modules\Orders\Http\Controllers\CheckoutTicketsController;
 use App\Modules\Orders\Http\Controllers\EventPaymentGatewayController;
 use App\Modules\Orders\Http\Controllers\GuestOrderController;
 use App\Modules\Orders\Http\Controllers\OrderController;
@@ -46,6 +47,7 @@ use App\Modules\Tickets\Http\Controllers\AccountOrderPdfController;
 use App\Modules\Tickets\Http\Controllers\CustomerTicketController;
 use App\Modules\Tickets\Http\Controllers\GuestTicketPdfController;
 use App\Modules\Tickets\Http\Controllers\OrderTicketPdfController;
+use App\Modules\Tickets\Http\Controllers\TicketFileController;
 use App\Modules\Validation\Http\Controllers\MyAssignmentsController;
 use App\Modules\Validation\Http\Controllers\GateJoinController;
 use App\Modules\Validation\Http\Controllers\ScannerController;
@@ -95,6 +97,13 @@ Route::get('guest/tickets/{code}/pdf', GuestTicketPdfController::class)->middlew
 // /account downloads (a browser sends no bearer token). Issued only inside the owner's own
 // authenticated order list and server-rendered /account page; checked in the controller.
 Route::get('orders/{code}/tickets.pdf/signed', AccountOrderPdfController::class)->middleware('throttle:30,1')->name('orders.tickets.pdf.signed');
+// Brief J: each ticket's own PDF and an order's ZIP of them, behind short-lived signed links. The links are handed
+// out only by the post-purchase page (checkout token) and the admin console; checked in the controller.
+Route::get('ticket-files/tickets/{code}/pdf', [TicketFileController::class, 'ticket'])->middleware('throttle:60,1')->name('ticket-files.ticket');
+Route::get('ticket-files/orders/{code}/zip', [TicketFileController::class, 'orderZip'])->middleware('throttle:20,1')->name('ticket-files.order-zip');
+// Brief J: the post-purchase page. The buyer's browser proves the order with the checkout token it got when it
+// created the order (in the BODY, never a URL) and gets that order's tickets with the signed links above.
+Route::post('checkout/orders/{code}/tickets', CheckoutTicketsController::class)->middleware('throttle:60,1')->name('checkout.orders.tickets');
 
 // OD-046: the home page footer's "new event updates" form. Stores the email once; sends nothing. Public, rate limited per IP.
 Route::post('newsletter/subscribe', [\App\Modules\Marketplace\Http\Controllers\NewsletterController::class, 'subscribe'])->middleware('throttle:newsletter')->name('newsletter.subscribe');
@@ -136,6 +145,9 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::get('balance', [AdminBalanceController::class, 'show'])->name('admin.balance.show');
         Route::get('complimentary-tickets/options', [AdminComplimentaryTicketController::class, 'options'])->name('admin.complimentary-tickets.options');
         Route::post('complimentary-tickets', [AdminComplimentaryTicketController::class, 'store'])->name('admin.complimentary-tickets.store');
+        // Brief J: any order's tickets with signed per-ticket PDF (download + view) and ZIP links, for the Custom
+        // Ticket results and the Orders page. Same admin gate as the complimentary-ticket endpoints.
+        Route::get('orders/{code}/tickets', [AdminComplimentaryTicketController::class, 'orderTickets'])->name('admin.orders.tickets');
         // Brief E follow-up items 3-4: event view + organizer view analytics, same page.
         Route::get('analytics', [AdminSalesController::class, 'analytics'])->name('admin.analytics.index');
         // Brief G item 21 (§N1): platform-wide daily sales series for the analytics day-wise view + bar chart.

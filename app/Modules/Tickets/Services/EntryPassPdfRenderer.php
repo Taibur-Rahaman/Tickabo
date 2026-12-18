@@ -39,6 +39,24 @@ class EntryPassPdfRenderer
     }
 
     /**
+     * Brief J: ONE ticket of the pass as its own PDF (A4, one page). The page is composed from the whole pass,
+     * so it is byte-for-byte the same drawing as that ticket's page in the order PDF: same design, same QR,
+     * same "N of M". Only the document around it differs.
+     */
+    public function renderTicket(EntryPass $pass, int $index): string
+    {
+        if (! array_key_exists($index, $pass->tickets)) {
+            throw new \OutOfRangeException('No ticket at index '.$index.' in this pass.');
+        }
+        [$pageW, $pageH] = PdfDocument::sizeFor($pass->pageSize);
+        $pdf = new PdfDocument(width: $pageW, height: $pageH, title: 'Ticket '.$pass->tickets[$index]->code);
+        $pdf->addPage();
+        TicketPagePdf::paint((new TicketPageComposer)->compose($pass, $index), $pdf);
+
+        return $pdf->output();
+    }
+
+    /**
      * The pass as composed pages, one per ticket, in order: exactly what render() paints. The on-screen
      * ticket and the Studio preview paint these same pages as SVG (TicketRenderer).
      *

@@ -315,8 +315,16 @@
                 </form>
                 <p id="ordersOrganizerTotals" class="muted small"></p>
                 <div class="card table-card scroll" id="section-orders">
-                    <table class="table"><thead><tr><th>Order</th><th>Date &amp; time</th><th>Event</th><th>Organizer</th><th>Customer</th><th class="num">Tickets</th><th class="num">Amount</th><th>Status</th></tr></thead>
+                    <table class="table"><thead><tr><th>Order</th><th>Date &amp; time</th><th>Event</th><th>Organizer</th><th>Customer</th><th class="num">Tickets</th><th class="num">Amount</th><th>Status</th><th>Ticket PDFs</th></tr></thead>
                         <tbody id="ordersBody"></tbody></table>
+                </div>
+                {{-- Brief J: one order's tickets with View / Download PDF each and a ZIP, opened from the row's button. --}}
+                <div class="card table-card scroll" id="section-order-tickets" hidden>
+                    <h2 id="otTitle"></h2>
+                    <div class="actions"><a id="otZipBtn" class="btn primary" href="#" rel="noopener" hidden>Download all PDFs (ZIP)</a><button id="otCloseBtn" class="btn" type="button">Close</button></div>
+                    <table class="table"><thead><tr><th>Ticket code</th><th>Category</th><th>Status</th><th>Ticket PDF</th></tr></thead>
+                        <tbody id="otBody"></tbody></table>
+                    <p id="otInfo" class="muted small"></p>
                 </div>
                 <div class="pager"><button id="ordersPrevBtn" class="btn" type="button">Newer</button><button id="ordersNextBtn" class="btn" type="button">Older</button></div>
             </div>
@@ -360,11 +368,15 @@
                     <label>Phone (optional) <input id="ctPhone" class="input" type="text" maxlength="20" placeholder="Leave blank if unknown"></label>
                     <label>Email (optional) <input id="ctEmail" class="input" type="email" maxlength="255" placeholder="Leave blank if unknown — no ticket email is sent"></label>
                     <label>Quantity <input id="ctQuantity" class="input" type="number" min="1" max="100" value="1" required></label>
-                    <div class="actions"><button class="btn primary" type="submit">Generate tickets</button></div>
+                    {{-- Brief J addendum: tickets are generated ONLY by a click on this button. It is type="button", so the form
+                         has no submit button and the browser never submits it by itself (Enter in a field, a select change). --}}
+                    <div class="actions"><button id="ctGenerateBtn" class="btn primary" type="button">Generate tickets</button></div>
                 </form>
                 <p id="ctInfo" class="muted small"></p>
+                {{-- Brief J item 1: the batch's full ticket PDFs, one per ticket (view or download) and one ZIP for all. --}}
                 <div class="card table-card scroll" id="section-custom-ticket" hidden>
-                    <table class="table"><thead><tr><th>Ticket code</th><th>Status</th></tr></thead>
+                    <div class="actions"><a id="ctZipBtn" class="btn primary" href="#" rel="noopener" hidden>Download all PDFs (ZIP)</a></div>
+                    <table class="table"><thead><tr><th>Ticket code</th><th>Category</th><th>Status</th><th>Ticket PDF</th></tr></thead>
                         <tbody id="ctResultBody"></tbody></table>
                     <p id="ctOrderInfo" class="muted small"></p>
                 </div>

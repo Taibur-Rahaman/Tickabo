@@ -35,6 +35,9 @@ class RouteProtectionTest extends TestCase
         'guest.orders.lookup',           // Task 28: order code + buyer email in the body, same 404 for either mismatch, limited per code + IP and per IP
         'guest.tickets.pdf',             // Task 28: guest tickets only, APP_KEY-signed expiring URL checked in the controller, rate limited
         'orders.tickets.pdf.signed',     // Portal QA #10: account order PDF, APP_KEY-signed expiring URL checked in the controller, rate limited
+        'ticket-files.ticket',           // Brief J: one ticket's PDF, APP_KEY-signed expiring URL checked in the controller, rate limited
+        'ticket-files.order-zip',        // Brief J: an order's ZIP of ticket PDFs, APP_KEY-signed expiring URL checked in the controller, rate limited
+        'checkout.orders.tickets',       // Brief J: post-purchase page; the order's HMAC checkout token in the body, same 404 for any mismatch, rate limited
         'newsletter.subscribe',          // OD-046: home page footer form; stores one validated email, sends nothing, rate limited per IP
     ];
 
