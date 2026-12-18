@@ -12,6 +12,14 @@ class ScannerPageTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // Brief K lane 5: English is the public default now; this suite asserts the Bengali
+        // rendering, so it browses with the বাংলা preference cookie (the switch's own state).
+        $this->withUnencryptedCookie('tickabo_locale', 'bn');
+    }
+
     /** The signed-in app shell (GET /scanner/app) for the given account. */
     private function appShell(User $u): string
     {
@@ -46,15 +54,15 @@ class ScannerPageTest extends TestCase
      */
     public function test_anonymous_scanner_page_is_login_only(): void
     {
-        $html = $this->get('/scanner')->assertOk()->getContent();
-        $this->assertStringContainsString('<html lang="bn">', $html);
+        $html = $this->withUnencryptedCookie('tickabo_locale', 'en')->get('/scanner')->assertOk()->getContent();
+        $this->assertStringContainsString('<html lang="en">', $html); // Brief K: EN default shell, বাংলা toggle
 
         // The login shell: status light + words, the staff sign-in form, the reset link, nothing else.
         foreach (['shellLight', 'shellStatusTitle', 'shellStatusDetail', 'shellStaffBox', 'loginForm', 'loginEmail', 'loginPassword', 'appRoot'] as $id) {
             $this->assertStringContainsString('id="'.$id.'"', $html, "{$id} is in the login shell");
         }
-        $this->assertStringContainsString('>সাইন ইন</button>', $html);
-        $this->assertStringContainsString('<a href="/reset-password">পাসওয়ার্ড ভুলে গেছো?</a>', $html);
+        $this->assertStringContainsString('>Sign in</button>', $html);
+        $this->assertStringContainsString('<a href="/reset-password">Forgot your password?</a>', $html);
 
         // Nothing a gate worker could use: no scan UI, no tabs, no setup, no connect, no gate code.
         foreach (['view-scan', 'view-queue', 'view-recent', 'view-setup', 'camBtn', 'manualForm', 'manualInput',
@@ -64,7 +72,7 @@ class ScannerPageTest extends TestCase
         }
         $this->assertStringNotContainsString('<nav', $html, 'no tab strip in the login shell');
         $this->assertStringNotContainsString('data-view=', $html);
-        foreach (['ক্যামেরা চালু করো', 'যাচাই', 'স্ক্যান শুরু করো', 'আমি স্টাফ হিসেবে কানেক্ট হতে চাই', 'গেটে যুক্ত হও', 'স্টেপ ২'] as $word) {
+        foreach (['ক্যামেরা চালু করুন', 'যাচাই', 'স্ক্যান শুরু করুন', 'আমি স্টাফ হিসেবে কানেক্ট হতে চাই', 'গেটে যুক্ত হন', 'স্টেপ ২'] as $word) {
             $this->assertStringNotContainsString($word, $html, "{$word} must not be in the anonymous shell");
         }
     }
@@ -280,11 +288,11 @@ class ScannerPageTest extends TestCase
      */
     public function test_the_sign_in_form_links_to_the_password_reset_page(): void
     {
-        $html = $this->get('/scanner')->assertOk()->getContent();
+        $html = $this->withUnencryptedCookie('tickabo_locale', 'en')->get('/scanner')->assertOk()->getContent();
         $this->assertSame(1, preg_match('#<form id="loginForm"[^>]*>(.*?)</form>#s', $html, $signIn), 'the shell has one staff sign-in form');
-        // OD-047: the scanner speaks Bangla to gate staff, so the two labels are Bangla. The structure is unchanged.
+        // Brief K: EN-default shell (বাংলা toggle); the structure is unchanged.
         $this->assertMatchesRegularExpression(
-            '#<button[^>]*type="submit"[^>]*>সাইন ইন</button>\s*<p[^>]*>\s*<a href="/reset-password">পাসওয়ার্ড ভুলে গেছো\?</a>\s*</p>\s*$#su',
+            '#<button[^>]*type="submit"[^>]*>Sign in</button>\s*<p[^>]*>\s*<a href="/reset-password">Forgot your password\?</a>\s*</p>\s*$#su',
             $signIn[1],
             'the link is the last thing in the staff sign-in form'
         );
@@ -309,7 +317,7 @@ class ScannerPageTest extends TestCase
             $this->assertSame((string) ($n + 1), $li->getAttribute('data-step'));
             $titles[] = trim($x->query('.//*[@class="step-label"]', $li)->item(0)->textContent).' / '.trim($x->query('.//*[@class="step-title"]', $li)->item(0)->textContent);
         }
-        $this->assertSame(['স্টেপ ১ / স্টাফ সাইন ইন', 'স্টেপ ২ / কানেক্ট রিকোয়েস্ট পাঠাও', 'স্টেপ ৩ / আয়োজকের অনুমোদন', 'স্টেপ ৪ / ডিভাইস সেটআপ', 'স্টেপ ৫ / স্ক্যানের জন্য প্রস্তুত'], $titles);
+        $this->assertSame(['স্টেপ ১ / স্টাফ সাইন ইন', 'স্টেপ ২ / কানেক্ট রিকোয়েস্ট পাঠান', 'স্টেপ ৩ / আয়োজকের অনুমোদন', 'স্টেপ ৪ / ডিভাইস সেটআপ', 'স্টেপ ৫ / স্ক্যানের জন্য প্রস্তুত'], $titles);
 
         // Step 1 shows the signed-in state only: the sign-in form itself lives in the login shell
         // (GET /scanner), never in the app shell. The one connect button is step 2, with the exact wording asked for.
@@ -372,11 +380,11 @@ class ScannerPageTest extends TestCase
         $this->assertSame(1, $x->query('//*[@id="notice"]//*[@id="noticeBody"]')->length);
         $close = $x->query('//*[@id="notice"]//button[@id="noticeClose"]');
         $this->assertSame(1, $close->length);
-        $this->assertSame('বন্ধ করো', $close->item(0)->getAttribute('aria-label'));
+        $this->assertSame('বন্ধ করুন', $close->item(0)->getAttribute('aria-label'));
 
         $js = file_get_contents(public_path('scanner-assets/app.js'));
         // The popup names the step the person is stuck on and the next one, and comes first when the app opens.
-        $this->assertStringContainsString("'তুমি স্টেপ ' + bn(st.step) + '-এ আটকে আছো'", $js);
+        $this->assertStringContainsString("'আপনি স্টেপ ' + bn(st.step) + '-এ আটকে আছেন'", $js);
         $this->assertStringContainsString("'এই স্টেপ: ' + STEP[st.step] + '। পরবর্তী স্টেপ: ' + STEP[st.step + 1]", $js);
         $this->assertStringContainsString('syncNotice(true);', $js);
         $this->assertStringContainsString("\$('noticeClose').addEventListener('click', hideNotice)", $js);
@@ -393,15 +401,16 @@ class ScannerPageTest extends TestCase
         }
     }
 
-    public function test_the_opening_card_spells_tickaboo_staff_and_removes_itself_without_script(): void
+    public function test_the_opening_card_spells_tickabo_staff_and_removes_itself_without_script(): void
     {
         $html = $this->get('/scanner')->assertOk()->getContent();
-        $this->assertMatchesRegularExpression('#<div class="flash-word"><span>T</span><span>I</span><span>C</span><span>K</span><span>A</span><span>B</span><span>O</span><span>O</span></div>\s*<div class="flash-sub">STAFF</div>#', $html);
+        // Brief K: TICKABO (one O — the splash used to spell TICKABOO) with a visible loading bar.
+        $this->assertMatchesRegularExpression('#<div class="flash-word"><span>T</span><span>I</span><span>C</span><span>K</span><span>A</span><span>B</span><span>O</span></div>\s*<div class="flash-sub">STAFF</div>\s*<div class="flash-progress"#', $html);
         $css = file_get_contents(public_path('scanner-assets/app.css'));
-        // One second, then CSS alone takes it away (so it can never cover the app if the script fails).
-        $this->assertStringContainsString('animation: splash-out .22s ease-in 1s forwards;', $css);
+        // Brief K: a brief flash, then CSS alone takes it away (so it can never cover the app if the script fails).
+        $this->assertStringContainsString('animation: splash-out .18s ease-in .35s forwards;', $css);
         $this->assertStringContainsString('@keyframes splash-out { to { opacity: 0; visibility: hidden; } }', $css);
-        $this->assertStringContainsString('const SPLASH_MS = 1000;', file_get_contents(public_path('scanner-assets/app.js')));
+        $this->assertStringContainsString('const SPLASH_MS = 350;', file_get_contents(public_path('scanner-assets/app.js')));
         $this->assertStringContainsString('prefers-reduced-motion: reduce', $css);
     }
 
@@ -430,7 +439,7 @@ class ScannerPageTest extends TestCase
         $this->assertTrue(\Illuminate\Support\Facades\Route::has('scanner.app'), 'scanner.app');
         // Staff-facing words are Bangla: no English verdict words left in the script.
         $this->assertDoesNotMatchRegularExpression("#'(ADMIT|ALREADY USED|INVALID|NOT ALLOWED|SETUP NEEDED|READY|Sign in failed[^']*)'#", $js);
-        foreach (['ঢুকতে দাও', 'আগেই ব্যবহৃত', 'অবৈধ টিকিট', 'স্ক্যানের জন্য প্রস্তুত', 'আয়োজকের অনুমোদনের অপেক্ষায়', 'সেটআপ চলছে…'] as $word) {
+        foreach (['ঢুকতে দিন', 'আগেই ব্যবহৃত', 'অবৈধ টিকিট', 'স্ক্যানের জন্য প্রস্তুত', 'আয়োজকের অনুমোদনের অপেক্ষায়', 'সেটআপ চলছে…'] as $word) {
             $this->assertStringContainsString($word, $js);
         }
 

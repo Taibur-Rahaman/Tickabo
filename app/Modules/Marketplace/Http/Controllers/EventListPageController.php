@@ -30,10 +30,8 @@ final class EventListPageController
 
     public function __invoke(Request $request): Response
     {
-        // Phase 4 language: the list page's prose is still hardcoded Bengali (events.blade.php).
-        // It stays fully Bengali until it is translated; forcing the locale here keeps it
-        // consistent instead of half-English from the locale-aware card data.
-        app()->setLocale('bn');
+        // Brief K lane 5: the list page is translated (lang/*/public.php), so it follows the
+        // request locale like every public page — English by default, বাংলা via the switch.
 
         $q = self::searchText($request->query('q'));
         $date = self::day($request->query('date'));

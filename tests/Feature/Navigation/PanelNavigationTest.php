@@ -302,7 +302,7 @@ class PanelNavigationTest extends TestCase
         // PATCH-13: the page a visitor's browser loads is the login shell only: no nav, not even a hidden one.
         $anonymous = $this->page($this->ticketPath())->assertOk()->getContent();
         $this->assertNoNav($anonymous, 'anonymous on the account ticket page');
-        $this->assertSame(['/', '/reset-password'], $this->anchors($anonymous), 'the shell links only to the home page (logo) and the reset page');
+        $this->assertSame(['/', '/locale/en?next=/account', '/locale/bn?next=/account', '/reset-password'], $this->anchors($anonymous), 'the shell links only to the home page (logo), the language toggle and the reset page'); // Brief K toggle
         // The holder's signed-in page (what session.js mounts) carries the customer nav, hidden until shown.
         $html = $this->page($this->ticketPath(), $this->holder, null, true)->assertOk()->getContent();
         $this->assertSame('customer', $this->navArea($html));
@@ -315,7 +315,10 @@ class PanelNavigationTest extends TestCase
         // Rebase note: PR #31 (forgot-password) added a 'Forgot your password?' link to every sign-in shell,
         // so the account page now also carries /reset-password. It is shell content, not panel navigation.
         // Brief E §2: the logo (home) in the header and in the sidebar, then the nav links, then the reset link.
-        $this->assertSame(['/', '/', '/account', '/', '/reset-password'], $this->anchors($html), 'the logo + account + home + reset links are the links on the page');
+        // Brief K: + language toggle, My Tickets back link and the per-ticket PDF download.
+        $anchors = $this->anchors($html);
+        $this->assertSame(['/', '/', '/account', '/', '/locale/en?next=/account', '/locale/bn?next=/account', '/reset-password', '/account#tickets'], array_slice($anchors, 0, 8), 'the logo + account + home + toggle + reset + tickets links are the links on the page');
+        $this->assertMatchesRegularExpression('#/api/ticket-files/tickets/[^/]+/pdf\?expires=\d+&amp;signature=[0-9a-f]+$#', $anchors[8] ?? '', 'the per-ticket PDF download link');
 
         // Unchanged from Task 24: with the holder's token this URL is the ticket itself. No panel links in it.
         $ticket = $this->page($this->ticketPath(), $this->holder)->assertOk()->getContent();
@@ -419,7 +422,8 @@ class PanelNavigationTest extends TestCase
             // Phase 5 / Brief C (owner correction 2026-11-29): the home page loads the shared panel session script, to
             // show a signed-in customer's profile menu (mounted from GET /account/menu), and nothing else from
             // /panel-assets/ — no panel nav script or style. Every other public page loads nothing from there.
-            $assets = $url === '/' ? str_replace('<script src="/panel-assets/session.js" defer></script>', '', $html) : $html;
+            // Brief K: session.js is versioned (?v=filemtime) so the immutable cache cannot pin an old copy.
+            $assets = $url === '/' ? preg_replace('#<script src="/panel-assets/session\.js(\?v=\d+)?" defer></script>#', '', $html) : $html;
             $this->assertStringNotContainsString('/panel-assets/', $assets, $name);
         }
         $this->assertStringContainsString('Dhaka Live', $this->page('/')->getContent(), 'the home page really listed an event');
@@ -439,7 +443,8 @@ class PanelNavigationTest extends TestCase
             $html = $this->page('/scanner', $user)->assertOk()->getContent();
             // Rebase note: PR #31 (forgot-password) added a 'Forgot your password?' link to the scanner's sign-in
             // shell. It is shell content, not navigation: still no panel nav, no panel assets, sign-out only.
-            $this->assertSame(['/reset-password'], $this->anchors($html), 'the scanner links nowhere except the sign-in shell reset link');
+            // Brief K: plus the language toggle (EN default / বাংলা).
+            $this->assertSame(['/locale/bn?next=/scanner', '/reset-password'], $this->anchors($html), 'the scanner links nowhere except the language toggle and reset link');
             $this->assertSame(0, preg_match_all('#<nav\b[^>]*>#i', $html, $navs), 'the sign-in shell has no nav at all');
             $this->assertStringNotContainsString('panel-nav', $html);
             $this->assertStringNotContainsString('/panel-assets/', $html);
@@ -631,9 +636,9 @@ class PanelNavigationTest extends TestCase
             preg_match('#<nav class="panel-nav".*?</nav>#s', $html, $nav);
             $this->assertDoesNotMatchRegularExpression('#\sstyle=|\son[a-z]+=#i', $nav[0], "{$shell}: no inline style or handler in the nav");
             // nav.js is loaded before the page script that calls it (both deferred, so they run in this order).
-            $this->assertSame(1, substr_count($html, '<script src="/panel-assets/nav.js" defer></script>'), $shell);
+            $this->assertSame(1, substr_count($html, '<script src="/panel-assets/nav.js?v='), $shell);
             $this->assertLessThan(strpos($html, $pageScript), strpos($html, '/panel-assets/nav.js'), $shell);
-            $this->assertStringContainsString('<link rel="stylesheet" href="/panel-assets/nav.css">', $html);
+            $this->assertStringContainsString('<link rel="stylesheet" href="/panel-assets/nav.css?v=', $html);
         }
 
         // Brief F point 7: the history page is a console shell now — no old nav strip, no nav.js or
@@ -642,7 +647,7 @@ class PanelNavigationTest extends TestCase
         $html = $res->getContent();
         $this->assertStringContainsString("script-src 'self'", (string) $res->headers->get('Content-Security-Policy'));
         $this->assertDoesNotMatchRegularExpression('#<script(?![^>]*\bsrc=)[^>]*>#i', $html, 'history: no inline script');
-        $this->assertStringContainsString('<link rel="stylesheet" href="/panel-assets/console.css">', $html);
+        $this->assertStringContainsString('<link rel="stylesheet" href="/panel-assets/console.css?v=', $html);
         $this->assertStringNotContainsString('/panel-assets/nav.js', $html, 'history: no old nav script');
         $this->assertStringNotContainsString('panel-nav', $html, 'history: no old nav strip');
     }

@@ -53,7 +53,7 @@
                 more.dataset.wired = '1';
                 more.addEventListener('click', function () {
                     var open = text.classList.toggle('is-expanded');
-                    more.textContent = open ? 'কম দেখুন' : 'আরও পড়ুন';
+                    more.textContent = open ? (more.dataset.readLess || 'Show less') : (more.dataset.readMore || 'Read more');
                     more.setAttribute('aria-expanded', open ? 'true' : 'false');
                 });
             }

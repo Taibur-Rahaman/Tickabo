@@ -21,11 +21,11 @@
     {{-- Phase 4: which placement this is — 'organizer' (/organizer/events/{event}/theme) or 'admin'
          (/admin/events/{event}/theme). The script uses that area's theme API only. --}}
     <meta name="tickabo-studio-area" content="{{ $studioArea ?? 'organizer' }}">
-    <link rel="stylesheet" href="/history-assets/history.css">
-    <link rel="stylesheet" href="/panel-assets/console.css">
-    <link rel="stylesheet" href="/panel-assets/nav.css">
+    <link rel="stylesheet" href="/history-assets/history.css?v={{ $assetVersion ?? '' }}">
+    <link rel="stylesheet" href="/panel-assets/console.css?v={{ $assetVersion ?? '' }}">
+    <link rel="stylesheet" href="/panel-assets/nav.css?v={{ $assetVersion ?? '' }}">
     <link rel="stylesheet" href="/organizer-assets/event-theme.css?v={{ $assetVersion ?? '' }}">
-    <script src="/panel-assets/nav.js" defer></script>
+    <script src="/panel-assets/nav.js?v={{ $assetVersion ?? '' }}" defer></script>
     <script src="/organizer-assets/event-theme.js?v={{ $assetVersion ?? '' }}" defer></script>
     @include('partials.theme')
 </head>
@@ -160,6 +160,7 @@
             <header class="topbar">
                 <b>Ticket Design Studio</b>
                 <span class="spacer"></span>
+                <button class="btn small" type="button" data-lang-toggle aria-label="Switch language / ভাষা বদলান">{{ app()->getLocale() === 'bn' ? 'English' : 'বাংলা' }}</button>
                 <div class="who-block"><div><b id="topName"></b><span class="muted small">@if($isOrganizer){{ __('panel.organizer_account') }}@else{{ __('panel.admin_console') }}@endif</span></div><span id="topAvatar" class="avatar" aria-hidden="true"></span></div>
             </header>
 

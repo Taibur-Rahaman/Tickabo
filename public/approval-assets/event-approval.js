@@ -127,6 +127,7 @@
             S.token = null;
             const r = await api('/auth/login', { method: 'POST', body: { email, password, portal: (window.TickaboSession && TickaboSession.portal ? TickaboSession.portal() : 'customer'), token_name: 'event-approval' } });
             if (r.status !== 200) return banner(r.status === 429 ? 'Too many attempts. Wait a minute.' : (r.status === 403 && r.data && r.data.message ? r.data.message : 'Sign-in failed.'), 'bad');
+            if (typeof TickaboSession === 'undefined') return banner('Sign-in could not load. Refresh the page and try again.', 'bad');
             const s = await TickaboSession.adopt(r.data);
             if (s.status !== 200) return signedOut(TickaboSession.refusal(s.status));
             await enter(s.token);
@@ -154,14 +155,18 @@
     }
 
     // The panel's elements arrive with the mount (they are not in the login shell): wire them each time.
-    TickaboSession.onMount(() => {
-        $('requestForm').addEventListener('submit', requestApproval);
+    // Brief K: bind by id, skipping a missing element instead of throwing — one absent
+    // node used to abort this whole callback and leave every later button dead.
+    function on(id, evName, fn) { const n = $(id); if (n) n.addEventListener(evName, fn); }
+
+    if (typeof TickaboSession !== 'undefined') TickaboSession.onMount(() => {
+        on('requestForm', 'submit', requestApproval);
     });
 
     document.addEventListener('DOMContentLoaded', () => {
         $('loginForm').addEventListener('submit', login);
         $('logoutBtn').addEventListener('click', logout);
-        TickaboSession.start(enter, signedOut);
+        if (typeof TickaboSession !== 'undefined') TickaboSession.start(enter, signedOut);
         document.addEventListener('visibilitychange', () => { if (!document.hidden && S.token) loadStatus(); });
     });
 })();

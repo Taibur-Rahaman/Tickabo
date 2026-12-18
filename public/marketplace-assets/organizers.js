@@ -63,10 +63,6 @@
     }
 
     /* ---------- 2. Sign-up ---------- */
-    var BN_DIGITS = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
-    function bnNumber(n) {
-        return String(n).replace(/[0-9]/g, function (d) { return BN_DIGITS[+d]; });
-    }
     // The server's password rule (12+ characters, upper and lower case letters, a number). Checked here only to
     // save a round trip; the server decides. A browser without Unicode classes skips this check.
     function passwordLooksValid(value) {
@@ -202,7 +198,7 @@
                 // clear message ("already registered — sign in or reset your password"), falling
                 // back to the page's own wording only when the server sent none.
                 if (reply.status === 422) { fail((reply.json && reply.json.message) || copy.msgRefused); showExisting(); return; }
-                if (reply.status === 429) { fail(copy.msgThrottled.replace('{n}', bnNumber(parseInt(reply.json.retry_after, 10) || 60))); return; }
+                if (reply.status === 429) { fail(copy.msgThrottled.replace('{n}', String(parseInt(reply.json.retry_after, 10) || 60))); return; }
                 fail(copy.msgServer);
             }, function () {
                 setBusy(false);

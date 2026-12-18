@@ -6,7 +6,7 @@
 @section('body_class', 'page-event')
 @section('theme_color', '#FFFFFF')
 @section('skip-href', '#event')
-@section('skip-label', 'ইভেন্টের তথ্যে যান')
+@section('skip-label', __('public.ev_skip'))
 
 {{-- Item 31 (§N11): preload the hero banner — it is the page's largest image and was
      discovered only after the stylesheet, so first paint showed a blank white hero for
@@ -25,7 +25,7 @@
     @if ($hero_image)
         <div class="ev-hero ev-hero--img"><img src="{{ $hero_image }}" alt="" fetchpriority="high" decoding="async"></div>
     @else
-        <div class="ev-hero ev-hero--none" role="img" aria-label="এই ইভেন্টের কোনো ছবি আপলোড করা হয়নি"></div>
+        <div class="ev-hero ev-hero--none" role="img" aria-label="{{ __('public.ev_no_image') }}"></div>
     @endif
     <div class="wrap ev-grid">
         <header class="ev-head">
@@ -33,7 +33,7 @@
             <h1 class="ev-title">{{ $title }}</h1>
             <dl class="ev-facts">
                 <div>
-                    <dt>তারিখ ও সময়</dt>
+                    <dt>{{ __('public.ev_when') }}</dt>
                     <dd>
                         <time datetime="{{ $datetime }}">{{ $date_text }}, {{ $time_text }}</time>
                         @if ($ends_text)
@@ -44,7 +44,7 @@
                 </div>
                 @if ($venue)
                     <div>
-                        <dt>স্থান</dt>
+                        <dt>{{ __('public.ev_venue') }}</dt>
                         <dd>{{ $venue }}</dd>
                     </div>
                 @endif
@@ -54,26 +54,32 @@
                  column. Real data only: the description section renders only when a description
                  is stored (otherwise nothing — no invented copy); the organizer name comes from
                  the event's real organizer record. --}}
+            @if (! $description)
+                <section class="ev-about" aria-labelledby="ev-about-title">
+                    <h2 id="ev-about-title">{{ __('public.ev_about') }}</h2>
+                    <p class="ev-about-empty">{{ __('public.ev_no_description') }}</p>
+                </section>
+            @endif
             @if ($description)
                 <section class="ev-about" aria-labelledby="ev-about-title">
-                    <h2 id="ev-about-title">ইভেন্ট সম্পর্কে</h2>
+                    <h2 id="ev-about-title">{{ __('public.ev_about') }}</h2>
                     {{-- Brief H, H-F1b v2 (F1b-2): a long description is clamped to about 6 lines so it
                          cannot push the ticket panel off screen on phones; the button below expands it.
                          The button stays hidden until site.js measures that the text is actually clamped. --}}
                     <p class="ev-about-text" id="evAboutText">{!! nl2br(e($description)) !!}</p>
-                    <button type="button" class="ev-about-more" id="evAboutMore" hidden aria-expanded="false">আরও পড়ুন</button>
+                    <button type="button" class="ev-about-more" id="evAboutMore" hidden aria-expanded="false" data-read-more="{{ __('public.ev_read_more') }}" data-read-less="{{ __('public.ev_read_less') }}">{{ __('public.ev_read_more') }}</button>
                 </section>
             @endif
             @if ($organizer_name)
                 <section class="ev-organizer" aria-labelledby="ev-organizer-title">
-                    <h2 id="ev-organizer-title">আয়োজক</h2>
+                    <h2 id="ev-organizer-title">{{ __('public.ev_organizer') }}</h2>
                     <p>{{ $organizer_name }}</p>
                 </section>
             @endif
         </header>
 
         <section class="ev-panel" aria-labelledby="ev-tickets-title">
-            <h2 id="ev-tickets-title">টিকিটের ধরন ও দাম</h2>
+            <h2 id="ev-tickets-title">{{ __('public.ev_types') }}</h2>
             @if (count($types) > 0)
                 <ul class="ev-types">
                     @foreach ($types as $type)
@@ -84,13 +90,13 @@
                             @endif
                             <span class="ev-type-price">{{ $type['price_text'] }}</span>
                             {{-- Brief F point 22(c): sold / remaining counts per category. --}}
-                            <span class="ev-type-counts">{{ \App\Modules\Marketplace\Support\Bangla::count($type['sold']) }} বিক্রি হয়েছে · {{ \App\Modules\Marketplace\Support\Bangla::count($type['remaining']) }} বাকি</span>
+                            <span class="ev-type-counts">{{ __('public.sold_left', ['sold' => \App\Modules\Marketplace\Support\Display::count($type['sold']), 'left' => \App\Modules\Marketplace\Support\Display::count($type['remaining'])]) }}</span>
                         </li>
                     @endforeach
                 </ul>
             @endif
             @if ($buyable)
-                <a class="btn btn--buy ev-cta" href="{{ $checkout_url }}">টিকিট কিনুন</a>
+                <a class="btn btn--buy ev-cta" href="{{ $checkout_url }}">{{ __('public.buy') }}</a>
             @else
                 <p class="ev-note">{{ $note }}</p>
             @endif

@@ -266,6 +266,7 @@
             let r = await api('/auth/login', { method: 'POST', body: { email, password, portal: 'admin', token_name: 'refund-queue' } });
             if (r.status === 403) r = await api('/auth/login', { method: 'POST', body: { email, password, portal: 'organizer', token_name: 'refund-queue' } });
             if (r.status !== 200) return banner(r.status === 429 ? 'Too many attempts. Wait a minute.' : (r.status === 403 && r.data && r.data.message ? r.data.message : 'Sign-in failed.'), 'bad');
+            if (typeof TickaboSession === 'undefined') return banner('Sign-in could not load. Refresh the page and try again.', 'bad');
             const s = await TickaboSession.adopt(r.data);
             if (s.status !== 200) return signedOut(TickaboSession.refusal(s.status));
             await enter(s.token);
@@ -338,10 +339,14 @@
     }
 
     // The queue's elements arrive with the mount (they are not in the login shell): wire them each time.
-    TickaboSession.onMount(() => {
-        $('filters').addEventListener('submit', (ev) => { ev.preventDefault(); closeDecision(); S.page = 1; loadQueue(); });
-        $('prevBtn').addEventListener('click', () => { if (S.page > 1) { S.page--; loadQueue(); } });
-        $('nextBtn').addEventListener('click', () => { if (S.page < S.lastPage) { S.page++; loadQueue(); } });
+    // Brief K: bind by id, skipping a missing element instead of throwing — one absent
+    // node used to abort this whole callback and leave every later button dead.
+    function on(id, evName, fn) { const n = $(id); if (n) n.addEventListener(evName, fn); }
+
+    if (typeof TickaboSession !== 'undefined') TickaboSession.onMount(() => {
+        on('filters', 'submit', (ev) => { ev.preventDefault(); closeDecision(); S.page = 1; loadQueue(); });
+        on('prevBtn', 'click', () => { if (S.page > 1) { S.page--; loadQueue(); } });
+        on('nextBtn', 'click', () => { if (S.page < S.lastPage) { S.page++; loadQueue(); } });
         const signOut = $('consoleSignOut'); if (signOut) signOut.addEventListener('click', logout);
         const bell = $('bellBtn'); if (bell) bell.addEventListener('click', toggleBell);
         const search = $('topSearch'); if (search) search.addEventListener('submit', topSearch);
@@ -350,7 +355,7 @@
     document.addEventListener('DOMContentLoaded', () => {
         $('loginForm').addEventListener('submit', login);
         const logoutBtn = $('logoutBtn'); if (logoutBtn) logoutBtn.addEventListener('click', logout); // Brief G item 16 (§J): no public header on the /admin console pages
-        TickaboSession.start(enter, signedOut);
+        if (typeof TickaboSession !== 'undefined') TickaboSession.start(enter, signedOut);
         document.addEventListener('visibilitychange', () => { if (!document.hidden && S.token) loadQueue(); });
     });
 })();

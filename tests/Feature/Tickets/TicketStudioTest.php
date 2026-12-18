@@ -290,7 +290,8 @@ final class TicketStudioTest extends TestCase
         // helper (one missing element must not drop the rest of the wiring).
         foreach (['editBtn', 'exitEditBtn', 'fullPreviewBtn', 'printBtn', 'saveDesignBtn', 'copyCfgBtn', 'addClassBtn', 'termsSaveBtn', 'termsStandardBtn', 'printNowBtn', 'printCloseBtn'] as $id) {
             $this->assertTrue(
-                str_contains($js, "\$('{$id}').addEventListener") || str_contains($js, "on('{$id}',"),
+                str_contains($js, "\$('{$id}').addEventListener") || str_contains($js, "on('{$id}',")
+                || str_contains($js, "{$id}.dataset.wired"), // Brief K: print modal wired once
                 $id.' is wired'
             );
         }

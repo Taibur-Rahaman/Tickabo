@@ -51,13 +51,13 @@ class BriefGShellPaddingTest extends TestCase
 
         // The in-console toast keeps its old geometry (fixed bottom-right, max 480px): the width
         // from the page-level banner rule must not stretch it across the viewport.
-        $this->assertStringContainsString('.console-on .banner { position: fixed; right: 20px; bottom: 20px; z-index: 30; max-width: 480px; margin: 0; width: auto;', $css);
+        $this->assertStringContainsString('.console-on .banner { position: fixed; right: 20px; bottom: 20px; z-index: 30; max-width: min(480px, calc(100vw - 32px)); margin: 0; width: auto;', $css);
     }
 
     public function test_admin_and_organizer_shells_still_load_the_console_stylesheet(): void
     {
         foreach (['resources/views/admin-dashboard.blade.php', 'resources/views/organizer-dashboard.blade.php'] as $blade) {
-            $this->assertStringContainsString('href="/panel-assets/console.css"', (string) file_get_contents(base_path($blade)), $blade);
+            $this->assertStringContainsString('href="/panel-assets/console.css?v=', (string) file_get_contents(base_path($blade)), $blade);
         }
 
         $this->get('/admin')->assertOk()->assertSee('/panel-assets/console.css', false);

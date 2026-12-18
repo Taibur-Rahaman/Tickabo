@@ -74,6 +74,6 @@ class MyAssignmentsTest extends TestCase
         $js = file_get_contents(public_path('scanner-assets/app.js'));
         $this->assertStringContainsString("api('/scanner/assignments')", $js);
         // OD-047: everything a gate worker reads is in Bangla now. With no assignment the hint points at the connect button (or a gate code).
-        $this->assertStringContainsString('এখনো কোনো দায়িত্ব নেই। উপরের কানেক্ট বোতামে চাপ দাও, অথবা আয়োজকের কাছ থেকে গেট কোড নাও।', $js);
+        $this->assertStringContainsString('এখনো কোনো দায়িত্ব নেই। উপরের কানেক্ট বোতামে চাপ দিন, অথবা আয়োজকের কাছ থেকে গেট কোড নিন।', $js);
     }
 }

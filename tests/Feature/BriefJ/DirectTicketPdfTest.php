@@ -219,11 +219,11 @@ class DirectTicketPdfTest extends TestCase
         }
 
         $js = file_get_contents(public_path('admin-assets/admin-dashboard.js'));
-        $this->assertStringContainsString("\$('ctGenerateBtn').addEventListener('click', generateCustomTicket);", $js);
-        $this->assertStringContainsString("\$('customTicketForm').addEventListener('submit', (ev) => { ev.preventDefault(); });", $js);
+        $this->assertStringContainsString("on('ctGenerateBtn', 'click', generateCustomTicket);", $js);
+        $this->assertStringContainsString("on('customTicketForm', 'submit', (ev) => { ev.preventDefault(); });", $js);
         $this->assertStringNotContainsString("addEventListener('submit', generateCustomTicket)", $js);
         // A category pick only clears the last result.
-        $this->assertStringContainsString("\$('ctType').addEventListener('change', clearCustomTicketResult);", $js);
+        $this->assertStringContainsString("on('ctType', 'change', clearCustomTicketResult);", $js);
     }
 
     // ------------------------------------------------------------------ 2. post-purchase
@@ -430,7 +430,7 @@ class DirectTicketPdfTest extends TestCase
         $session = file_get_contents(public_path('panel-assets/session.js'));
         // No Web Crypto (an http:// origin): the token still goes to IndexedDB, so a navigation keeps it.
         $this->assertStringContainsString('await kvSet(keyFor(portal), { plain: token, exp: expiresAt || null });', $session);
-        $this->assertStringContainsString("if (typeof box.plain === 'string') return box.plain;", $session);
+        $this->assertStringContainsString("if (typeof box.plain === 'string') return { token: box.plain, exp: box.exp || null };", $session); // Brief K: expiry travels with the token
         // No IndexedDB at all: an open console of the same portal hands its sign-in over.
         $this->assertStringContainsString("what: 'need-token'", $session);
         $this->assertStringContainsString('persistent() { return persisted; }', $session);

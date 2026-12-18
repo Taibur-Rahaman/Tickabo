@@ -67,3 +67,15 @@
 .skel-card { border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin: 12px 0; background: var(--panel); }
 @keyframes skel-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
 @media (prefers-reduced-motion: reduce) { .skel { animation: none; } }
+
+/* Brief K: My tickets date block, thumbnail, order grouping, copy buttons, ended state. */
+.ticket-top { display: flex; align-items: center; gap: 12px; }
+.ticket-top .order-head { flex: 1; }
+.ticket-date { display: flex; flex-direction: column; align-items: center; min-width: 52px; padding: 6px 4px; border: 1px solid var(--line); border-radius: 10px; line-height: 1.1; }
+.ticket-date b { font-size: 1.35rem; }
+.ticket-date span { color: var(--muted); font-size: .78rem; text-transform: uppercase; letter-spacing: .06em; }
+.ticket-thumb { width: 84px; height: 48px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
+.ticket-order-head { margin: 16px 0 6px; font-size: .95rem; }
+.copy-btn { margin-left: 6px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: inherit; font-size: .75rem; cursor: pointer; }
+.tag--ended { color: var(--muted); }
+.order-actions button { display: inline-flex; align-items: center; min-height: 36px; padding: 6px 12px; border-radius: 8px; font-weight: 700; cursor: pointer; }

@@ -11,9 +11,9 @@
     <meta name="tickabo-api" content="{{ $apiBase }}">
     @include('panel.session')
     <meta name="tickabo-csv" content="{{ $csvUrl }}">
-    <link rel="stylesheet" href="/panel-assets/console.css">
-    <link rel="stylesheet" href="/organizer-assets/dashboard.css">
-    <script src="/history-assets/history.js" defer></script>
+    <link rel="stylesheet" href="/panel-assets/console.css?v={{ is_file(public_path('panel-assets/console.css')) ? filemtime(public_path('panel-assets/console.css')) : 0 }}">
+    <link rel="stylesheet" href="/organizer-assets/dashboard.css?v={{ is_file(public_path('organizer-assets/dashboard.css')) ? filemtime(public_path('organizer-assets/dashboard.css')) : 0 }}">
+    <script src="/history-assets/history.js?v={{ is_file(public_path('history-assets/history.js')) ? filemtime(public_path('history-assets/history.js')) : 0 }}" defer></script>
     @include('partials.theme')
 </head>
 <body>

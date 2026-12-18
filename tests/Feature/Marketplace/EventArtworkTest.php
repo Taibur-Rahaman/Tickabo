@@ -335,7 +335,7 @@ class EventArtworkTest extends TestCase
         // Pick it: the slide shows the event's own header banner…
         HomepageContent::saveFeatured([$this->event->public_code], null);
         $html = $this->get('/')->assertOk()->getContent();
-        $this->assertMatchesRegularExpression('#<div class="f-img"><img src="'.preg_quote(url('/artwork/'.$this->event->public_code.'/header'), '#').'\?v=[0-9a-f]{12}"#', $html);
+        $this->assertMatchesRegularExpression('#<div class="f-img"><a[^>]*><img src="'.preg_quote(url('/artwork/'.$this->event->public_code.'/header'), '#').'\?v=[0-9a-f]{12}"#', $html);
         // …but the footer strip and the subscribe box stay the site's own images.
         $this->assertStringContainsString('src="'.ArtworkStore::builtInUrl('footer').'" alt="" loading="lazy" data-art-slot="footer"', $html);
         $this->assertStringContainsString('<div class="p-img"><img src="'.ArtworkStore::builtInUrl('promo').'" alt="" loading="lazy" data-art-slot="promo">', $html);

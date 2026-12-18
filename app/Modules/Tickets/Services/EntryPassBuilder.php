@@ -57,8 +57,23 @@ final class EntryPassBuilder
      */
     public function usableTickets(Order $order): array
     {
+        // Brief K: once the event's validation window has closed (ends_at + grace, OD-032) an
+        // unused ticket can no longer get anyone in — no QR on screen, no PDF, like a used one.
+        if (self::validationClosed($order)) {
+            return [];
+        }
+
         return Ticket::query()->where('order_id', $order->id)->where('status', Ticket::STATUS_ISSUED)
             ->orderBy('order_item_id')->orderBy('sequence')->get()->all();
+    }
+
+    /** True when the order's event can no longer validate tickets (past ends_at + grace). */
+    public static function validationClosed(Order $order): bool
+    {
+        $event = Event::query()->find($order->event_id);
+        $cutoff = $event?->validationCutoff() ?? $event?->ends_at ?? $event?->starts_at;
+
+        return $cutoff !== null && now()->gt($cutoff);
     }
 
     /**
@@ -199,7 +214,7 @@ final class EntryPassBuilder
         $currency = (string) ($order->currency ?? 'BDT');
         foreach ($tickets as $t) {
             // A ticket that can no longer be used shows no QR (on screen only; it is never in a PDF).
-            $usable = ! $screen || $t->status === Ticket::STATUS_ISSUED;
+            $usable = ! $screen || ($t->status === Ticket::STATUS_ISSUED && ! self::validationClosed($order));
             $raw = $usable ? $this->credentials->reveal($t) : null; // same value GET /api/tickets/{code} returns
             if ($usable && $raw === null) {
                 throw new RuntimeException('Ticket has no active credential.');
@@ -329,7 +344,11 @@ final class EntryPassBuilder
             Ticket::STATUS_REFUNDED => 'Refunded. This ticket is no longer valid.',
             Ticket::STATUS_CANCELLED => 'Cancelled. This ticket is no longer valid.',
             Ticket::STATUS_REVOKED => 'Revoked. This ticket is no longer valid.',
-            default => $event->status === Event::STATUS_CANCELLED ? 'This event has been cancelled.' : null,
+            default => $event->status === Event::STATUS_CANCELLED
+                ? 'This event has been cancelled.'
+                : (($cutoff = $event->validationCutoff() ?? $event->ends_at ?? $event->starts_at) !== null && now()->gt($cutoff)
+                    ? 'This event has ended. This ticket is no longer valid.'
+                    : null),
         };
     }
 

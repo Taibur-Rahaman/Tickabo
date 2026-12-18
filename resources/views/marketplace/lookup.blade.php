@@ -12,39 +12,41 @@
 @endpush
 
 @section('content')
+@php $bn = app()->getLocale() === 'bn'; @endphp
 <main id="main" class="co" tabindex="-1">
     <div class="wrap co-narrow">
         {{-- §P: the post-payment redirect lands here with a notice (paid / review / unknown). --}}
         @if (($payment ?? null) === 'paid')
-            <p class="co-alert" role="alert">পেমেন্ট সম্পন্ন হয়েছে। অর্ডার কোড আর ইমেইল দিয়ে টিকিট দেখুন।</p>
+            <p class="co-alert" role="alert">{{ __('public.lk_paid') }}</p>
         @elseif (($payment ?? null) === 'review')
-            <p class="co-alert" role="alert">আপনার পেমেন্ট যাচাই করা হচ্ছে। অর্ডার কোড আর ইমেইল দিয়ে অবস্থা দেখুন।</p>
+            <p class="co-alert" role="alert">{{ __('public.lk_review') }}</p>
         @elseif (($payment ?? null) === 'unknown')
-            <p class="co-alert" role="alert">এই পেমেন্টের অর্ডার খুঁজে পাওয়া যায়নি। অর্ডার কোড আর ইমেইল দিয়ে আবার দেখুন।</p>
+            <p class="co-alert" role="alert">{{ __('public.lk_unknown') }}</p>
         @elseif (($payment ?? null) === 'unverified')
-            <p class="co-alert" role="alert">পেমেন্ট যাচাই করা যায়নি। অর্ডার কোড আর ইমেইল দিয়ে টিকিটের অবস্থা দেখুন — টাকা কেটে থাকলে আবার পেমেন্ট করবেন না।</p>
+            <p class="co-alert" role="alert">{{ __('public.lk_unverified') }}</p>
         @endif
-        <form class="co-panel" id="lk-form" novalidate data-api="{{ $apiBase }}">
-            <h1 class="co-title">আপনার টিকিট খুঁজুন</h1>
-            <p class="co-lede">অ্যাকাউন্ট ছাড়া কিনেছেন? অর্ডার কোড আর কেনার সময় দেওয়া ইমেইল ঠিকানা লিখুন।</p>
-            <label class="co-field">অর্ডার কোড
+        <form class="co-panel" id="lk-form" novalidate data-api="{{ $apiBase }}" data-lang="{{ $bn ? 'bn' : 'en' }}">
+            <h1 class="co-title">{{ __('public.lk_heading') }}</h1>
+            <p class="co-lede">{{ __('public.lk_lede') }}</p>
+            <label class="co-field">{{ __('public.lk_code') }}
                 <input id="lk-code" name="public_code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false"
-                       maxlength="20" placeholder="OR-XXXXXXXXXX" value="{{ $code }}" required>
+                       maxlength="20" placeholder="OR-XXXXXXXXXX" value="{{ $code }}" required aria-describedby="lk-code-help">
+                <span class="co-help" id="lk-code-help">{{ $bn ? 'কোডটা OR- দিয়ে শুরু, তারপর ১০টি অক্ষর/সংখ্যা — টিকিটের ইমেইলে পাবেন, যেমন OR-AB12CD34EF।' : 'The code starts with OR- followed by 10 letters/numbers — it is in your ticket email, e.g. OR-AB12CD34EF.' }}</span>
                 <span class="co-error" data-error="public_code" hidden></span>
             </label>
-            <label class="co-field">ইমেইল
+            <label class="co-field">{{ __('public.lk_email') }}
                 <input id="lk-email" name="email" type="email" inputmode="email" autocomplete="email" maxlength="255" placeholder="you@example.com" required>
                 <span class="co-error" data-error="email" hidden></span>
             </label>
             <p class="co-alert" id="lk-alert" role="alert" hidden></p>
-            <button class="btn btn--primary co-submit" id="lk-submit" type="submit">টিকিট দেখান</button>
-            <noscript><p class="co-alert">টিকিট খুঁজতে এই পাতায় JavaScript চালু থাকা দরকার।</p></noscript>
+            <button class="btn btn--primary co-submit" id="lk-submit" type="submit">{{ __('public.lk_submit') }}</button>
+            <noscript><p class="co-alert">{{ __('public.lk_noscript') }}</p></noscript>
         </form>
 
         <section class="co-panel" id="lk-result" tabindex="-1" aria-live="polite" hidden>
             <h2 id="lk-event"></h2>
             <p class="co-lede" id="lk-when"></p>
-            <p class="co-code">অর্ডার কোড <strong id="lk-order"></strong></p>
+            <p class="co-code">{{ __('public.co_order_code') }} <strong id="lk-order"></strong></p>
             <p class="badge" id="lk-status"></p>
             <p class="co-lede" id="lk-text"></p>
             <ul class="co-tickets" id="lk-tickets" hidden></ul>

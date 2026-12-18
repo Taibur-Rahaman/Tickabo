@@ -24,20 +24,24 @@
     };
     const BATCH_MAX = 500;
     const ATTENTION = ['conflict', 'rejected', 'quarantined'];
-    const SPLASH_MS = 1000;               // the opening card stays for one second
+    const SPLASH_MS = 350;                // Brief K: the opening card is a flash, never a wait (was a full second)
     const POLL_MS = 5000;                 // how often a waiting phone asks whether its connect request was answered
     const HINT_TTL_MS = 24 * 3600 * 1000; // an organizer's staff link is remembered for a day
     const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
     /** 0-9 as Bangla digits, for anything a person reads (never for codes or ids). */
     const bn = (v) => String(v).replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[d]);
+    // Brief K: the sign-in shell follows the site language (EN default, বাংলা toggle on the shell);
+    // the signed-in gate screens stay Bangla for gate staff. tr(en, bn) picks for the shell/status words.
+    const EN = (document.documentElement.lang || 'en').toLowerCase().startsWith('en');
+    const tr = (en, bnText) => (EN ? en : bnText);
 
     // ------------------------------------------------------------------ words
     const STEP = { 1: 'সাইন ইন', 2: 'কানেক্ট রিকোয়েস্ট পাঠানো', 3: 'আয়োজকের অনুমোদন', 4: 'ডিভাইস সেটআপ', 5: 'স্ক্যান শুরু' };
     const WORD = {
-        ready: 'প্রস্তুত', admit: 'ঢুকতে দাও', used: 'আগেই ব্যবহৃত', invalid: 'অবৈধ টিকিট', ended: 'ইভেন্ট শেষ',
+        ready: 'প্রস্তুত', admit: 'ঢুকতে দিন', used: 'আগেই ব্যবহৃত', invalid: 'অবৈধ টিকিট', ended: 'ইভেন্ট শেষ',
         notAllowed: 'অনুমতি নেই', error: 'সমস্যা হয়েছে', slow: 'একটু ধীরে', stopped: 'স্ক্যান বন্ধ', setup: 'সেটআপ বাকি',
-        noOffline: 'অফলাইনে যাচাই হচ্ছে না', signIn: 'সাইন ইন করো', notFound: 'পাওয়া যায়নি', revoked: 'ডিভাইস বাতিল',
+        noOffline: 'অফলাইনে যাচাই হচ্ছে না', signIn: 'সাইন ইন করুন', notFound: 'পাওয়া যায়নি', revoked: 'ডিভাইস বাতিল',
     };
     const MODE = { online: 'অনলাইন', offline: 'অফলাইন', queued: 'অফলাইন · পরে সিঙ্ক হবে', lookup: 'শুধু খোঁজ', lookupOffline: 'শুধু খোঁজ · অফলাইন' };
     const LOOKUP_ONLY = 'শুধু খোঁজা হয়েছে, ঢুকতে দেওয়া হয়নি';
@@ -47,16 +51,16 @@
     const SNAPSHOT_TEXT = {
         no_ed25519: 'এই ব্রাউজারে সাইন যাচাই করা যায় না (Ed25519 নেই), তাই অফলাইন স্ক্যান বন্ধ।',
         no_pinned_key: 'সার্ভারে টিকিট লিস্টের সাইনিং কি সেট করা নেই, তাই অফলাইন স্ক্যান বন্ধ।',
-        key_mismatch: 'টিকিট লিস্ট অচেনা কি দিয়ে সাইন করা। ইন্টারনেট থাকা অবস্থায় অ্যাপটা রিলোড করো।',
+        key_mismatch: 'টিকিট লিস্ট অচেনা কি দিয়ে সাইন করা। ইন্টারনেট থাকা অবস্থায় অ্যাপটা রিলোড করুন।',
         bad_signature: 'টিকিট লিস্টের সাইন মেলেনি। লিস্টটা ব্যবহার করা হয়নি।',
-        bad_version: 'টিকিট লিস্টের এই ভার্সন অ্যাপে চলে না। অ্যাপটা রিলোড করো।',
+        bad_version: 'টিকিট লিস্টের এই ভার্সন অ্যাপে চলে না। অ্যাপটা রিলোড করুন।',
         wrong_device: 'এই টিকিট লিস্ট অন্য ডিভাইসের।',
         wrong_event: 'এই টিকিট লিস্ট অন্য ইভেন্টের।',
         wrong_gate: 'এই টিকিট লিস্ট অন্য গেটের।',
         bad_window: 'টিকিট লিস্টের মেয়াদ ঠিক নেই।',
         window_too_long: 'টিকিট লিস্টের মেয়াদ ২৪ ঘণ্টার বেশি, তাই নেওয়া হয়নি।',
         expired: 'টিকিট লিস্টের মেয়াদ শেষ। নতুন লিস্ট না নামা পর্যন্ত শুধু অনলাইনে স্ক্যান হবে।',
-        clock_behind: 'এই ফোনের ঘড়ি পিছিয়ে আছে। ফোনের তারিখ ও সময় ঠিক করো।',
+        clock_behind: 'এই ফোনের ঘড়ি পিছিয়ে আছে। ফোনের তারিখ ও সময় ঠিক করুন।',
     };
     const snapshotText = (code) => SNAPSHOT_TEXT[code] || 'টিকিট লিস্ট ব্যবহার করা যাচ্ছে না।';
 
@@ -192,10 +196,10 @@
     /** Shared handling for device/auth failures. Returns true if the response was handled (caller should stop). */
     function handleAuthFailure(r) {
         if (r.status === 403 && r.data.device_status === 'revoked') { lockRevoked(); return true; }
-        if (r.status === 403 && r.data.device_status) { banner('এই ডিভাইস এখনো অনুমোদিত নয়। অ্যাডমিনকে অনুমোদন দিতে বলো।', 'warn'); return true; }
-        if (r.status === 401 && /device/i.test(r.data.message || '')) { banner('ডিভাইস আইডি বা টোকেন মিলছে না। সেটআপ থেকে আবার কানেক্ট হও।', 'bad'); return true; }
-        if (r.status === 401) { banner('সাইন-ইনের মেয়াদ শেষ। সেটআপে গিয়ে আবার সাইন ইন করো (অফলাইন স্ক্যানগুলো থেকে যাবে)।', 'warn'); clearToken(); return true; }
-        if (r.status === 403 && r.data.message === 'Account is not active.') { banner('তোমার অ্যাকাউন্ট চালু নেই।', 'bad'); clearToken(); return true; }
+        if (r.status === 403 && r.data.device_status) { banner('এই ডিভাইস এখনো অনুমোদিত নয়। অ্যাডমিনকে অনুমোদন দিতে বলুন।', 'warn'); return true; }
+        if (r.status === 401 && /device/i.test(r.data.message || '')) { banner('ডিভাইস আইডি বা টোকেন মিলছে না। সেটআপ থেকে আবার কানেক্ট হন।', 'bad'); return true; }
+        if (r.status === 401) { banner('সাইন-ইনের মেয়াদ শেষ। সেটআপে গিয়ে আবার সাইন ইন করুন (অফলাইন স্ক্যানগুলো থেকে যাবে)।', 'warn'); clearToken(); return true; }
+        if (r.status === 403 && r.data.message === 'Account is not active.') { banner('আপনার অ্যাকাউন্ট চালু নেই।', 'bad'); clearToken(); return true; }
         return false;
     }
 
@@ -205,7 +209,7 @@
         $('shellLight').className = 'light big ' + st.light;
         $('shellStatusTitle').textContent = st.title;
         $('shellStatusDetail').textContent = st.detail;
-        $('shellStaffBox').textContent = S.cfg.staff_name ? 'সাইন আউট অবস্থায় আছো (শেষবার: ' + S.cfg.staff_name + ')' : '';
+        $('shellStaffBox').textContent = S.cfg.staff_name ? tr('Signed out (last: ', 'সাইন আউট অবস্থায় আছেন (শেষবার: ') + S.cfg.staff_name + ')' : '';
     }
     // ------------------------------------------------------------------ snapshot
     async function loadActiveSnapshot() {
@@ -291,7 +295,7 @@
         try {
             if (S.cfg.revoked) return lockRevoked();
             if (/^TK-[A-Z0-9]{10}$/i.test(raw)) return await lookup(raw.toUpperCase());
-            if (!S.cfg.event_id || !S.cfg.gate_id || !S.cfg.device_id) return verdict('warn', WORD.setup, 'স্ক্যানের আগে সেটআপ ট্যাবের স্টেপগুলো শেষ করো', '');
+            if (!S.cfg.event_id || !S.cfg.gate_id || !S.cfg.device_id) return verdict('warn', WORD.setup, 'স্ক্যানের আগে সেটআপ ট্যাবের স্টেপগুলো শেষ করুন', '');
 
             const hash = await C.sha256Hex(raw);
             if (navigator.onLine && S.token && S.deviceToken) {
@@ -306,12 +310,12 @@
                     if (r.status === 401 && !/device/i.test(r.data.message || '')) {
                         handleAuthFailure(r); // staff token expired: keep the gate moving offline
                     } else if (handleAuthFailure(r)) {
-                        return verdict('bad', WORD.stopped, 'উপরের বার্তাটা দেখো', '');
+                        return verdict('bad', WORD.stopped, 'উপরের বার্তাটা দেখুন', '');
                     } else if (r.status === 403) {
                         scopeRefused(r.data.reason);
                         return verdict('bad', WORD.notAllowed, reasonText(r.data.reason), MODE.online);
                     } else if (r.status === 429) {
-                        return verdict('warn', WORD.slow, 'এক মিনিটে অনেক বেশি স্ক্যান হয়েছে। আবার চেষ্টা করো।', '');
+                        return verdict('warn', WORD.slow, 'এক মিনিটে অনেক বেশি স্ক্যান হয়েছে। আবার চেষ্টা করুন।', '');
                     } else if (r.status < 500) {
                         return verdict('bad', WORD.error, 'সার্ভার স্ক্যানটা নেয়নি (' + bn(r.status) + ')', MODE.online);
                     } // 5xx: fall back to offline
@@ -341,7 +345,7 @@
     async function offlineScan(hash) {
         const problem = snapshotProblem();
         if (problem) return verdict('bad', WORD.noOffline, problem, MODE.offline);
-        if (!S.cfg.staff_id) return verdict('warn', WORD.signIn, 'ইন্টারনেট থাকা অবস্থায় একবার সাইন ইন করো, যাতে স্ক্যানগুলো তোমার নামে জমা হয়।', '');
+        if (!S.cfg.staff_id) return verdict('warn', WORD.signIn, 'ইন্টারনেট থাকা অবস্থায় একবার সাইন ইন করুন, যাতে স্ক্যানগুলো আপনার নামে জমা হয়।', '');
 
         const ticket = S.snap.byHash.get(hash);
         // OD-032: refuse after ends_at + grace by this phone's clock; the server re-checks on sync.
@@ -397,7 +401,7 @@
         if (navigator.onLine && S.token && S.deviceToken && S.cfg.event_id && S.cfg.gate_id) {
             try {
                 const r = await api('/scanner/tickets/' + encodeURIComponent(code) + '?event_id=' + encodeURIComponent(S.cfg.event_id) + '&gate_id=' + encodeURIComponent(S.cfg.gate_id), { device: true });
-                if (handleAuthFailure(r)) return verdict('bad', WORD.stopped, 'উপরের বার্তাটা দেখো', '');
+                if (handleAuthFailure(r)) return verdict('bad', WORD.stopped, 'উপরের বার্তাটা দেখুন', '');
                 if (r.status === 404) return verdict('bad', WORD.notFound, code + ' · ' + LOOKUP_ONLY, MODE.lookup);
                 if (r.ok) {
                     const d = r.data.data;
@@ -414,7 +418,7 @@
     async function sync(manual) {
         if (S.syncing) return;
         if (!navigator.onLine) { if (manual) banner('ইন্টারনেট নেই। সংযোগ ফিরলে স্ক্যানগুলো নিজে থেকেই সিঙ্ক হবে।', 'warn'); return; }
-        if (!S.token || !S.deviceToken) { if (manual) banner('সিঙ্ক করতে সেটআপ ট্যাবে সাইন ইন করো আর ডিভাইস কানেক্ট করো।', 'warn'); return; }
+        if (!S.token || !S.deviceToken) { if (manual) banner('সিঙ্ক করতে সেটআপ ট্যাবে সাইন ইন করুন আর ডিভাইস কানেক্ট করুন।', 'warn'); return; }
         S.syncing = true;
         renderCounts();
         try {
@@ -512,7 +516,7 @@
         try {
             stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } }, audio: false });
         } catch (e) {
-            $('cameraMsg').textContent = 'ক্যামেরা চালু করা যায়নি। নিচে কোড লিখে যাচাই করো।';
+            $('cameraMsg').textContent = 'ক্যামেরা চালু করা যায়নি। নিচে কোড লিখে যাচাই করুন।';
             return;
         }
         video().srcObject = stream;
@@ -526,7 +530,7 @@
             } catch (e) { detector = null; }
         }
         if (!detector) await loadJsQR();
-        $('camBtn').textContent = 'ক্যামেরা বন্ধ করো';
+        $('camBtn').textContent = 'ক্যামেরা বন্ধ করুন';
         looping = true;
         loop();
     }
@@ -535,7 +539,7 @@
         if (stream) stream.getTracks().forEach((t) => t.stop());
         stream = null;
         video().srcObject = null;
-        $('camBtn').textContent = 'ক্যামেরা চালু করো';
+        $('camBtn').textContent = 'ক্যামেরা চালু করুন';
         $('cameraMsg').textContent = 'ক্যামেরা বন্ধ';
     }
     function loadJsQR() {
@@ -544,7 +548,7 @@
             const s = document.createElement('script');
             s.src = '/scanner-assets/vendor/jsQR.js?v=' + CFG.version;
             s.onload = resolve;
-            s.onerror = () => { $('cameraMsg').textContent = 'QR রিডার লোড হয়নি। নিচে কোড লিখে যাচাই করো।'; resolve(); };
+            s.onerror = () => { $('cameraMsg').textContent = 'QR রিডার লোড হয়নি। নিচে কোড লিখে যাচাই করুন।'; resolve(); };
             document.head.appendChild(s);
         });
     }
@@ -576,8 +580,8 @@
     function lockRevoked() {
         if (!S.cfg.revoked) { S.cfg.revoked = true; saveCfg(); }
         stopCamera();
-        banner('এই ডিভাইস বাতিল করা হয়েছে, তাই স্ক্যান বন্ধ। আয়োজক বা অ্যাডমিনের সাথে কথা বলো।', 'bad', true);
-        verdict('bad', WORD.revoked, 'আয়োজক বা অ্যাডমিনের সাথে কথা বলো', '');
+        banner('এই ডিভাইস বাতিল করা হয়েছে, তাই স্ক্যান বন্ধ। আয়োজক বা অ্যাডমিনের সাথে কথা বলুন।', 'bad', true);
+        verdict('bad', WORD.revoked, 'আয়োজক বা অ্যাডমিনের সাথে কথা বলুন', '');
         renderWizard();
     }
 
@@ -606,26 +610,26 @@
         const st = (key, step, light, title, detail, hint) => ({ key, step, light, title, detail, hint: hint || '' });
 
         if (!S.token) {
-            return st('signin', 1, 'red', hasDevice() ? 'সাইন-ইনের মেয়াদ শেষ' : 'সেটআপ এখনো শুরু হয়নি',
-                'স্টেপ ১-এ আটকে আছো। আগে সাইন ইন করো।', 'ইমেইল ও পাসওয়ার্ড দিয়ে সাইন ইন করো।');
+            return st('signin', 1, 'red', hasDevice() ? tr('Sign-in expired', 'সাইন-ইনের মেয়াদ শেষ') : tr('Setup has not started yet', 'সেটআপ এখনো শুরু হয়নি'),
+                tr('You are at step 1. Sign in first.', 'স্টেপ ১-এ আটকে আছেন। আগে সাইন ইন করুন।'), tr('Sign in with your email and password.', 'ইমেইল ও পাসওয়ার্ড দিয়ে সাইন ইন করুন।'));
         }
-        if (S.working === 'setup') return st('running', 4, 'blue', 'সেটআপ চলছে…', 'স্টেপ ৪। ইভেন্ট, গেট, ডিভাইস আর টিকিট লিস্ট নিজে থেকেই বসছে।');
-        if (hasDevice() && hasScope() && !S.cfg.revoked && !S.cfg.removed && !open) return st('ready', 5, 'green', 'স্ক্যানের জন্য প্রস্তুত', scopeLine());
+        if (S.working === 'setup') return st('running', 4, 'blue', tr('Setting up…', 'সেটআপ চলছে…'), tr('Step 4. Event, gate, device and ticket list are being set up automatically.', 'স্টেপ ৪। ইভেন্ট, গেট, ডিভাইস আর টিকিট লিস্ট নিজে থেকেই বসছে।'));
+        if (hasDevice() && hasScope() && !S.cfg.revoked && !S.cfg.removed && !open) return st('ready', 5, 'green', tr('Ready to scan', 'স্ক্যানের জন্য প্রস্তুত'), scopeLine());
         if (c && c.status === 'pending') {
-            return st('waiting', 3, 'yellow', 'আয়োজকের অনুমোদনের অপেক্ষায়',
-                'স্টেপ ৩। অনুমোদন এলেই বাকিটা নিজে থেকে হয়ে যাবে।', 'আয়োজককে তোমার কোড ' + c.code + ' দেখাও।');
+            return st('waiting', 3, 'yellow', tr('Waiting for organizer approval', 'আয়োজকের অনুমোদনের অপেক্ষায়'),
+                tr('Step 3. Once approved, the rest happens automatically.', 'স্টেপ ৩। অনুমোদন এলেই বাকিটা নিজে থেকে হয়ে যাবে।'), tr('Show the organizer your code ', 'আয়োজককে আপনার কোড ') + c.code + tr('.', ' দেখান।'));
         }
         if (c && c.status === 'approved' && !S.connectProblem) {
-            return st('running', 4, 'blue', 'সেটআপ চলছে…', 'স্টেপ ৪। অনুমোদন পাওয়া গেছে, ফোনটা নিজে থেকেই তৈরি হচ্ছে।');
+            return st('running', 4, 'blue', tr('Setting up…', 'সেটআপ চলছে…'), tr('Step 4. Approved — this phone is setting itself up.', 'স্টেপ ৪। অনুমোদন পাওয়া গেছে, ফোনটা নিজে থেকেই তৈরি হচ্ছে।'));
         }
-        const again = 'আবার কানেক্ট রিকোয়েস্ট পাঠাও।';
-        if (c && c.status === 'approved') return st('other-phone', 2, 'red', 'এই ফোনে সেটআপ শেষ করা যায়নি', 'স্টেপ ২-এ আটকে আছো। ' + S.connectProblem, again);
+        const again = tr('Send a new connect request.', 'আবার কানেক্ট রিকোয়েস্ট পাঠান।');
+        if (c && c.status === 'approved') return st('other-phone', 2, 'red', tr('Setup could not finish on this phone', 'এই ফোনে সেটআপ শেষ করা যায়নি'), tr('You are at step 2. ', 'স্টেপ ২-এ আটকে আছেন। ') + S.connectProblem, again);
         // The answer to the latest request comes first: it is the newest thing that happened to this person.
-        if (c && c.status === 'declined') return st('declined', 2, 'red', 'আয়োজক রিকোয়েস্ট নাকচ করেছেন', 'স্টেপ ২-এ আটকে আছো।', 'আয়োজকের সাথে কথা বলে ' + again);
-        if (c && c.status === 'expired') return st('expired', 2, 'red', 'রিকোয়েস্টটা আর চালু নেই', 'স্টেপ ২-এ আটকে আছো। সময় শেষ, অথবা ইভেন্ট বা গেট বন্ধ হয়ে গেছে।', again);
-        if (S.cfg.revoked) return st('revoked', 2, 'red', 'এই ডিভাইস বাতিল করা হয়েছে', 'স্টেপ ২-এ আটকে আছো। এই ফোন দিয়ে এখন স্ক্যান হবে না।', 'আয়োজকের সাথে কথা বলে ' + again);
-        if (hasDevice() && hasScope() && S.cfg.removed) return st('removed', 2, 'red', 'এই গেটে তোমার দায়িত্ব চালু নেই', 'স্টেপ ২-এ আটকে আছো। তোমাকে সরানো হয়েছে, অথবা ইভেন্ট শেষ।', again);
-        return st('connect', 2, 'red', 'এখনো কানেক্ট হওনি', 'স্টেপ ২-এ আটকে আছো। নিচের বোতামে চাপ দাও।', 'কানেক্ট বোতামে চাপ দাও।');
+        if (c && c.status === 'declined') return st('declined', 2, 'red', tr('Organizer declined the request', 'আয়োজক রিকোয়েস্ট নাকচ করেছেন'), tr('You are at step 2.', 'স্টেপ ২-এ আটকে আছেন।'), tr('Talk to the organizer, then: ', 'আয়োজকের সাথে কথা বলে ') + again);
+        if (c && c.status === 'expired') return st('expired', 2, 'red', tr('That request is no longer active', 'রিকোয়েস্টটা আর চালু নেই'), tr('You are at step 2. It timed out, or the event/gate closed.', 'স্টেপ ২-এ আটকে আছেন। সময় শেষ, অথবা ইভেন্ট বা গেট বন্ধ হয়ে গেছে।'), again);
+        if (S.cfg.revoked) return st('revoked', 2, 'red', tr('This device was revoked', 'এই ডিভাইস বাতিল করা হয়েছে'), tr('You are at step 2. This phone cannot scan now.', 'স্টেপ ২-এ আটকে আছেন। এই ফোন দিয়ে এখন স্ক্যান হবে না।'), tr('Talk to the organizer, then: ', 'আয়োজকের সাথে কথা বলে ') + again);
+        if (hasDevice() && hasScope() && S.cfg.removed) return st('removed', 2, 'red', tr('Your assignment at this gate is not active', 'এই গেটে আপনার দায়িত্ব চালু নেই'), tr('You are at step 2. You were removed, or the event ended.', 'স্টেপ ২-এ আটকে আছেন। আপনাকে সরানো হয়েছে, অথবা ইভেন্ট শেষ।'), again);
+        return st('connect', 2, 'red', tr('Not connected yet', 'এখনো কানেক্ট হননি'), tr('You are at step 2. Tap the button below.', 'স্টেপ ২-এ আটকে আছেন। নিচের বোতামে চাপ দিন।'), tr('Tap the connect button.', 'কানেক্ট বোতামে চাপ দিন।'));
     }
 
     /** States where something went wrong (their note is shown in red), as opposed to "it is simply your turn". */
@@ -648,7 +652,7 @@
         // Step 1 (the sign-in form lives in the login shell, not here: it is hidden with the shell
         // once the app is loaded, so there is nothing to hide here)
         $('staffBox').textContent = S.token ? 'সাইন ইন করা আছে: ' + (S.cfg.staff_name || 'স্টাফ')
-            : (S.cfg.staff_name ? 'সাইন আউট অবস্থায় আছো (শেষবার: ' + S.cfg.staff_name + ')' : '');
+            : (S.cfg.staff_name ? tr('Signed out (last: ', 'সাইন আউট অবস্থায় আছেন (শেষবার: ') + S.cfg.staff_name + ')' : '');
         $('logoutBtn').hidden = !S.token;
         // Step 2
         $('connectNote').textContent = st.step === 2
@@ -658,7 +662,7 @@
         $('connectBtn').disabled = !!S.working;
         // Step 3
         const waiting = st.key === 'waiting';
-        $('approvalNote').textContent = waiting ? 'রিকোয়েস্ট আয়োজকের ইনবক্সে গেছে — অনুমোদন এলে এই ফোন নিজে থেকেই পরের স্টেপে চলে যাবে। প্রয়োজনে আয়োজককে নিচের কোডটা দেখাও।'
+        $('approvalNote').textContent = waiting ? 'রিকোয়েস্ট আয়োজকের ইনবক্সে গেছে — অনুমোদন এলে এই ফোন নিজে থেকেই পরের স্টেপে চলে যাবে। প্রয়োজনে আয়োজককে নিচের কোডটা দেখান।'
             : (st.step > 3 ? 'অনুমোদন পাওয়া গেছে।' : '');
         $('codeBox').hidden = !waiting;
         $('connectCode').textContent = waiting ? S.connect.code : '';
@@ -667,7 +671,7 @@
         $('deviceNote').textContent = st.step === 4 ? 'ইভেন্ট, গেট, ডিভাইস আর টিকিট লিস্ট বসানো হচ্ছে। কিছু করতে হবে না।'
             : (st.step > 4 ? 'এই ফোন তৈরি।' : '');
         // Step 5
-        $('readyNote').textContent = st.step === 5 ? 'সব ঠিক আছে। স্ক্যান ট্যাবে গিয়ে টিকিট স্ক্যান করো।' : '';
+        $('readyNote').textContent = st.step === 5 ? 'সব ঠিক আছে। স্ক্যান ট্যাবে গিয়ে টিকিট স্ক্যান করুন।' : '';
         $('goScanBtn').hidden = st.step !== 5;
         $('reconnectBtn').hidden = st.step !== 5;
     }
@@ -682,7 +686,7 @@
         const visible = !$('notice').hidden;
         if (st.light === 'green' || st.light === 'blue') { if (visible) hideNotice(); S.noticeSeen = null; return; }
         if (opening || (st.light === 'red' && S.noticeSeen !== st.key)) {
-            $('noticeTitle').textContent = 'তুমি স্টেপ ' + bn(st.step) + '-এ আটকে আছো';
+            $('noticeTitle').textContent = 'আপনি স্টেপ ' + bn(st.step) + '-এ আটকে আছেন';
             $('noticeBody').textContent = 'এই স্টেপ: ' + STEP[st.step] + '। পরবর্তী স্টেপ: ' + STEP[st.step + 1] + '।' + (st.hint ? ' ' + st.hint : '');
             $('notice').hidden = false;
             S.noticeFor = S.noticeSeen = st.key;
@@ -715,7 +719,7 @@
 
     /** Step 2, one tap: tells the organizer this person wants to be connected as staff. Nothing to type. */
     async function sendConnect() {
-        if (!S.token) { banner('আগে সাইন ইন করো।', 'warn'); return; }
+        if (!S.token) { banner('আগে সাইন ইন করুন।', 'warn'); return; }
         if (S.working) return;
         S.working = 'connect';
         S.connectProblem = null;
@@ -730,8 +734,8 @@
             try { r = await api('/scanner/connect-requests', { method: 'POST', body, timeout: 20000 }); }
             catch (e) { banner('ইন্টারনেট নেই। কানেক্ট রিকোয়েস্ট পাঠাতে একবার ইন্টারনেট লাগবে।', 'warn'); return; }
             if (handleAuthFailure(r)) return;
-            if (r.status === 429) { banner('অনেকবার চেষ্টা হয়েছে। এক মিনিট পরে আবার চাপ দাও।', 'warn'); return; }
-            if (!r.ok) { banner('রিকোয়েস্ট পাঠানো যায়নি (' + bn(r.status) + ')। একটু পরে আবার চেষ্টা করো।', 'bad'); return; }
+            if (r.status === 429) { banner('অনেকবার চেষ্টা হয়েছে। এক মিনিট পরে আবার চাপ দিন।', 'warn'); return; }
+            if (!r.ok) { banner('রিকোয়েস্ট পাঠানো যায়নি (' + bn(r.status) + ')। একটু পরে আবার চেষ্টা করুন।', 'bad'); return; }
             await setConnect(r.data.data);
             if (S.connect.status === 'pending') banner('রিকোয়েস্ট পাঠানো হয়েছে। আয়োজক অনুমোদন দিলেই এই ফোন নিজে থেকে তৈরি হয়ে যাবে।', 'good');
         } finally {
@@ -808,7 +812,7 @@
         try {
             const r = await api('/scanner/connect-requests/current', { method: 'DELETE' });
             if (handleAuthFailure(r)) return;
-            if (!r.ok) { banner('রিকোয়েস্ট তুলে নেওয়া যায়নি। একটু পরে আবার চেষ্টা করো।', 'bad'); return; }
+            if (!r.ok) { banner('রিকোয়েস্ট তুলে নেওয়া যায়নি। একটু পরে আবার চেষ্টা করুন।', 'bad'); return; }
         } catch (e) { banner('ইন্টারনেট নেই। রিকোয়েস্ট তুলে নিতে ইন্টারনেট লাগবে।', 'warn'); return; }
         await setConnect(null);
         banner('রিকোয়েস্ট তুলে নেওয়া হয়েছে।', 'good');
@@ -838,7 +842,7 @@
         render();
         const note = snapOk ? ' অনলাইন ও অফলাইন, দুইভাবেই স্ক্যান করা যাবে।'
             : (d.event.status !== 'published' ? ' ইভেন্টটা এখনো প্রকাশিত হয়নি; প্রকাশিত হলে স্ক্যান চালু হবে।' : ' এখন শুধু অনলাইনে স্ক্যান হবে।');
-        banner(d.event.title + ' · ' + d.gate.name + '-এ যুক্ত হয়েছো।' + note, 'good', false);
+        banner(d.event.title + ' · ' + d.gate.name + '-এ যুক্ত হয়েছেন।' + note, 'good', false);
         if (snapOk) show('scan');
     }
 
@@ -849,9 +853,9 @@
 
     // ------------------------------------------------------------------ setup actions
     function ready(needScope) {
-        if (!S.token) { banner('আগে সাইন ইন করো (সেটআপ ট্যাব)।', 'warn'); return false; }
-        if (!hasDevice()) { banner('আগে সেটআপ ট্যাবে কানেক্ট হও।', 'warn'); return false; }
-        if (needScope && !hasScope()) { banner('আগে ইভেন্ট আর গেট ঠিক করো (সেটআপ ট্যাব)।', 'warn'); return false; }
+        if (!S.token) { banner('আগে সাইন ইন করুন (সেটআপ ট্যাব)।', 'warn'); return false; }
+        if (!hasDevice()) { banner('আগে সেটআপ ট্যাবে কানেক্ট হন।', 'warn'); return false; }
+        if (needScope && !hasScope()) { banner('আগে ইভেন্ট আর গেট ঠিক করুন (সেটআপ ট্যাব)।', 'warn'); return false; }
         return true;
     }
     async function login(ev) {
@@ -862,10 +866,10 @@
         try {
             S.token = null;
             const r = await api('/auth/login', { method: 'POST', body: { email, password, portal: 'scanner', token_name: 'scanner' } });
-            if (r.status !== 200) return banner(r.status === 429 ? 'অনেকবার চেষ্টা হয়েছে। এক মিনিট অপেক্ষা করো।' : 'সাইন ইন হয়নি। ইমেইল আর পাসওয়ার্ড মিলিয়ে দেখো।', 'bad');
+            if (r.status !== 200) return banner(r.status === 429 ? 'অনেকবার চেষ্টা হয়েছে। এক মিনিট অপেক্ষা করুন।' : 'সাইন ইন হয়নি। ইমেইল আর পাসওয়ার্ড মিলিয়ে দেখুন।', 'bad');
             S.token = r.data.token;
             const me = await api('/auth/me');
-            if (!me.ok) { S.token = null; return banner('তোমার প্রোফাইল আনা যায়নি। আবার চেষ্টা করো।', 'bad'); }
+            if (!me.ok) { S.token = null; return banner('আপনার প্রোফাইল আনা যায়নি। আবার চেষ্টা করুন।', 'bad'); }
             if (me.data.data.id !== S.cfg.staff_id) await setConnect(null); // another person on this phone: their own request, not the last one's
             S.cfg.staff_id = me.data.data.id;
             S.cfg.staff_name = me.data.data.name;
@@ -875,7 +879,7 @@
             // OD-050: the app shell loads only now that there is a token; without it the sign-in
             // shell stays, with no scan UI. (Sign-in just worked, so the phone is online.)
             if (await loadAppShell()) await enterApp(Date.now());
-            else banner('স্ক্যানারের পাতাটা আনা যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করো।', 'warn');
+            else banner('স্ক্যানারের পাতাটা আনা যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।', 'warn');
         } catch (e) { banner('ইন্টারনেট নেই। সাইন ইন করতে একবার ইন্টারনেট লাগবে।', 'warn'); }
     }
     async function clearToken() {
@@ -907,7 +911,7 @@
         const id = $('deviceId').value.trim();
         const token = $('deviceToken').value.trim();
         $('deviceToken').value = '';
-        if (!/^[0-9a-f-]{36}$/i.test(id) || token.length < 20) return banner('অ্যাডমিন যেভাবে দিয়েছেন, ঠিক সেভাবে ডিভাইস আইডি আর টোকেন লেখো।', 'bad');
+        if (!/^[0-9a-f-]{36}$/i.test(id) || token.length < 20) return banner('অ্যাডমিন যেভাবে দিয়েছেন, ঠিক সেভাবে ডিভাইস আইডি আর টোকেন লিখুন।', 'bad');
         const changed = id !== S.cfg.device_id;
         S.cfg.device_id = id;
         S.cfg.token_tail = token.slice(-4);
@@ -928,7 +932,7 @@
     async function joinGate(ev) {
         ev.preventDefault();
         const code = $('joinCode').value.trim();
-        if (!S.token) return banner('আগে সাইন ইন করো, তারপর গেট কোড লেখো।', 'warn');
+        if (!S.token) return banner('আগে সাইন ইন করুন, তারপর গেট কোড লিখুন।', 'warn');
         if (code.replace(/[\s-]/g, '').length !== 10) return banner('গেট কোডে ১০টা অক্ষর ও সংখ্যা থাকে, যেমন 7K3QX-M9PTA।', 'bad');
         const body = { code };
         const key = await publicKeyB64();
@@ -946,14 +950,14 @@
             r = await api('/scanner/join', { method: 'POST', body, device: hasDevice(), timeout: 30000 });
         } catch (e) { rollbackJoin(); return banner('ইন্টারনেট নেই। গেটে যুক্ত হতে একবার ইন্টারনেট লাগবে।', 'warn'); }
         if (r.status === 401) { rollbackJoin(); handleAuthFailure(r); return; }
-        if (r.status === 429) { rollbackJoin(); return banner('অনেকবার চেষ্টা হয়েছে। এক মিনিট পরে আবার চেষ্টা করো।', 'bad'); }
+        if (r.status === 429) { rollbackJoin(); return banner('অনেকবার চেষ্টা হয়েছে। এক মিনিট পরে আবার চেষ্টা করুন।', 'bad'); }
         if (r.status === 422) {
             const errors = r.data.errors || {};
             let msg;
             if (errors.event_id || errors.gate_id) msg = 'এই গেট কোডটা অন্য ইভেন্ট বা অন্য গেটের।';
-            else if (errors.public_key) msg = 'এই ফোনের কি সার্ভার নেয়নি। অ্যাপটা রিলোড করে আবার চেষ্টা করো।';
-            else if (/removed/i.test((errors.code || [])[0] || '')) msg = 'তোমাকে এই গেট থেকে সরানো হয়েছে। আয়োজকের কাছ থেকে নতুন কোড নাও।';
-            else msg = 'এই গেট কোড কাজ করছে না। কোডটা মিলিয়ে দেখো, অথবা আয়োজকের কাছ থেকে নতুন কোড নাও।';
+            else if (errors.public_key) msg = 'এই ফোনের কি সার্ভার নেয়নি। অ্যাপটা রিলোড করে আবার চেষ্টা করুন।';
+            else if (/removed/i.test((errors.code || [])[0] || '')) msg = 'আপনাকে এই গেট থেকে সরানো হয়েছে। আয়োজকের কাছ থেকে নতুন কোড নিন।';
+            else msg = 'এই গেট কোড কাজ করছে না। কোডটা মিলিয়ে দেখুন, অথবা আয়োজকের কাছ থেকে নতুন কোড নিন।';
             rollbackJoin();
             return banner(msg, 'bad');
         }
@@ -975,7 +979,7 @@
     /** Shared by manual entry and the assignment picker: save event+gate, then fetch + verify the snapshot. */
     async function applyScope(e, g) {
         const uuid = /^[0-9a-f-]{36}$/i;
-        if (!uuid.test(e) || !uuid.test(g)) return banner('ইভেন্ট আইডি আর গেট আইডি তোমার দায়িত্বের আইডি হতে হবে।', 'bad');
+        if (!uuid.test(e) || !uuid.test(g)) return banner('ইভেন্ট আইডি আর গেট আইডি আপনার দায়িত্বের আইডি হতে হবে।', 'bad');
         if (e !== S.cfg.event_id || g !== S.cfg.gate_id) { S.cfg.active_snapshot_id = null; S.cfg.event_title = null; S.cfg.gate_name = null; S.cfg.removed = false; }
         S.cfg.event_id = e; S.cfg.gate_id = g;
         await saveCfg();
@@ -1025,7 +1029,7 @@
         const first = document.createElement('option');
         first.value = '';
         if (!S.token) {
-            first.textContent = 'দায়িত্ব দেখতে আগে সাইন ইন করো';
+            first.textContent = 'দায়িত্ব দেখতে আগে সাইন ইন করুন';
             sel.appendChild(first);
             sel.disabled = true;
             hint.textContent = '';
@@ -1035,11 +1039,11 @@
             first.textContent = 'কোনো দায়িত্ব নেই';
             sel.appendChild(first);
             sel.disabled = true;
-            hint.textContent = 'এখনো কোনো দায়িত্ব নেই। উপরের কানেক্ট বোতামে চাপ দাও, অথবা আয়োজকের কাছ থেকে গেট কোড নাও।';
+            hint.textContent = 'এখনো কোনো দায়িত্ব নেই। উপরের কানেক্ট বোতামে চাপ দিন, অথবা আয়োজকের কাছ থেকে গেট কোড নিন।';
             return;
         }
         sel.disabled = false;
-        first.textContent = 'ইভেন্ট আর গেট বেছে নাও…';
+        first.textContent = 'ইভেন্ট আর গেট বেছে নিন…';
         sel.appendChild(first);
         const groups = new Map();
         for (const a of S.assignments) {
@@ -1100,15 +1104,15 @@
     }
     function reasonText(code) {
         return ({
-            no_assignment_for_gate: 'এই ফোন থেকে এই গেটে তোমার দায়িত্ব নেই।',
-            no_assignment_for_event: 'এই ফোন থেকে এই ইভেন্টে তোমার দায়িত্ব চালু নেই (শিফট শুরু হয়নি, অথবা তোমাকে সরানো হয়েছে)।',
+            no_assignment_for_gate: 'এই ফোন থেকে এই গেটে আপনার দায়িত্ব নেই।',
+            no_assignment_for_event: 'এই ফোন থেকে এই ইভেন্টে আপনার দায়িত্ব চালু নেই (শিফট শুরু হয়নি, অথবা আপনাকে সরানো হয়েছে)।',
             gate_not_in_event: 'এই গেট এই ইভেন্টের নয়।',
             gate_closed: 'এই গেট বন্ধ।',
             event_not_published: 'ইভেন্টটা এখনো প্রকাশিত হয়নি।',
             device_not_approved: 'এই ডিভাইস অনুমোদিত নয়।',
             device_not_for_organizer: 'এই ডিভাইস অন্য আয়োজকের।',
-            missing_permission: 'তোমার অ্যাকাউন্ট দিয়ে টিকিট যাচাই করা যায় না।',
-            staff_inactive: 'তোমার অ্যাকাউন্ট চালু নেই।',
+            missing_permission: 'আপনার অ্যাকাউন্ট দিয়ে টিকিট যাচাই করা যায় না।',
+            staff_inactive: 'আপনার অ্যাকাউন্ট চালু নেই।',
             unknown_credential: 'অচেনা বা বদলে ফেলা QR কোড।',
             malformed_credential: 'এটা Tickabo টিকিটের QR নয়।',
             ticket_for_other_event: 'টিকিটটা অন্য ইভেন্টের।',
@@ -1120,7 +1124,7 @@
             snapshot_invalid: 'সার্ভার টিকিট লিস্টটা নেয়নি।',
             snapshot_scope_mismatch: 'টিকিট লিস্ট এই ইভেন্ট বা গেটের সাথে মেলেনি।',
             snapshot_expired_at_scan_time: 'স্ক্যানটা টিকিট লিস্টের ২৪ ঘণ্টার মেয়াদের বাইরে হয়েছে।',
-            out_of_scope: 'তখন তোমার দায়িত্ব চালু ছিল না।',
+            out_of_scope: 'তখন আপনার দায়িত্ব চালু ছিল না।',
             device_sequence_reused: 'একই ক্রমিক নম্বর আবার এসেছে।',
             duplicate_entry_conflict: 'টিকিটটা আগেই অন্য জায়গায় ঢুকেছে (ডুপ্লিকেট এন্ট্রি)।',
             device_revoked: 'ডিভাইসটা বাতিল করা হয়েছে।',
@@ -1241,18 +1245,18 @@
         if (info) {
             info.textContent = hasDevice()
                 ? deviceLabel() + ' · ডিভাইস ' + S.cfg.device_id + (S.deviceToken ? ' · টোকেন …' + (S.cfg.token_tail || '????') : ' · টোকেন সেভ করা নেই')
-                : 'এখনো কোনো ডিভাইস সেট হয়নি। কানেক্ট হও বা গেট কোড দাও।';
+                : 'এখনো কোনো ডিভাইস সেট হয়নি। কানেক্ট হন বা গেট কোড দিন।';
             info.className = 'card ' + (hasDevice() ? 'ok' : 'warn');
         }
         const summary = $('assignmentSummary');
         if (summary) {
             summary.textContent = hasScope()
                 ? scopeLine()
-                : 'এখনো কোনো দায়িত্ব বেছে নেওয়া হয়নি। উপরের কানেক্ট বোতামে চাপ দাও, অথবা আয়োজকের কাছ থেকে গেট কোড নাও।';
+                : 'এখনো কোনো দায়িত্ব বেছে নেওয়া হয়নি। উপরের কানেক্ট বোতামে চাপ দিন, অথবা আয়োজকের কাছ থেকে গেট কোড নিন।';
             summary.className = 'card ' + (hasScope() ? 'ok' : 'warn');
         }
         if (S.cfg.device_id && !$('deviceId').value) $('deviceId').value = S.cfg.device_id;
-        $('deviceTokenHint').textContent = S.deviceToken ? 'সেভ করা টোকেনের শেষ চার অক্ষর: …' + (S.cfg.token_tail || '????') + '। বদলাতে চাইলে তবেই নতুন টোকেন লেখো।' : 'কোনো ডিভাইস টোকেন সেভ করা নেই।';
+        $('deviceTokenHint').textContent = S.deviceToken ? 'সেভ করা টোকেনের শেষ চার অক্ষর: …' + (S.cfg.token_tail || '????') + '। বদলাতে চাইলে তবেই নতুন টোকেন লিখুন।' : 'কোনো ডিভাইস টোকেন সেভ করা নেই।';
         if (S.cfg.event_id && !$('eventId').value) $('eventId').value = S.cfg.event_id;
         if (S.cfg.gate_id && !$('gateId').value) $('gateId').value = S.cfg.gate_id;
         const box = $('snapBox');
@@ -1327,6 +1331,7 @@
     async function boot() {
         const started = Date.now();
         if (!window.isSecureContext || !window.indexedDB || !crypto.subtle) {
+            $('splash').hidden = true; // Brief K: never leave the opening card over the reason it cannot start
             banner('এই পেজটা নতুন কোনো ব্রাউজারে HTTPS দিয়ে খুলতে হবে।', 'bad', true);
             return;
         }
@@ -1362,12 +1367,11 @@
         // stays on the sign-in-only shell — no scan view, no tabs, no setup steps.
         if (S.token) {
             const ok = await loadAppShell();
-            if (!ok && !navigator.onLine) banner('অফলাইনে আছো। স্ক্যান করতে আগে একবার অনলাইনে সাইন ইন করো।', 'warn');
+            if (!ok && !navigator.onLine) banner('অফলাইনে আছেন। স্ক্যান করতে আগে একবার অনলাইনে সাইন ইন করুন।', 'warn');
         }
         if (!S.appLoaded) {
             renderLoginShell(); // the sign-in shell shows where setup stands, even before sign-in
-            await sleep(Math.max(0, SPLASH_MS - (Date.now() - started)));
-            $('splash').hidden = true;
+            $('splash').hidden = true; // Brief K: the sign-in form is ready — do not hold it behind the card
             return;
         }
         await enterApp(started);
@@ -1388,8 +1392,12 @@
         else if (!CFG.snapshotKey) banner('সার্ভারে টিকিট লিস্টের সাইনিং কি সেট করা নেই। অফলাইন স্ক্যান বন্ধ।', 'warn', true);
 
         // The first answers from the server, but never longer than the opening card stays up.
+        // Brief K: `fresh` was never defined, so enterApp threw a ReferenceError here on every sign-in and
+        // every signed-in reload — the splash never hid from script, S.opened stayed false and the first
+        // sync/snapshot refresh below never ran (a fresh login even reported "no internet"). It is the
+        // assignments + connect-request reads; both settle on their own and neither may block the app.
+        const fresh = Promise.allSettled([loadAssignments(), pollConnect()]);
         await Promise.race([fresh, sleep(Math.max(0, SPLASH_MS - (Date.now() - started)))]);
-        await sleep(Math.max(0, SPLASH_MS - (Date.now() - started)));
         $('splash').hidden = true;
         S.opened = true;
         syncNotice(true); // first thing after the opening card: where the setup is stuck, and what comes next
@@ -1454,6 +1462,6 @@
     }
 
     document.addEventListener('DOMContentLoaded', () => {
-        boot().catch(() => { $('splash').hidden = true; banner('স্ক্যানার চালু হয়নি। পেজটা রিলোড করো।', 'bad', true); });
+        boot().catch(() => { $('splash').hidden = true; banner('স্ক্যানার চালু হয়নি। পেজটা রিলোড করুন।', 'bad', true); });
     });
 })();

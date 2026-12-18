@@ -14,6 +14,9 @@
  *     the shell's [data-panel-part] slots. The token is only ever sent in the Authorization header.
  *  4. signOut() revokes the token on the server (POST /api/auth/logout), deletes it here and tells the other
  *     open tabs, which reload to their login shell.
+ *  5. Brief K: resume() refreshes a token with less than half its life left (same portal, role re-checked
+ *     server-side), and a mount that answers with the anonymous shell no longer deletes the sign-in until
+ *     the API itself refuses the token — a cached shell must not sign an admin out.
  *
  * What this does not protect against: script running on this origin (XSS) can still use the stored key, as it
  * can on the scanner. The panels' CSP (script-src 'self', no inline script) is the defence there.
@@ -22,6 +25,80 @@
  */
 (function () {
     'use strict';
+
+    /* Brief G item 39 (§O): "Collapse sidebar" — one toggle for every sidebar: the console sidebars
+     * (admin/organizer) and the panel-nav sidebar (customer account, admin payment gateways). This
+     * file is the toggle's home because panel.session loads it in the head of every panel page, so
+     * no page needs a new script tag and the console shells keep not loading nav.js.
+     * Collapsed form: ICON-ONLY RAIL, not hide-fully — the rail keeps the control itself on screen
+     * so the same button expands the sidebar back (see panel/sidebar-collapse.blade.php). The choice
+     * lasts for this page only, kept in memory and written nowhere: a fresh navigation opens the
+     * sidebar expanded again. That is deliberate — the panel scripts must never persist anything
+     * beside the token (PanelLoginShellTest AC3), so no remembered-across-pages state lives here.
+     * The stylesheets widen the content area while keeping the shell's side padding (console.css,
+     * /css/tickabo-ui.css). Delegated clicks cover buttons the shell swaps in later (the nav is
+     * fetched after sign-in); every button on the page is re-synced on each click. */
+    let sidebarCollapsed = false;
+
+    function syncCollapseButtons() {
+        document.body.classList.toggle('sidebar-collapsed', sidebarCollapsed);
+        document.querySelectorAll('[data-sidebar-collapse]').forEach(function (btn) {
+            const text = sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar';
+            btn.setAttribute('aria-expanded', sidebarCollapsed ? 'false' : 'true');
+            btn.setAttribute('title', text);
+            const label = btn.querySelector('[data-collapse-label]');
+            if (label) label.textContent = text;
+        });
+    }
+
+    /* The node panel-session harness stubs document without addEventListener, and this file is
+     * required at load time there; only wire the delegated toggle where a real DOM exists
+     * (every browser has it), so the harness keeps loading the session logic. */
+    if (typeof document.addEventListener === 'function') {
+        document.addEventListener('click', function (ev) {
+            const btn = ev.target && ev.target.closest ? ev.target.closest('[data-sidebar-collapse]') : null;
+            if (btn) {
+                sidebarCollapsed = !sidebarCollapsed;
+                syncCollapseButtons();
+                return;
+            }
+            // Brief K: the notifications popover closes on an outside click (it used to
+            // stay open over the page, covering the buttons under it).
+            const panel = document.getElementById('bellPanel');
+            if (panel && !panel.hidden && !(ev.target.closest && ev.target.closest('.bell-wrap'))) {
+                panel.hidden = true;
+                const bell = document.getElementById('bellBtn');
+                if (bell) bell.setAttribute('aria-expanded', 'false');
+            }
+            // Brief K: the EN/বাংলা toggle in every panel top bar. Signed in, the choice
+            // is stored on the account (PUT /auth/me/locale, which also sets the cookie);
+            // signed out, the guest switch sets the cookie. Either way the page reloads
+            // in the new language. English is the default.
+            const lang = ev.target && ev.target.closest ? ev.target.closest('[data-lang-toggle]') : null;
+            if (lang) {
+                ev.preventDefault();
+                const next = (document.documentElement.lang || 'en').toLowerCase().indexOf('bn') === 0 ? 'en' : 'bn';
+                if (current) {
+                    fetch(meta('tickabo-api') + '/auth/me/locale', {
+                        method: 'PUT',
+                        headers: { Accept: 'application/json', 'Content-Type': 'application/json', Authorization: 'Bearer ' + current },
+                        body: JSON.stringify({ locale: next }), credentials: 'same-origin', cache: 'no-store', referrerPolicy: 'no-referrer',
+                    }).then(function () { location.reload(); }, function () { location.reload(); });
+                } else {
+                    location.href = '/locale/' + next + '?next=' + encodeURIComponent(location.pathname + location.hash);
+                }
+            }
+        });
+        document.addEventListener('keydown', function (ev) {
+            if (ev.key !== 'Escape') return;
+            const panel = document.getElementById('bellPanel');
+            if (panel && !panel.hidden) {
+                panel.hidden = true;
+                const bell = document.getElementById('bellBtn');
+                if (bell) { bell.setAttribute('aria-expanded', 'false'); bell.focus(); }
+            }
+        });
+    }
     const safe = (p, fallback) => p.catch(() => fallback);
     const DB_NAME = 'tickabo-session';
     const STORE = 'kv';
@@ -71,6 +148,10 @@
         if (!key) {
             key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
             await kvSet('key', key);
+            // Brief K: two tabs first used at once can both generate a key; the last write wins in the store, so
+            // re-read and use the stored one — encrypting with a key that was just overwritten would make the
+            // token unreadable on the next page and sign the account out.
+            key = (await kvGet('key')) || key;
         }
         return key;
     }
@@ -106,27 +187,38 @@
         persisted = true;
     }
 
-    async function storedFor(portal) {
+    /** The stored sign-in for one portal: { token, exp } or null. */
+    async function storedEntry(portal) {
         const box = await kvGet(keyFor(portal));
         if (!box) return null;
         if (box.exp && !(Date.parse(box.exp) > Date.now())) { await kvDel(keyFor(portal)); return null; }
-        if (typeof box.plain === 'string') return box.plain;
+        if (typeof box.plain === 'string') return { token: box.plain, exp: box.exp || null };
+        // Brief K: an encrypted sign-in read where Web Crypto is missing (an insecure context) cannot be
+        // decrypted HERE, but it is still good on the secure origin that stored it. Keep it — deleting it
+        // here signed the account out everywhere for one insecure visit.
+        if (!hasCrypto()) return null;
         try {
-            return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: box.iv }, await cryptoKey(), box.ct));
+            const token = new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: box.iv }, await cryptoKey(), box.ct));
+            return { token, exp: box.exp || null };
         } catch (e) {
             await kvDel(keyFor(portal));
             return null;
         }
     }
 
-    /** The first stored sign-in among this page's portals: { token, portal } or null. */
+    async function storedFor(portal) {
+        const entry = await storedEntry(portal);
+        return entry ? entry.token : null;
+    }
+
+    /** The first stored sign-in among this page's portals: { token, portal, exp } or null. */
     async function stored() {
         // The single pre-portal sign-in (before Brief E) was not tied to a portal: it is dropped, not reused.
         await safe(kvDel('token'), null);
         const list = pagePortals();
         for (let i = 0; i < list.length; i++) {
-            const t = await safe(storedFor(list[i]), null);
-            if (t) return { token: t, portal: list[i] };
+            const entry = await safe(storedEntry(list[i]), null);
+            if (entry) return { token: entry.token, portal: list[i], exp: entry.exp };
         }
         return null;
     }
@@ -226,6 +318,82 @@
         } catch (e) { /* offline: the token still expires on the server at expires_at */ }
     }
 
+    /** Forget a token the server no longer accepts (only while it is still the stored one). */
+    async function forget(token) {
+        const t = token || current;
+        if (t && current === t) { current = null; currentPortal = null; }
+        const now = await safe(stored(), null);
+        if (now && now.token === t) { await safe(kvDel(keyFor(now.portal)), null); tell({ what: 'signed-out', portal: now.portal }); }
+        unmount();
+    }
+
+    /**
+     * Brief K: sliding expiry. A token lives 720 minutes from sign-in with no refresh, so an admin who
+     * signed in in the morning was signed out mid-evening however active the console was. When less than
+     * half of that life is left, swap the sign-in for a fresh token of the SAME portal (POST /api/auth/portal
+     * re-checks the role server-side, Brief H) and revoke the old one. An idle sign-in still expires on
+     * schedule; only a browser that comes back while the token is alive is kept signed in. Any failure
+     * (offline, refused) keeps the old token and lets the mount decide.
+     */
+    async function refresh(s) {
+        const api = meta('tickabo-api');
+        if (!api || !s || !s.exp) return s;
+        const left = Date.parse(s.exp) - Date.now();
+        if (!(left > 0) || left > 6 * 3600 * 1000) return s;
+        try {
+            const res = await fetch(api + '/auth/portal', {
+                method: 'POST', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
+                headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: 'Bearer ' + s.token },
+                body: JSON.stringify({ portal: s.portal, token_name: 'session-refresh' }),
+            });
+            if (!res.ok) return s;
+            const data = await res.json();
+            if (!data || !data.token || data.token === s.token) return s;
+            await safe(store(data.token, data.expires_at, s.portal), null);
+            await revoke(s.token);
+            tell({ what: 'signed-in', portal: s.portal });
+            return { token: data.token, portal: s.portal, exp: data.expires_at || null };
+        } catch (e) { return s; }
+    }
+
+    /** Is this token still accepted by the API? HTTP status, or 0 when the network is down. */
+    async function verify(token) {
+        const api = meta('tickabo-api');
+        if (!api) return 0;
+        try {
+            const res = await fetch(api + '/auth/me', {
+                headers: { Accept: 'application/json', Authorization: 'Bearer ' + token },
+                credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
+            });
+            return res.status;
+        } catch (e) { return 0; }
+    }
+
+    /**
+     * Brief K: mount, but never destroy a sign-in on a shell answer alone. The panel pages answer a mount
+     * with the login shell (200, no signed-in marker) both for a dead token AND when a cache or proxy
+     * served the anonymous shell without the Authorization header reaching the app — the old code treated
+     * both as "expired" and deleted the stored token, signing the admin out for good. Now: a newer stored
+     * sign-in (another tab signed in or refreshed while this page loaded) is tried first; otherwise the
+     * token is checked against the API and only a real 401/403 forgets it. A token the API still accepts
+     * is kept and the page shows the retry message (status 0) instead of a fresh sign-in.
+     */
+    async function mountChecked(token) {
+        let r = await mount(token);
+        if (r.status !== 401) return Object.assign({ token }, r);
+        const newer = await safe(stored(), null);
+        if (newer && newer.token !== token) {
+            current = newer.token;
+            currentPortal = newer.portal;
+            r = await mount(newer.token);
+            if (r.status !== 401) return Object.assign({ token: newer.token }, r);
+            token = newer.token;
+        }
+        const v = await verify(token);
+        if (v === 401 || v === 403) { await forget(token); return { token: null, status: 401 }; }
+        return { token, status: 0 };
+    }
+
     // ------------------------------------------------------------------ public API
     window.TickaboSession = {
         /** fn(doc) runs after every successful mount: wire the panel's freshly mounted elements here. */
@@ -252,6 +420,7 @@
         async resume() {
             let s = await safe(stored(), null);
             if (s) persisted = true;
+            if (s) s = await refresh(s);
             if (!s) s = await handoff();
             if (!s) return { token: null };
             const token = s.token;
@@ -261,16 +430,20 @@
             // The page shows the form again itself if the check fails.
             const form = document.getElementById('view-login');
             if (form) form.hidden = true;
-            const r = await mount(token);
-            if (r.status === 401) { await this.expired(token); return { token: null, status: 401 }; }
-            return Object.assign({ token }, r);
+            return mountChecked(token);
         },
 
         /**
          * After a successful POST /api/auth/login (or register): keep the token and mount the panel.
          * data is the login response body: { token, expires_at }. Same result shape as resume().
          */
-        async adopt(data) {
+        /** Brief K unified login: which portal is already signed in on this browser, or null (no token exposed). */
+        async storedSignIn() {
+            const s = await safe(stored(), null);
+            return s ? { portal: s.portal } : null;
+        },
+
+        async adopt(data, options) {
             const token = data && data.token;
             if (!token) return { token: null, status: 401 };
             adoptions++;
@@ -284,9 +457,9 @@
             // replaced token is revoked so it does not stay valid on the server until it expires.
             if (previous && previous !== token) await revoke(previous);
             tell({ what: 'signed-in', portal: portal });
-            const r = await mount(token);
-            if (r.status === 401) { await this.expired(token); return { token: null, status: 401 }; }
-            return Object.assign({ token }, r);
+            // Brief K unified login seeds the other portals' sign-ins without mounting each one.
+            if (options && options.mount === false) return { token, status: 200 };
+            return mountChecked(token);
         },
 
         /** Sign-out: revoke on the server, forget here, and sign out the other tabs too. */
@@ -304,13 +477,7 @@
          * cannot wipe a newer sign-in) and remove the panel.
          */
         async expired(token) {
-            const t = token || current;
-            const portal = currentPortal;
-            if (t && current === t) { current = null; currentPortal = null; }
-            const now = await safe(stored(), null);
-            if (now && now.token === t) { await safe(kvDel(keyFor(now.portal)), null); tell({ what: 'signed-out', portal: now.portal }); }
-            else if (portal && !now) { /* nothing stored: nothing to forget */ }
-            unmount();
+            await forget(token);
         },
 
         /**
@@ -330,7 +497,7 @@
         /** The message for a mount/sign-in that did not open the panel. */
         refusal(status) {
             if (status === 401) return 'Your sign-in expired. Please sign in again.';
-            if (status === 403) return 'This sign-in cannot open this page. Sign in on the right side of the login page.';
+            if (status === 403) return 'This sign-in cannot open this page. Sign in with an account that can.';
             if (status === 404) return 'This page was not found for this account.';
             if (status === 0 || status === undefined) return 'No connection. Check the network and try again.';
             return 'Something went wrong (' + status + ').';
@@ -340,40 +507,4 @@
         async remount() { return current ? mount(current) : { status: 401 }; },
     };
 
-    /* Brief G item 39 (§O): "Collapse sidebar" — one toggle for every sidebar: the console sidebars
-     * (admin/organizer) and the panel-nav sidebar (customer account, admin payment gateways). This
-     * file is the toggle's home because panel.session loads it in the head of every panel page, so
-     * no page needs a new script tag and the console shells keep not loading nav.js.
-     * Collapsed form: ICON-ONLY RAIL, not hide-fully — the rail keeps the control itself on screen
-     * so the same button expands the sidebar back (see panel/sidebar-collapse.blade.php). The choice
-     * lasts for this page only, kept in memory and written nowhere: a fresh navigation opens the
-     * sidebar expanded again. That is deliberate — the panel scripts must never persist anything
-     * beside the token (PanelLoginShellTest AC3), so no remembered-across-pages state lives here.
-     * The stylesheets widen the content area while keeping the shell's side padding (console.css,
-     * /css/tickabo-ui.css). Delegated clicks cover buttons the shell swaps in later (the nav is
-     * fetched after sign-in); every button on the page is re-synced on each click. */
-    let sidebarCollapsed = false;
-
-    function syncCollapseButtons() {
-        document.body.classList.toggle('sidebar-collapsed', sidebarCollapsed);
-        document.querySelectorAll('[data-sidebar-collapse]').forEach(function (btn) {
-            const text = sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar';
-            btn.setAttribute('aria-expanded', sidebarCollapsed ? 'false' : 'true');
-            btn.setAttribute('title', text);
-            const label = btn.querySelector('[data-collapse-label]');
-            if (label) label.textContent = text;
-        });
-    }
-
-    /* The node panel-session harness stubs document without addEventListener, and this file is
-     * required at load time there; only wire the delegated toggle where a real DOM exists
-     * (every browser has it), so the harness keeps loading the session logic. */
-    if (typeof document.addEventListener === 'function') {
-        document.addEventListener('click', function (ev) {
-            const btn = ev.target && ev.target.closest ? ev.target.closest('[data-sidebar-collapse]') : null;
-            if (!btn) return;
-            sidebarCollapsed = !sidebarCollapsed;
-            syncCollapseButtons();
-        });
-    }
 })();

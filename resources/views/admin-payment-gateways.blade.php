@@ -9,11 +9,11 @@
          the API returns booleans about credentials, never a password or a full merchant id. --}}
     <meta name="tickabo-api" content="{{ $apiBase }}">
     @include('panel.session')
-    <link rel="stylesheet" href="/history-assets/history.css">
-    <link rel="stylesheet" href="/admin-assets/payment-gateways.css">
-    <link rel="stylesheet" href="/panel-assets/nav.css">
-    <script src="/panel-assets/nav.js" defer></script>
-    <script src="/admin-assets/payment-gateways.js" defer></script>
+    <link rel="stylesheet" href="/history-assets/history.css?v={{ is_file(public_path('history-assets/history.css')) ? filemtime(public_path('history-assets/history.css')) : 0 }}">
+    <link rel="stylesheet" href="/admin-assets/payment-gateways.css?v={{ is_file(public_path('admin-assets/payment-gateways.css')) ? filemtime(public_path('admin-assets/payment-gateways.css')) : 0 }}">
+    <link rel="stylesheet" href="/panel-assets/nav.css?v={{ is_file(public_path('panel-assets/nav.css')) ? filemtime(public_path('panel-assets/nav.css')) : 0 }}">
+    <script src="/panel-assets/nav.js?v={{ is_file(public_path('panel-assets/nav.js')) ? filemtime(public_path('panel-assets/nav.js')) : 0 }}" defer></script>
+    <script src="/admin-assets/payment-gateways.js?v={{ is_file(public_path('admin-assets/payment-gateways.js')) ? filemtime(public_path('admin-assets/payment-gateways.js')) : 0 }}" defer></script>
     @include('partials.theme')
 </head>
 <body>

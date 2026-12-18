@@ -158,7 +158,7 @@ class GroupCOnboardingAuthTest extends TestCase
     {
         $html = $this->get('/organizers')->assertOk()->getContent();
         $this->assertStringContainsString('data-signup-existing', $html);
-        $this->assertStringContainsString('আমার আবেদন দেখুন', $html);
+        $this->assertStringContainsString('View my application', $html);
         $this->assertStringContainsString('href="/organizer-application"', $html);
     }
 

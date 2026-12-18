@@ -2,7 +2,10 @@
 
 namespace App\Modules\Tickets\Http\Controllers;
 
+use App\Modules\Orders\Models\Order;
 use App\Modules\Tickets\Models\Ticket;
+use App\Modules\Tickets\Services\EntryPassBuilder;
+use Illuminate\Support\Facades\URL;
 use App\Modules\Tickets\Services\TicketRenderer;
 use App\Support\PublicCode;
 use Illuminate\Http\Request;
@@ -33,10 +36,18 @@ final class AccountTicketPageController
 
     public function page(Request $request, string $code): Response
     {
+        $pdfUrl = null;
         $user = $request->user('sanctum');
         if ($user !== null && $user->isActive() && PublicCode::isValid('TK', 10, $code)) {
             $ticket = Ticket::query()->where('public_code', $code)->where('holder_user_id', $user->id)->first();
             if ($ticket !== null) {
+                // Brief K: the on-screen ticket carries its own Download PDF button (Brief J signed
+                // ticket-files link) while the ticket is usable; the anonymous shell never sees it.
+                $order = Order::query()->find($ticket->order_id);
+                if ($ticket->status === Ticket::STATUS_ISSUED && $order !== null
+                    && $order->status === Order::STATUS_PAID && ! EntryPassBuilder::validationClosed($order)) {
+                    $pdfUrl = url(URL::temporarySignedRoute('ticket-files.ticket', now()->addHours(2), ['code' => $ticket->public_code], absolute: false));
+                }
                 // PATCH-13: session.js mounting the signed-in page into the login shell asks for the page itself
                 // (nav + the ticket frame, still no ticket data in it); any other bearer request gets the ticket.
                 if ($request->header('X-Tickabo-Panel') !== 'mount') {
@@ -50,6 +61,7 @@ final class AccountTicketPageController
         return response()->view('account-ticket', [
             'apiBase' => rtrim(url('/api'), '/'),
             'code' => $code,
+            'pdfUrl' => $pdfUrl,
         ])->withHeaders([
             'Content-Security-Policy' => self::CSP,
             'X-Content-Type-Options' => 'nosniff',

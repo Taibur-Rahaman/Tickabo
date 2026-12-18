@@ -75,7 +75,7 @@ class HomeProfileMenuTest extends TestCase
         $this->assertDoesNotMatchRegularExpression('#/admin(?![a-z-])#', $html, 'never the admin URL');
         $this->assertDoesNotMatchRegularExpression('#href="/(organizer|scanner|refund-requests|payout-requests)(?:/|")#', $html, 'no panel URL');
         // The signed-out header is what it was: log in + create account (in a layout-neutral wrapper).
-        $this->assertStringContainsString('<a class="btn btn-ghost hide-sm" href="/account">লগইন</a>', $html);
+        $this->assertStringContainsString('<a class="btn btn-ghost hide-sm" href="/login">লগইন</a>', $html); // Brief K unified login
         $this->assertStringContainsString('<a class="btn btn-purple" href="/organizers">অ্যাকাউন্ট তৈরি</a>', $html);
         $this->assertSame(2, substr_count($html, 'data-auth-out'), 'header + phone menu');
 
@@ -274,7 +274,8 @@ class HomeProfileMenuTest extends TestCase
         $rejected = $steps['rejected-token'][0];
         $this->assertSame([401, null, false, true], [$rejected['status'], $rejected['token'], $rejected['stored'], $rejected['empty']], 'a token the server refuses is dropped, no menu');
 
-        $mounts = array_values(array_filter($out['calls'], fn (array $c) => $c['method'] === 'GET'));
+        // Brief K: exclude the /auth/me verify GET (after a shell mount answer) from the mounts.
+        $mounts = array_values(array_filter($out['calls'], fn (array $c) => $c['method'] === 'GET' && ! str_contains($c['url'], '/auth/me')));
         $this->assertNotEmpty($mounts);
         foreach ($out['calls'] as $call) {
             $this->assertStringNotContainsString(explode('|', $token)[1], $call['url'], 'never a token in a URL');

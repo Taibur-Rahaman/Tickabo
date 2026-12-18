@@ -19,6 +19,14 @@ class GuestCheckoutPageTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // Brief K lane 5: English is the public default now; this suite asserts the Bengali
+        // rendering, so it browses with the বাংলা preference cookie (the switch's own state).
+        $this->withUnencryptedCookie('tickabo_locale', 'bn');
+    }
+
     /** Organizer pricing terms must never reach a public page (owner rule, 2026-11-26). Same list as HomePageTest. */
     private const FORBIDDEN_PATTERNS = [
         '/commission/iu',

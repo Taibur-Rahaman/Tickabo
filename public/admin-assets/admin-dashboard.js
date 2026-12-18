@@ -14,6 +14,10 @@
 (function () {
     'use strict';
     const $ = (id) => document.getElementById(id);
+    // Brief K: one missing element must never kill the rest of the wiring (the Studio lesson of
+    // 2026-12-09) — every panel listener goes through on(), so Orders View/PDF, event/category
+    // edit and the rest stay bound even if an earlier section is absent from the mounted markup.
+    const on = (id, evName, fn) => { const n = $(id); if (n) n.addEventListener(evName, fn); };
     const meta = (n) => (document.querySelector('meta[name="' + n + '"]') || {}).content || '';
     const API = meta('tickabo-api');
     const S = { token: null, page: 'dashboard', loaded: {}, canResetPassword: false, ordersPage: 1, ordersLast: 1, eventsPage: 1, eventsLast: 1, organizersPage: 1, organizersLast: 1, usersPage: 1, usersLast: 1, devicesPage: 1, devicesLast: 1, activityPage: 1, activityLast: 1, staffPage: 1, staffLast: 1, connectPage: 1, connectLast: 1, approvalsPage: 1, approvalsLast: 1, analyticsView: 'event', analyticsPage: 1, analyticsLast: 1, analyticsDays: 30, analyticsEvent: '', adminOrderEvents: null, pollTimer: null, balanceOrganizer: null, balanceEvent: null, eventFeeLoaded: null };
@@ -30,16 +34,20 @@
         const headers = { Accept: 'application/json' };
         if (S.token) headers.Authorization = 'Bearer ' + S.token;
         if (opts.body) headers['Content-Type'] = 'application/json';
-        const res = await fetch(API + path, {
-            method: opts.method || 'GET', headers, body: opts.body ? JSON.stringify(opts.body) : undefined,
-            credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
-        });
+        let res;
+        try {
+            res = await fetch(API + path, {
+                method: opts.method || 'GET', headers, body: opts.body ? JSON.stringify(opts.body) : undefined,
+                credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
+            });
+        } catch (e) { return { status: 0, ok: false, data: {} }; } // Brief K: offline is an answer, not a thrown dead button
         let data = null;
         try { data = await res.json(); } catch (e) { /* empty */ }
         return { status: res.status, ok: res.ok, data: data || {} };
     }
 
     function handleError(r) {
+        if (r.status === 0) { banner('No connection. Check the network and try again.', 'warn'); return true; }
         if (r.status === 401) { expiredOut(); return true; }
         if (r.status === 403) { banner('This account cannot do that.', 'bad'); return true; }
         if (r.status === 422) { banner((r.data && r.data.message) || 'Check the request.', 'warn'); return true; }
@@ -1055,14 +1063,25 @@
         document.querySelectorAll('.side-link').forEach((a) => {
             if (a.dataset.page === name) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
         });
-        if (name === 'orders') loadOrders();
-        else if (name === 'balance') loadBalance();
-        else if (name === 'custom-ticket') loadCustomTicketOptions();
-        else if (name === 'analytics') loadAnalytics();
-        else if (name === 'events') loadEvents();
-        else if (name === 'organizers') loadOrganizers();
-        else if (name === 'studio') loadStudioEvents();
-        else if (name === 'colors') loadColors();
+        // Brief K: a failing page loader must not surface as an unhandled rejection
+        // or stop the page switch; the section keeps its empty state.
+        const run = (fn) => { try { const r = fn(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* empty state stays */ } };
+        if (name === 'orders') run(loadOrders);
+        else if (name === 'balance') run(loadBalance);
+        else if (name === 'custom-ticket') run(loadCustomTicketOptions);
+        else if (name === 'analytics') run(loadAnalytics);
+        else if (name === 'events') run(loadEvents);
+        else if (name === 'organizers') run(loadOrganizers);
+        else if (name === 'studio') run(loadStudioEvents);
+        else if (name === 'colors') run(loadColors);
+        // Brief K: every sidebar page re-reads its data when opened — a page that only
+        // loaded at sign-in looked dead/stale when its sidebar link was clicked again.
+        else if (name === 'dashboard') { [loadKpis, loadQueues, loadRecentOrders, loadRecentScans, loadDashOrganizers, loadDashEvents, loadGateways].forEach(run); }
+        else if (name === 'approvals') run(loadApprovals);
+        else if (name === 'users') { run(loadUsers); run(loadDevices); }
+        else if (name === 'staff') { run(loadStaff); run(loadConnect); }
+        else if (name === 'activity') run(loadActivity);
+        else if (name === 'fee' || name === 'settings') run(loadSettings);
         window.scrollTo(0, 0);
     }
 
@@ -1946,6 +1965,7 @@
             S.token = null;
             const r = await api('/auth/login', { method: 'POST', body: { email, password, portal: (window.TickaboSession && TickaboSession.portal ? TickaboSession.portal() : 'customer'), token_name: 'admin-dashboard' } });
             if (r.status !== 200) return banner(r.status === 429 ? 'Too many attempts. Wait a minute.' : (r.status === 403 && r.data && r.data.message ? r.data.message : 'Sign-in failed.'), 'bad');
+            if (typeof TickaboSession === 'undefined') return banner('Sign-in could not load. Refresh the page and try again.', 'bad');
             const s = await TickaboSession.adopt(r.data);
             if (s.status !== 200) return signedOut(TickaboSession.refusal(s.status));
             await enter(s.token);
@@ -1978,21 +1998,11 @@
             S.ordersPage = 1;
             S.eventsPage = 1;
             S.organizersPage = 1;
-            await loadKpis();
-            await loadQueues();
-            await loadRecentOrders();
-            await loadRecentScans();
-            await loadDashOrganizers();
-            await loadDashEvents();
-            await loadGateways();
-            await loadDevicesPending();
-            await loadApprovals();
-            await loadUsers();
-            await loadDevices();
-            await loadActivity();
-            await loadSettings();
-            await loadConnect();
-            await loadStaff();
+            // Brief K: each loader is isolated — one failing read (bad shape, one endpoint
+            // down) must not leave every later section empty and its buttons looking dead.
+            for (const load of [loadKpis, loadQueues, loadRecentOrders, loadRecentScans, loadDashOrganizers, loadDashEvents, loadGateways, loadDevicesPending, loadApprovals, loadUsers, loadDevices, loadActivity, loadSettings, loadConnect, loadStaff]) {
+                try { await load(); } catch (e) { /* that section keeps its empty state; the rest still load */ }
+            }
             // Admin–organizer sync (Phase 4, p4-4; MISMATCH-030): the approval counts and the
             // connect-request list re-fetch every 30 s while signed in, so an organizer's new
             // request — or their answer to one — appears without a reload. A tick never runs
@@ -2013,82 +2023,94 @@
         signedOut();
     }
 
+    // Brief K: bind by id, skipping a missing element instead of throwing — one absent
+    // node used to abort this whole callback and leave every later button dead.
+
     // The panel's elements arrive with the mount (they are not in the login shell): wire them each time.
-    TickaboSession.onMount(() => {
-        $('userSearch').addEventListener('submit', (ev) => { ev.preventDefault(); closeRoleChange(); closePasswordReset(); S.usersPage = 1; loadUsers(); });
-        $('usersBody').addEventListener('click', usersBodyClick);
-        $('orgCreateForm').addEventListener('submit', createOrganizer);
-        $('usersPrevBtn').addEventListener('click', () => { if (S.usersPage > 1) { S.usersPage--; loadUsers(); } });
-        $('usersNextBtn').addEventListener('click', () => { if (S.usersPage < S.usersLast) { S.usersPage++; loadUsers(); } });
-        $('deviceFilters').addEventListener('submit', (ev) => { ev.preventDefault(); closeRevoke(); S.devicesPage = 1; loadDevices(); });
-        $('devicesPrevBtn').addEventListener('click', () => { if (S.devicesPage > 1) { S.devicesPage--; loadDevices(); } });
-        $('devicesNextBtn').addEventListener('click', () => { if (S.devicesPage < S.devicesLast) { S.devicesPage++; loadDevices(); } });
-        $('activityPrevBtn').addEventListener('click', () => { if (S.activityPage > 1) { S.activityPage--; loadActivity(); } });
-        $('activityNextBtn').addEventListener('click', () => { if (S.activityPage < S.activityLast) { S.activityPage++; loadActivity(); } });
-        $('activityRetryBtn').addEventListener('click', () => loadActivity());
+    if (typeof TickaboSession !== 'undefined') TickaboSession.onMount(() => {
+        on('userSearch', 'submit', (ev) => { ev.preventDefault(); closeRoleChange(); closePasswordReset(); S.usersPage = 1; loadUsers(); });
+        on('usersBody', 'click', usersBodyClick);
+        on('orgCreateForm', 'submit', createOrganizer);
+        on('usersPrevBtn', 'click', () => { if (S.usersPage > 1) { S.usersPage--; loadUsers(); } });
+        on('usersNextBtn', 'click', () => { if (S.usersPage < S.usersLast) { S.usersPage++; loadUsers(); } });
+        on('deviceFilters', 'submit', (ev) => { ev.preventDefault(); closeRevoke(); S.devicesPage = 1; loadDevices(); });
+        on('devicesPrevBtn', 'click', () => { if (S.devicesPage > 1) { S.devicesPage--; loadDevices(); } });
+        on('devicesNextBtn', 'click', () => { if (S.devicesPage < S.devicesLast) { S.devicesPage++; loadDevices(); } });
+        on('activityPrevBtn', 'click', () => { if (S.activityPage > 1) { S.activityPage--; loadActivity(); } });
+        on('activityNextBtn', 'click', () => { if (S.activityPage < S.activityLast) { S.activityPage++; loadActivity(); } });
+        on('activityRetryBtn', 'click', () => loadActivity());
         // Brief F point 19: row detail — clicking a row (server-rendered or fetched) expands its
         // reason/metadata below it. Delegated on the body, which the mount replaces each time.
-        $('activityBody').addEventListener('click', (ev) => {
+        on('activityBody', 'click', (ev) => {
             const tr = ev.target.closest ? ev.target.closest('tr.activity-row') : null;
             if (!tr) return;
             const detail = tr.nextElementSibling;
             if (detail && detail.classList.contains('activity-detail')) detail.hidden = !detail.hidden;
         });
-        $('connectPrevBtn').addEventListener('click', () => { if (S.connectPage > 1) { closeConnectRow(); S.connectPage--; loadConnect(); } });
-        $('connectNextBtn').addEventListener('click', () => { if (S.connectPage < S.connectLast) { closeConnectRow(); S.connectPage++; loadConnect(); } });
-        $('staffPrevBtn').addEventListener('click', () => { if (S.staffPage > 1) { S.staffPage--; loadStaff(); } });
-        $('staffNextBtn').addEventListener('click', () => { if (S.staffPage < S.staffLast) { S.staffPage++; loadStaff(); } });
-        $('approvalsPrevBtn').addEventListener('click', () => { if (S.approvalsPage > 1) { closeApprovalDecision(); S.approvalsPage--; loadApprovals(); } });
-        $('approvalsNextBtn').addEventListener('click', () => { if (S.approvalsPage < S.approvalsLast) { closeApprovalDecision(); S.approvalsPage++; loadApprovals(); } });
-        $('feeForm').addEventListener('submit', saveFee);
-        $('eventFeeForm').addEventListener('submit', saveEventFee);
-        $('eventFeeSelect').addEventListener('change', loadEventFee);
-        $('eventFeeClear').addEventListener('click', clearEventFee);
+        on('connectPrevBtn', 'click', () => { if (S.connectPage > 1) { closeConnectRow(); S.connectPage--; loadConnect(); } });
+        on('connectNextBtn', 'click', () => { if (S.connectPage < S.connectLast) { closeConnectRow(); S.connectPage++; loadConnect(); } });
+        on('staffPrevBtn', 'click', () => { if (S.staffPage > 1) { S.staffPage--; loadStaff(); } });
+        on('staffNextBtn', 'click', () => { if (S.staffPage < S.staffLast) { S.staffPage++; loadStaff(); } });
+        on('approvalsPrevBtn', 'click', () => { if (S.approvalsPage > 1) { closeApprovalDecision(); S.approvalsPage--; loadApprovals(); } });
+        on('approvalsNextBtn', 'click', () => { if (S.approvalsPage < S.approvalsLast) { closeApprovalDecision(); S.approvalsPage++; loadApprovals(); } });
+        on('feeForm', 'submit', saveFee);
+        on('eventFeeForm', 'submit', saveEventFee);
+        on('eventFeeSelect', 'change', loadEventFee);
+        on('eventFeeClear', 'click', clearEventFee);
         // Phase 4 console: sidebar pages, top bar, list pages, settings.
-        document.querySelectorAll('[data-goto]').forEach((a) => a.addEventListener('click', (ev) => { ev.preventDefault(); location.hash = '#' + a.dataset.goto; }));
-        $('topSearch').addEventListener('submit', topSearch);
-        $('bellBtn').addEventListener('click', toggleBell);
-        $('consoleSignOut').addEventListener('click', logout);
-        $('ordersFilter').addEventListener('submit', (ev) => { ev.preventDefault(); S.ordersPage = 1; loadOrders(); });
+        // Brief K: sidebar + "view all" links switch the page directly. Relying on
+        // hashchange alone made a click on the current page's link (same hash) a dead
+        // button, and a stale hash could leave the wrong page showing.
+        document.querySelectorAll('.side-link[data-page], [data-goto]').forEach((a) => a.addEventListener('click', (ev) => {
+            if (!S.token) return;
+            ev.preventDefault();
+            const page = a.dataset.page || a.dataset.goto;
+            if (location.hash !== '#' + page) history.pushState({}, '', location.pathname + '#' + page);
+            showPage(page);
+        }));
+        on('topSearch', 'submit', topSearch);
+        on('bellBtn', 'click', toggleBell);
+        on('consoleSignOut', 'click', logout);
+        on('ordersFilter', 'submit', (ev) => { ev.preventDefault(); S.ordersPage = 1; loadOrders(); });
         // Brief F points 24–25 (Group E): balance filter + drill-down reset, custom-ticket form.
-        $('balanceFilter').addEventListener('submit', (ev) => { ev.preventDefault(); loadBalance(); });
+        on('balanceFilter', 'submit', (ev) => { ev.preventDefault(); loadBalance(); });
         // Brief G item 8 (§H1): clear the stale custom-range error banner as
         // soon as the filter state becomes valid again (range changed away
         // from custom, or both dates filled) — do not wait for Show.
-        ['fBalanceRange', 'fBalanceFrom', 'fBalanceTo'].forEach((id) => $(id).addEventListener('change', () => { if (balanceRangeValid()) banner(''); }));
+        ['fBalanceRange', 'fBalanceFrom', 'fBalanceTo'].forEach((id) => on(id, 'change', () => { if (balanceRangeValid()) banner(''); }));
         // Brief G item 11 (§H4): the organizer dropdown applies as soon as it is selected, like
         // the Orders page's event filter; "All" (empty value) restores the full view.
-        $('fBalanceOrganizer').addEventListener('change', () => { S.balanceOrganizer = $('fBalanceOrganizer').value || null; S.balanceEvent = null; loadBalance(); });
-        $('balanceReset').addEventListener('click', () => { S.balanceOrganizer = null; S.balanceEvent = null; $('fBalanceOrganizer').value = ''; loadBalance(); });
-        $('customTicketForm').addEventListener('submit', (ev) => { ev.preventDefault(); });
-        $('ctGenerateBtn').addEventListener('click', generateCustomTicket);
+        on('fBalanceOrganizer', 'change', () => { S.balanceOrganizer = $('fBalanceOrganizer').value || null; S.balanceEvent = null; loadBalance(); });
+        on('balanceReset', 'click', () => { S.balanceOrganizer = null; S.balanceEvent = null; $('fBalanceOrganizer').value = ''; loadBalance(); });
+        on('customTicketForm', 'submit', (ev) => { ev.preventDefault(); });
+        on('ctGenerateBtn', 'click', generateCustomTicket);
         // Picking a value only refills the next list and clears the last result; it never generates.
-        $('ctOrganizer').addEventListener('change', () => { clearCustomTicketResult(); loadCustomTicketEvents(); });
-        $('ctEvent').addEventListener('change', () => { clearCustomTicketResult(); loadCustomTicketTypes(); });
-        $('ctType').addEventListener('change', clearCustomTicketResult);
-        $('ordersBody').addEventListener('click', (ev) => {
+        on('ctOrganizer', 'change', () => { clearCustomTicketResult(); loadCustomTicketEvents(); });
+        on('ctEvent', 'change', () => { clearCustomTicketResult(); loadCustomTicketTypes(); });
+        on('ctType', 'change', clearCustomTicketResult);
+        on('ordersBody', 'click', (ev) => {
             const b = ev.target.closest('button[data-order]');
             if (b) openOrderTickets(b.dataset.order);
         });
-        $('otCloseBtn').addEventListener('click', () => { $('section-order-tickets').hidden = true; });
-        $('ordersPrevBtn').addEventListener('click', () => { if (S.ordersPage > 1) { S.ordersPage--; loadOrders(); } });
-        $('ordersNextBtn').addEventListener('click', () => { if (S.ordersPage < S.ordersLast) { S.ordersPage++; loadOrders(); } });
-        $('analyticsDayBtn').addEventListener('click', () => { S.analyticsView = 'day'; loadAnalytics(); });
-        $('analyticsEventBtn').addEventListener('click', () => { S.analyticsView = 'event'; S.analyticsPage = 1; loadAnalytics(); });
-        $('analyticsOrganizerBtn').addEventListener('click', () => { S.analyticsView = 'organizer'; S.analyticsPage = 1; loadAnalytics(); });
-        $('analyticsDays').addEventListener('change', () => { loadAnalytics(); });
-        $('analyticsEvent').addEventListener('change', () => { loadAnalytics(); });
-        $('analyticsPrevBtn').addEventListener('click', () => { if (S.analyticsPage > 1) { S.analyticsPage--; loadAnalytics(); } });
-        $('analyticsNextBtn').addEventListener('click', () => { if (S.analyticsPage < S.analyticsLast) { S.analyticsPage++; loadAnalytics(); } });
-        $('eventsFilter').addEventListener('submit', (ev) => { ev.preventDefault(); S.eventsPage = 1; loadEvents(); });
-        $('eventsPrevBtn').addEventListener('click', () => { if (S.eventsPage > 1) { S.eventsPage--; loadEvents(); } });
-        $('eventsNextBtn').addEventListener('click', () => { if (S.eventsPage < S.eventsLast) { S.eventsPage++; loadEvents(); } });
-        $('organizersPrevBtn').addEventListener('click', () => { if (S.organizersPage > 1) { S.organizersPage--; loadOrganizers(); } });
-        $('organizersNextBtn').addEventListener('click', () => { if (S.organizersPage < S.organizersLast) { S.organizersPage++; loadOrganizers(); } });
-        $('studioForm').addEventListener('submit', openStudio);
-        $('languageForm').addEventListener('submit', saveLanguage);
-        $('colorsForm').addEventListener('submit', saveColors);
-        $('colorsReset').addEventListener('click', resetColors);
+        on('otCloseBtn', 'click', () => { $('section-order-tickets').hidden = true; });
+        on('ordersPrevBtn', 'click', () => { if (S.ordersPage > 1) { S.ordersPage--; loadOrders(); } });
+        on('ordersNextBtn', 'click', () => { if (S.ordersPage < S.ordersLast) { S.ordersPage++; loadOrders(); } });
+        on('analyticsDayBtn', 'click', () => { S.analyticsView = 'day'; loadAnalytics(); });
+        on('analyticsEventBtn', 'click', () => { S.analyticsView = 'event'; S.analyticsPage = 1; loadAnalytics(); });
+        on('analyticsOrganizerBtn', 'click', () => { S.analyticsView = 'organizer'; S.analyticsPage = 1; loadAnalytics(); });
+        on('analyticsDays', 'change', () => { loadAnalytics(); });
+        on('analyticsEvent', 'change', () => { loadAnalytics(); });
+        on('analyticsPrevBtn', 'click', () => { if (S.analyticsPage > 1) { S.analyticsPage--; loadAnalytics(); } });
+        on('analyticsNextBtn', 'click', () => { if (S.analyticsPage < S.analyticsLast) { S.analyticsPage++; loadAnalytics(); } });
+        on('eventsFilter', 'submit', (ev) => { ev.preventDefault(); S.eventsPage = 1; loadEvents(); });
+        on('eventsPrevBtn', 'click', () => { if (S.eventsPage > 1) { S.eventsPage--; loadEvents(); } });
+        on('eventsNextBtn', 'click', () => { if (S.eventsPage < S.eventsLast) { S.eventsPage++; loadEvents(); } });
+        on('organizersPrevBtn', 'click', () => { if (S.organizersPage > 1) { S.organizersPage--; loadOrganizers(); } });
+        on('organizersNextBtn', 'click', () => { if (S.organizersPage < S.organizersLast) { S.organizersPage++; loadOrganizers(); } });
+        on('studioForm', 'submit', openStudio);
+        on('languageForm', 'submit', saveLanguage);
+        on('colorsForm', 'submit', saveColors);
+        on('colorsReset', 'click', resetColors);
         document.querySelectorAll('#colorsForm input[data-color]').forEach((p) => p.addEventListener('input', () => syncHexFromPicker(p)));
         document.querySelectorAll('#colorsForm input[data-hex-for]').forEach((h) => h.addEventListener('input', () => syncPickerFromHex(h)));
     });
@@ -2097,6 +2119,6 @@
         $('loginForm').addEventListener('submit', login);
         $('logoutBtn').addEventListener('click', logout);
         window.addEventListener('hashchange', () => { if (S.token) routeFromHash(); });
-        TickaboSession.start(enter, signedOut);
+        if (typeof TickaboSession !== 'undefined') TickaboSession.start(enter, signedOut);
     });
 })();

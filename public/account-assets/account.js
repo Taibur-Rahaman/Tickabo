@@ -46,6 +46,7 @@
         document.querySelectorAll('[data-ticket-group]').forEach((group) => {
             const cards = Array.from(group.querySelectorAll('article[data-order]'));
             cards.forEach((card) => { card.hidden = !!code && card.getAttribute('data-order') !== code; });
+            group.querySelectorAll('[data-order-head]').forEach((h) => { h.hidden = !!code && h.getAttribute('data-order-head') !== code; });
             // Filtered: "none in this order" replaces the group's usual empty line when nothing of the order is left.
             const none = group.querySelector('[data-filter-empty]');
             if (none) none.hidden = !code || cards.some((card) => !card.hidden);
@@ -125,6 +126,28 @@
         await TickaboSession.signOut();
         showLogin('');
     }
+
+    // Brief K: copy buttons for order/ticket codes (delegated: cards arrive with the mount).
+    document.addEventListener('click', async (ev) => {
+        const btn = ev.target.closest ? ev.target.closest('[data-copy]') : null;
+        if (btn) {
+            try { await navigator.clipboard.writeText(btn.getAttribute('data-copy')); btn.textContent = 'Copied'; }
+            catch (e) { banner('Could not copy. Select the code and copy it by hand.', 'warn'); }
+            return;
+        }
+        // Brief K: "Not verified" had no way to act — resend the verification email.
+        if (ev.target.id === 'verifyEmailBtn' && S.token) {
+            ev.target.disabled = true;
+            try {
+                const r = await fetch(API + '/auth/email/verification-notification', {
+                    method: 'POST', headers: { Accept: 'application/json', Authorization: 'Bearer ' + S.token },
+                    credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
+                });
+                banner(r.ok ? 'Verification email sent. Check your inbox.' : 'Could not send it just now. Try again in a minute.', r.ok ? 'ok' : 'warn');
+            } catch (e) { banner('No connection. Check the network and try again.', 'warn'); }
+            ev.target.disabled = false;
+        }
+    });
 
     document.addEventListener('DOMContentLoaded', () => {
         $('loginForm').addEventListener('submit', login);

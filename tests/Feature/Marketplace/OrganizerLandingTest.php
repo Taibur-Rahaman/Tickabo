@@ -26,6 +26,13 @@ class OrganizerLandingTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // Brief K: English is the public default; this suite asserts the English rendering
+        // (lane 4 organizers EN + lane 5 translations, EN default).
+    }
+
     private const PASSWORD = 'Dhaka-Concert-2026';
 
     /** The same owner rule and patterns as HomePageTest: organizer pricing terms never reach a public page. */
@@ -101,34 +108,34 @@ class OrganizerLandingTest extends TestCase
 
         $response->assertOk();
         $this->assertStringStartsWith('text/html', (string) $response->headers->get('Content-Type'));
-        $response->assertSee('<html lang="bn">', false)->assertSee('Tickabo: ইভেন্ট আয়োজকদের জন্য');
+        $response->assertSee('<html lang="en">', false)->assertSee('Tickabo: for event organizers');
 
         // Why Tickabo: offline gate scanning with first-scan-wins, gate-code staff onboarding, PDF passes, themes, email.
         $response->assertSee('id="why"', false)->assertSeeInOrder([
-            'নেট ছাড়াও স্ক্যান চলে',
-            'যে স্ক্যান আগে জমা পড়েছে সেটাই গণ্য হয়',
-            'প্রথম স্ক্যানটাই ঢোকে',
-            'এক কোডে গেট স্টাফ',
-            'টিকিট যায় ইমেইলে, সঙ্গে PDF প্রবেশপত্র',
-            'টিকিটে আপনার ইভেন্টের চেহারা',
+            'Scanning works without internet',
+            'the scan submitted first counts',
+            'The first scan gets in',
+            'Gate staff with one code',
+            'Tickets go by email, with a PDF pass',
+            "Your event’s look on the ticket",
         ]);
 
         // What an organizer gets: events, ticket types and inventory, gate codes, scan history, payout on request.
         $response->assertSee('id="facilities"', false)->assertSeeInOrder([
-            'ইভেন্ট তৈরি',
-            'টিকিটের ধরন আর সংখ্যা',
-            'স্টাফের জন্য গেট কোড',
-            'স্ক্যানের ইতিহাস',
-            'অনুরোধ করলে টাকা তোলা',
+            'Create the event',
+            'Ticket types and quantities',
+            'Gate codes for staff',
+            'Scan history',
+            'Withdraw on request',
         ]);
         // Payout is manual: the admin sends the money and updates the request. No minimum amount is stated.
-        $response->assertSee('Tickabo-র অ্যাডমিন টাকা পাঠান আর অনুরোধের অবস্থা হালনাগাদ করে দেন')
-            ->assertSee('কাজটা হাতে হয়, স্বয়ংক্রিয়ভাবে নয়');
+        $response->assertSee('A Tickabo admin sends the money and updates the request status')
+            ->assertSee('The work is done by hand, not automatically');
         foreach (['সর্বনিম্ন', 'ন্যূনতম', 'কমপক্ষে ৳', 'minimum'] as $minimum) {
             $response->assertDontSee($minimum);
         }
         // The page says up front that the working pages open only after sign-up and approval.
-        $response->assertSee('সাইন আপ করে অ্যাডমিনের অনুমোদন পাওয়ার পরে খোলে');
+        $response->assertSee('open after sign-up and admin approval');
     }
 
     public function test_no_commission_or_price_for_tickabo_on_the_page_or_in_its_assets(): void
@@ -268,12 +275,12 @@ class OrganizerLandingTest extends TestCase
         $this->assertTrue($panel->hasAttribute('hidden'), 'the panel is hidden until sign-up succeeds');
         $text = preg_replace('/\s+/u', ' ', $panel->textContent);
         foreach ([
-            'আবেদন জমা হয়েছে',
-            'আয়োজকের আবেদন জমা হয়েছে',
-            'অ্যাডমিনের অনুমোদনের অপেক্ষায়',
-            'একজন অ্যাডমিন আয়োজকের ভূমিকা অনুমোদন করবেন',
-            'অনুমোদন না হওয়া পর্যন্ত আয়োজকের কোনো সুবিধা চালু থাকবে না',
-            'আবেদনের অবস্থা দেখতে আর ID proof জমা দিতে আবেদনের পাতায় যান',
+            'Application submitted',
+            'your organizer application has been submitted',
+            'Waiting for admin approval',
+            'An admin will approve the organizer role',
+            'Until approval, no organizer facility stays on',
+            'To see your application status and submit ID proof, go to the application page',
         ] as $line) {
             $this->assertStringContainsString($line, $text);
         }
@@ -283,7 +290,7 @@ class OrganizerLandingTest extends TestCase
         $links = $xp->query('.//a', $panel);
         $this->assertSame(1, $links->length, 'exactly one next step: the application page');
         $this->assertSame('/organizer-application', $links->item(0)->getAttribute('href'));
-        $this->assertStringContainsString('আমার আবেদন দেখুন', $links->item(0)->textContent);
+        $this->assertStringContainsString('View my application', $links->item(0)->textContent);
         $this->assertSame(0, $xp->query('.//button | .//form', $panel)->length, 'no organizer action is offered before approval');
     }
 
@@ -301,7 +308,7 @@ class OrganizerLandingTest extends TestCase
         $this->assertFalse($shown['form_hidden']);
         $this->assertTrue($shown['done_hidden']);
         $this->assertSame($refused->json('message'), $shown['summary']);
-        $this->assertStringContainsString('আগেই অ্যাকাউন্ট খোলা হয়েছে', $form['data-msg-refused'], 'fallback wording: the email is already registered');
+        $this->assertStringContainsString('An account has already been opened with this email', $form['data-msg-refused'], 'fallback wording: the email is already registered');
 
         // A password the API rejects is caught in the page first, and nothing is sent.
         $weak = $this->submitThroughThePage($form, ['password' => 'alllowercase12345'] + $values, ['status' => 201, 'json' => []]);
@@ -310,7 +317,7 @@ class OrganizerLandingTest extends TestCase
         $this->assertTrue($weak['done_hidden']);
 
         // Rate limited, a server error, no network: the form stays, each with its own message.
-        foreach ([[['status' => 429, 'json' => ['retry_after' => 37]], str_replace('{n}', '৩৭', $form['data-msg-throttled'])],
+        foreach ([[['status' => 429, 'json' => ['retry_after' => 37]], str_replace('{n}', '37', $form['data-msg-throttled'])],
             [['status' => 500, 'json' => []], $form['data-msg-server']],
             [null, $form['data-msg-network']]] as [$response, $message]) {
             $shown = $this->submitThroughThePage($form, ['email' => 'someone.else@example.com'] + $values, $response);
@@ -325,7 +332,7 @@ class OrganizerLandingTest extends TestCase
     {
         $xp = $this->dom($this->page());
         $hint = $xp->query('//*[@id="su-password-hint"]')->item(0)->textContent;
-        $this->assertStringContainsString('কমপক্ষে ১২ অক্ষর', $hint);
+        $this->assertStringContainsString('At least 12 characters', $hint);
 
         $base = ['name' => 'Rule Check', 'email' => 'rule@example.com'];
         $this->postJson('/api/auth/register', $base + ['password' => 'Abcdefghij1'])->assertStatus(422)->assertJsonValidationErrors('password');  // 11
@@ -395,7 +402,7 @@ class OrganizerLandingTest extends TestCase
         }
         $this->assertNotEmpty($targets);
         foreach ($targets as $target) {
-            $this->assertMatchesRegularExpression('@^(/|/account|/organizer-application|/login|#main|#why|#facilities|#signup|/marketplace-assets/[A-Za-z0-9./-]+(\?v=\d+)?|/theme\.css\?v=[0-9a-f]+|/css/tickabo-brand\.css\?v=\d+)$@', $target, "unexpected link target {$target}");
+            $this->assertMatchesRegularExpression('@^(/|/account|/organizer-application|/login|/locale/(en|bn)\?next=[^ ]+|#main|#why|#facilities|#signup|/marketplace-assets/[A-Za-z0-9./-]+(\?v=\d+)?|/theme\.css\?v=[0-9a-f]+|/css/tickabo-brand\.css\?v=\d+)$@', $target, "unexpected link target {$target}");
         }
         $js = (string) file_get_contents(public_path('marketplace-assets/organizers.js'));
         foreach (['/organizer/', 'api/organizer', '/scanner', 'gate-code', 'ticket-type', 'payout', '/admin'] as $surface) {

@@ -504,12 +504,12 @@ class HomePageRedesignTest extends TestCase
         $this->assertSame([['/#events', 'ইভেন্ট'], ['/#calendar', 'ক্যালেন্ডার'], ['/organizers', 'আয়োজক হোন'], ['/#faq', 'প্রশ্ন (FAQ)']], array_map(fn ($l) => [$l[1], $l[2]], $links));
 
         $this->assertSame(1, preg_match('#<details class="menu" data-menu>.*?</details>#s', $html, $m), 'the hamburger opens a real menu');
-        foreach (['/#events', '/#calendar', '/organizers', '/#faq', '/account'] as $href) {
+        foreach (['/#events', '/#calendar', '/organizers', '/#faq', '/login'] as $href) {
             $this->assertStringContainsString('href="'.$href.'"', $m[0]);
         }
         $this->assertStringContainsString('<summary class="icon-btn hamburger"', $m[0]);
         $this->assertStringContainsString('<a class="logo" href="/"', $html);
-        $this->assertStringContainsString('<a class="btn btn-ghost hide-sm" href="/account">লগইন</a>', $html);
+        $this->assertStringContainsString('<a class="btn btn-ghost hide-sm" href="/login">লগইন</a>', $html); // Brief K unified login
         $this->assertStringContainsString('<a class="btn btn-purple" href="/organizers">অ্যাকাউন্ট তৈরি</a>', $html);
         $this->assertStringContainsString('<button class="icon-btn" type="button" data-focus-search', $html);
 
@@ -573,7 +573,7 @@ class HomePageRedesignTest extends TestCase
     }
 
     /** Brief E §4: the middle admin/organizer sign-in + upload block is gone; ONE combined login sits in the header. */
-    public function test_the_middle_login_block_is_gone_and_the_header_has_the_combined_login(): void
+    public function test_the_middle_login_block_is_gone_and_the_header_has_the_unified_login(): void
     {
         $html = $this->get('/')->assertOk()->getContent();
 
@@ -581,8 +581,9 @@ class HomePageRedesignTest extends TestCase
             $this->assertStringNotContainsString($gone, $html);
         }
         $this->assertSame(1, preg_match('#<header class="site">.*?</header>#s', $html, $header));
-        $this->assertStringContainsString('href="/login"', $header[0], 'the one Admin / Organizer Login entry is in the header');
-        $this->assertStringContainsString('অ্যাডমিন / অর্গানাইজার লগইন', $header[0]);
+        $this->assertStringContainsString('href="/login"', $header[0], 'the unified Log in entry is in the header');
+        $this->assertStringNotContainsString('অ্যাডমিন / অর্গানাইজার লগইন', $header[0]); // Brief K: no staff-login link on customer pages
+        $this->assertStringNotContainsString('Admin / Organizer Login', $html);
         $this->assertStringNotContainsString('/admin', $html, 'no admin address anywhere on the page');
         $js = (string) file_get_contents(public_path('marketplace-assets/home.js'));
         foreach (["'/organizer/events'", "'/admin/events/'", "token_name: 'homepage-artwork'"] as $needle) {

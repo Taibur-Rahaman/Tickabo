@@ -19,6 +19,14 @@ class EventListPageTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // Brief K lane 5: English is the public default now; this suite asserts the Bengali
+        // rendering, so it browses with the বাংলা preference cookie (the switch's own state).
+        $this->withUnencryptedCookie('tickabo_locale', 'bn');
+    }
+
     private const NOT_FOUND = 'কোনো ইভেন্ট পাওয়া যায়নি।';
 
     private const NO_EVENTS = 'এখনো কোনো ইভেন্ট নেই।';

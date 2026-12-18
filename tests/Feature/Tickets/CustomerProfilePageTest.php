@@ -84,8 +84,8 @@ class CustomerProfilePageTest extends TestCase
         $this->assertStringContainsString(Carbon::parse($me['created_at'])->setTimezone('Asia/Dhaka')->format('j M Y'), $profile);
         $this->assertStringContainsString('01822222222', $profile, 'the phone of the newest checkout');
         $this->assertStringNotContainsString('01711111111', $profile);
-        $this->assertStringContainsString('<b data-stat="orders">2</b><span>Orders</span>', $profile);
-        $this->assertStringContainsString('<b data-stat="tickets">2</b><span>Tickets</span>', $profile);
+        $this->assertStringContainsString('<b data-stat="orders">2</b><span>Orders (all time)</span>', $profile);
+        $this->assertStringContainsString('<b data-stat="tickets">2</b><span>Tickets (all time)</span>', $profile);
     }
 
     public function test_an_unverified_new_account_says_so_and_every_empty_view_is_honest(): void
@@ -122,11 +122,13 @@ class CustomerProfilePageTest extends TestCase
         // (c) default: no claim entry point (and no "verify to unlock" prompt that starts a claim).
         // MISMATCH-013 fix (PM decision 2026-12-08): the profile DOES hint that verification unlocks
         // guest orders bought with this email — a hint only, the claim still happens on verification.
-        $this->assertDoesNotMatchRegularExpression('/claim|verification-notification|resend/i', $signedIn);
+        // Brief K (owner UI analysis 2026-12-19): "Not verified" now has a resend button; still no claim entry point.
+        $this->assertDoesNotMatchRegularExpression('/claim/i', $signedIn);
+        $this->assertStringContainsString('id="verifyEmailBtn"', $signedIn);
         $this->assertStringContainsString('data-guest-orders-hint', $signedIn);
         $this->assertStringContainsString('Verify your email to see orders you bought as a guest with this email address.', $signedIn);
         $js = (string) file_get_contents(public_path('account-assets/account.js'));
-        foreach (['password/change', 'verification-notification', 'claim'] as $api) {
+        foreach (['password/change', 'claim'] as $api) {
             $this->assertStringNotContainsString($api, $js);
         }
     }
@@ -169,8 +171,8 @@ class CustomerProfilePageTest extends TestCase
 
         $card = $this->card($upcoming, $tSoon->public_code);
         $this->assertStringContainsString('<span class="tag">General</span>', $card, 'category');
-        $this->assertStringContainsString('<span class="tag tag--issued">Entry pending</span>', $card, 'status');
-        $this->assertStringContainsString('<dd>'.Order::findOrFail($tSoon->order_id)->public_code.'</dd>', $card, 'order reference');
+        $this->assertStringContainsString('<span class="tag tag--issued">Valid — not used yet</span>', $card, 'status');
+        $this->assertStringContainsString('<dd>'.Order::findOrFail($tSoon->order_id)->public_code.' <button class="copy-btn"', $card, 'order reference with copy button');
         $this->assertStringContainsString('Winter Concert', $card);
         $this->assertStringContainsString('<dd>ICCB Hall 4</dd>', $card, 'venue');
         $this->assertStringContainsString($soon->fresh()->starts_at->copy()->setTimezone('Asia/Dhaka')->format('D, j M Y · g:i A'), $card, 'date/time, event time zone');

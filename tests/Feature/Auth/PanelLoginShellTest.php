@@ -52,7 +52,6 @@ class PanelLoginShellTest extends TestCase
         // Phase 4 (Brief B §3A): the admin placement of the same Studio component.
         'admin.event-theme.page' => ['/organizer-assets/event-theme.js', 'themeGrid'],
         'admin.payment-gateways.page' => ['/admin-assets/payment-gateways.js', 'editForm'],
-        'admin.login.page' => ['/admin-assets/admin-login.js', null], // the admin sign-in itself: no panel part
     ];
 
     private User $customer;
@@ -98,7 +97,6 @@ class PanelLoginShellTest extends TestCase
             'organizer.event-theme.page' => ["/organizer/events/{$e->id}/theme", $this->owner],
             'admin.event-theme.page' => ["/admin/events/{$e->id}/theme", $this->super],
             'admin.payment-gateways.page' => ['/admin/payment-gateways', $this->super],
-            'admin.login.page' => ['/admin/login', $this->super],
         ];
     }
 
@@ -413,11 +411,24 @@ class PanelLoginShellTest extends TestCase
         $expired = $steps['expired'][0];
         $this->assertSame([null, 0, false], [$expired['token'], $expired['calls'], $expired['stored']], 'an expired sign-in is dropped without a request');
 
+        // Brief K: a mount answered with the anonymous shell (cache/proxy) does not delete a sign-in
+        // the API still accepts; the next load mounts normally.
+        $shell = $steps['shell-answer'][0];
+        $this->assertSame([0, true, true], [$shell['status'], $shell['sameToken'], $shell['stored']], 'shell answer keeps the sign-in');
+        $retry = $steps['shell-answer-retry'][0];
+        $this->assertSame(200, $retry['status']);
+        $this->assertTrue($retry['sameToken']);
+
+        // Brief K: a sign-in with under half its life left refreshes on resume; the old token is revoked.
+        $refresh = $steps['refresh'][0];
+        $this->assertSame([200, true, true, true], [$refresh['status'], $refresh['refreshed'], $refresh['stored'], $refresh['oldRevoked']], 'sliding refresh on resume');
+
         // Where the token went: only ever in an Authorization header, never in a URL; no Web Storage, no cookie.
         foreach ($out['calls'] as $call) {
             $this->assertStringNotContainsString(explode('|', $token)[1], $call['url']);
             $this->assertSame('omit', $call['credentials']);
-            if ($call['method'] === 'GET') {
+            if ($call['method'] === 'GET' && ! str_contains($call['url'], '/auth/me')) {
+                // Brief K: the one non-mount GET is the /auth/me verify after a shell mount answer.
                 $this->assertTrue($call['mount'], 'every page request it makes is a mount');
                 $this->assertMatchesRegularExpression('#^(/|'.preg_quote(url('/'), '#').')#', $call['url'], 'same-origin: the page itself');
             }

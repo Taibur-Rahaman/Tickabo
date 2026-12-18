@@ -114,11 +114,12 @@ class EventDescriptionTest extends TestCase
         ])->assertOk()->assertJsonPath('data.description', "Three days of winter music.\nGates open at 5pm.");
 
         $this->get('/events/'.$event->public_code)->assertOk()
-            ->assertSeeInOrder(['Test Venue, Dhaka', 'ইভেন্ট সম্পর্কে', 'Three days of winter music.', 'টিকিটের ধরন ও দাম'], false);
+            ->assertSeeInOrder(['Test Venue, Dhaka', 'About this event', 'Three days of winter music.', 'Ticket types and prices'], false); // Brief K: English default
 
-        // Clearing it removes the section again.
+        // Clearing it removes the description; the section shows the honest empty note (Brief K).
         $this->actingAs($this->host, 'sanctum')->patchJson("/api/organizer/events/{$event->id}", ['description' => null])->assertOk();
-        $this->get('/events/'.$event->public_code)->assertOk()->assertDontSee('ইভেন্ট সম্পর্কে', false);
+        $this->get('/events/'.$event->public_code)->assertOk()->assertDontSee('Three days of winter music.', false)
+            ->assertSee('The organizer has not added a description for this event yet.', false);
     }
 
     public function test_the_description_can_still_change_after_tickets_are_sold(): void
@@ -147,7 +148,7 @@ class EventDescriptionTest extends TestCase
         $js = (string) file_get_contents(public_path('organizer-assets/dashboard.js'));
         $this->assertStringContainsString("description: \$('createDescription').value.trim() || null", $js);
         $this->assertStringContainsString("method: 'PATCH', body: { description: \$('evDescription').value.trim() || null }", $js);
-        $this->assertStringContainsString("\$('descriptionForm').addEventListener('submit', saveDescription)", $js);
+        $this->assertStringContainsString("on('descriptionForm', 'submit', saveDescription)", $js); // Brief K guarded binder
     }
 
     public function test_a_failed_description_save_keeps_what_the_organizer_typed(): void

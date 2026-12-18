@@ -502,6 +502,7 @@
             S.token = null;
             const r = await api('/auth/login', { method: 'POST', body: { email, password, portal: (window.TickaboSession && TickaboSession.portal ? TickaboSession.portal() : 'customer'), token_name: 'homepage-editor' } });
             if (r.status !== 200 || !r.data.token) { banner(r.status === 429 ? 'Too many attempts. Wait a minute.' : (r.status === 403 && r.data && r.data.message ? r.data.message : 'Sign-in failed.'), 'bad'); return; }
+            if (typeof TickaboSession === 'undefined') return banner('Sign-in could not load. Refresh the page and try again.', 'bad');
             const s = await TickaboSession.adopt(r.data);
             if (s.status !== 200) return signedOut(TickaboSession.refusal(s.status));
             await enter(s.token);
@@ -558,25 +559,29 @@
     }
 
     // The panel's elements arrive with the mount (they are not in the login shell): wire them each time.
-    TickaboSession.onMount(() => {
+    // Brief K: bind by id, skipping a missing element instead of throwing — one absent
+    // node used to abort this whole callback and leave every later button dead.
+    function on(id, evName, fn) { const n = $(id); if (n) n.addEventListener(evName, fn); }
+
+    if (typeof TickaboSession !== 'undefined') TickaboSession.onMount(() => {
         const signOut = $('consoleSignOut'); if (signOut) signOut.addEventListener('click', logout);
         const bell = $('bellBtn'); if (bell) bell.addEventListener('click', toggleBell);
         const search = $('topSearch'); if (search) search.addEventListener('submit', topSearch);
         document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => showTab(t.dataset.tab)));
-        $('previewBtn').addEventListener('click', () => { window.open('/', '_blank', 'noopener'); });
-        $('textFilter').addEventListener('input', applyFilter);
-        $('textSave').addEventListener('click', saveTexts);
-        $('textDiscard').addEventListener('click', () => { S.dirty = {}; S.errors = {}; banner(''); renderTexts(); });
-        $('socialForm').addEventListener('submit', saveSocial);
-        $('sectionsForm').addEventListener('submit', saveSections);
-        $('featuredSave').addEventListener('click', saveFeatured);
-        $('eventFind').addEventListener('submit', (ev) => {
+        on('previewBtn', 'click', () => { window.open('/', '_blank', 'noopener'); });
+        on('textFilter', 'input', applyFilter);
+        on('textSave', 'click', saveTexts);
+        on('textDiscard', 'click', () => { S.dirty = {}; S.errors = {}; banner(''); renderTexts(); });
+        on('socialForm', 'submit', saveSocial);
+        on('sectionsForm', 'submit', saveSections);
+        on('featuredSave', 'click', saveFeatured);
+        on('eventFind', 'submit', (ev) => {
             ev.preventDefault();
             const q = $('eventQuery').value.trim();
             if (/^ev-[a-z0-9]{6}$/i.test(q)) { openEvent(q.toUpperCase()); return; }
             searchEvents(q, $('eventResults'), (e) => el('button', { class: 'btn small', type: 'button', text: 'Choose', on: { click: () => openEvent(e.code) } }));
         });
-        $('featuredFind').addEventListener('submit', (ev) => {
+        on('featuredFind', 'submit', (ev) => {
             ev.preventDefault();
             const max = (S.data.featured && S.data.featured.max) || 8;
             searchEvents($('featuredQuery').value.trim(), $('featuredResults'), (e) => {
@@ -593,6 +598,6 @@
         $('loginForm').addEventListener('submit', login);
         $('logoutBtn').addEventListener('click', logout);
         window.addEventListener('beforeunload', (ev) => { if (dirtyCount() || S.featuredDirty) { ev.preventDefault(); ev.returnValue = ''; } });
-        TickaboSession.start(enter, signedOut);
+        if (typeof TickaboSession !== 'undefined') TickaboSession.start(enter, signedOut);
     });
 })();

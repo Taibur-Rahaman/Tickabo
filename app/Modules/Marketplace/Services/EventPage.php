@@ -6,7 +6,7 @@ use App\Modules\Events\Models\Event;
 use App\Modules\Inventory\Models\TicketType;
 use App\Modules\Marketplace\Artwork\ArtworkStore;
 use App\Modules\Marketplace\Services\HomepageContent;
-use App\Modules\Marketplace\Support\Bangla;
+use App\Modules\Marketplace\Support\Display;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
@@ -55,13 +55,13 @@ final class EventPage
         $running = $ended && $ends !== null && $ends->gt($now);
 
         [$stateLabel, $stateClass, $note] = match ($state) {
-            self::STATE_ENDED => [$running ? 'ইভেন্ট শুরু হয়ে গেছে' : 'ইভেন্ট শেষ হয়েছে', 'ended', 'এই ইভেন্টের টিকিট বিক্রি বন্ধ।'],
-            HomeEventCards::STATE_ON_SALE => ['টিকিট পাওয়া যাচ্ছে', 'on-sale', null],
-            HomeEventCards::STATE_SOLD_OUT => ['সব টিকিট শেষ', 'sold-out', 'এই ইভেন্টের সব টিকিট বিক্রি হয়ে গেছে।'],
-            HomeEventCards::STATE_OPENS_LATER => ['বিক্রি শুরু '.Bangla::dayMonth($opensAt), 'later',
-                'টিকিট বিক্রি শুরু হবে '.Bangla::dayMonth($opensAt).', '.Bangla::time($opensAt).'।'],
-            HomeEventCards::STATE_CLOSED => ['বিক্রি বন্ধ', 'closed', 'এই মুহূর্তে টিকিট বিক্রি বন্ধ।'],
-            default => ['টিকিট শীঘ্রই', 'closed', 'এই ইভেন্টের টিকিট এখনো বিক্রির জন্য খোলা হয়নি।'],
+            self::STATE_ENDED => [$running ? __('public.state_started') : __('public.state_ended'), 'ended', __('public.note_ended')],
+            HomeEventCards::STATE_ON_SALE => [__('public.state_on_sale'), 'on-sale', null],
+            HomeEventCards::STATE_SOLD_OUT => [__('public.state_sold_out'), 'sold-out', __('public.note_sold_out')],
+            HomeEventCards::STATE_OPENS_LATER => [__('public.state_opens', ['date' => Display::dayMonth($opensAt)]), 'later',
+                __('public.note_opens', ['date' => Display::dayMonth($opensAt), 'time' => Display::time($opensAt)])],
+            HomeEventCards::STATE_CLOSED => [__('public.state_closed'), 'closed', __('public.note_closed')],
+            default => [__('public.state_soon'), 'closed', __('public.note_soon')],
         };
 
         return [
@@ -80,10 +80,10 @@ final class EventPage
             'hero_image' => self::heroImage($event),
             'datetime' => $starts->toIso8601String(),
             'date_text' => self::date($starts),
-            'time_text' => Bangla::time($starts),
-            'ends_text' => $ends === null || $ends->lte($starts) ? null : ($ends->isSameDay($starts)
-                ? Bangla::time($ends).' পর্যন্ত'
-                : self::date($ends).', '.Bangla::time($ends).' পর্যন্ত'),
+            'time_text' => Display::time($starts),
+            'ends_text' => $ends === null || $ends->lte($starts) ? null : __('public.until', ['when' => $ends->isSameDay($starts)
+                ? Display::time($ends)
+                : self::date($ends).', '.Display::time($ends)]),
             'tz_label' => self::timezoneLabel($starts),
             'state' => $state,
             'state_label' => $stateLabel,
@@ -115,14 +115,14 @@ final class EventPage
 
         [$badge, $badgeClass] = match (true) {
             $ended, $state === HomeEventCards::STATE_ON_SALE => [null, null],
-            $state === HomeEventCards::STATE_SOLD_OUT => ['টিকিট শেষ', 'sold-out'],
-            $state === HomeEventCards::STATE_OPENS_LATER => ['বিক্রি শুরু '.Bangla::dayMonth($opensAt), 'later'],
-            default => ['বিক্রি বন্ধ', 'closed'],
+            $state === HomeEventCards::STATE_SOLD_OUT => [__('public.state_sold_out_short'), 'sold-out'],
+            $state === HomeEventCards::STATE_OPENS_LATER => [__('public.state_opens', ['date' => Display::dayMonth($opensAt)]), 'later'],
+            default => [__('public.state_closed'), 'closed'],
         };
 
         return [
             'name' => $t->name,
-            'price_text' => $t->price_minor === 0 ? 'ফ্রি' : Bangla::taka($t->price_minor),
+            'price_text' => $t->price_minor === 0 ? __('public.free') : Display::taka($t->price_minor),
             'state' => $state,
             'opens_at' => $state === HomeEventCards::STATE_OPENS_LATER ? $opensAt : null,
             'badge' => $badge,
@@ -166,7 +166,7 @@ final class EventPage
     /** "১২ ডিসেম্বর ২০২৬, শনিবার". The year is shown because this page also renders past events. */
     private static function date(CarbonInterface $date): string
     {
-        return Bangla::dayMonth($date).' '.Bangla::digits($date->year).', '.Bangla::weekday($date);
+        return Display::dayMonth($date).' '.Display::digits($date->year).', '.Display::weekday($date);
     }
 
     /** Names the timezone the times are shown in: "বাংলাদেশ সময় (GMT+6)", or the zone itself, e.g. "Asia/Kolkata (GMT+5:30)". */
@@ -176,6 +176,6 @@ final class EventPage
         $minutes = (int) round($at->getOffset() / 60);
         $offset = ($minutes < 0 ? '-' : '+').intdiv(abs($minutes), 60).(abs($minutes) % 60 ? ':'.str_pad((string) (abs($minutes) % 60), 2, '0', STR_PAD_LEFT) : '');
 
-        return ($zone === 'Asia/Dhaka' ? 'বাংলাদেশ সময়' : str_replace('_', ' ', $zone)).' (GMT'.$offset.')';
+        return ($zone === 'Asia/Dhaka' ? __('public.tz_dhaka') : str_replace('_', ' ', $zone)).' (GMT'.$offset.')';
     }
 }
