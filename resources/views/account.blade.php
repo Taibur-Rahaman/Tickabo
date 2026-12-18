@@ -16,11 +16,11 @@
          the claim itself still happens automatically on verification (OD-038). --}}
     <meta name="tickabo-api" content="{{ $apiBase }}">
     @include('panel.session')
-    <link rel="stylesheet" href="/account-assets/account-ticket.css?v={{ is_file(public_path('account-assets/account-ticket.css')) ? filemtime(public_path('account-assets/account-ticket.css')) : 0 }}">
-    <link rel="stylesheet" href="/account-assets/account.css?v={{ is_file(public_path('account-assets/account.css')) ? filemtime(public_path('account-assets/account.css')) : 0 }}">
-    <link rel="stylesheet" href="/panel-assets/nav.css?v={{ is_file(public_path('panel-assets/nav.css')) ? filemtime(public_path('panel-assets/nav.css')) : 0 }}">
-    <script src="/panel-assets/nav.js?v={{ is_file(public_path('panel-assets/nav.js')) ? filemtime(public_path('panel-assets/nav.js')) : 0 }}" defer></script>
-    <script src="/account-assets/account.js?v={{ is_file(public_path('account-assets/account.js')) ? filemtime(public_path('account-assets/account.js')) : 0 }}" defer></script>
+    <link rel="stylesheet" href="/account-assets/account-ticket.css?v={{ \App\Support\AssetVersion::for('account-assets/account-ticket.css') }}">
+    <link rel="stylesheet" href="/account-assets/account.css?v={{ \App\Support\AssetVersion::for('account-assets/account.css') }}">
+    <link rel="stylesheet" href="/panel-assets/nav.css?v={{ \App\Support\AssetVersion::for('panel-assets/nav.css') }}">
+    <script src="/panel-assets/nav.js?v={{ \App\Support\AssetVersion::for('panel-assets/nav.js') }}" defer></script>
+    <script src="/account-assets/account.js?v={{ \App\Support\AssetVersion::for('account-assets/account.js') }}" defer></script>
     @include('partials.theme')
 </head>
 <body class="page-account">

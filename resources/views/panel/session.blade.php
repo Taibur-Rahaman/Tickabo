@@ -15,7 +15,7 @@
         $tkPath === '/organizer' || str_starts_with($tkPath, '/organizer/') => 'organizer',
         default => 'customer',
     };
-    $tkSessionVersion = is_file($tkSessionFile = public_path('panel-assets/session.js')) ? filemtime($tkSessionFile) : 0;
+    $tkSessionVersion = \App\Support\AssetVersion::for('panel-assets/session.js');
 @endphp
 <meta name="tickabo-session" content="{{ ($signedIn ?? false) ? 'signed-in' : 'shell' }}">
 <meta name="tickabo-portal" content="{{ $tkPortal }}">

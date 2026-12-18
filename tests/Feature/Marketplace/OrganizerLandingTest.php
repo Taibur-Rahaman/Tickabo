@@ -402,7 +402,7 @@ class OrganizerLandingTest extends TestCase
         }
         $this->assertNotEmpty($targets);
         foreach ($targets as $target) {
-            $this->assertMatchesRegularExpression('@^(/|/account|/organizer-application|/login|/locale/(en|bn)\?next=[^ ]+|#main|#why|#facilities|#signup|/marketplace-assets/[A-Za-z0-9./-]+(\?v=\d+)?|/theme\.css\?v=[0-9a-f]+|/css/tickabo-brand\.css\?v=\d+)$@', $target, "unexpected link target {$target}");
+            $this->assertMatchesRegularExpression('@^(/|/account|/organizer-application|/login|/locale/(en|bn)\?next=[^ ]+|#main|#why|#facilities|#signup|/marketplace-assets/[A-Za-z0-9./-]+(\?v=[0-9a-f]{16})?|/theme\.css\?v=[0-9a-f]+|/css/tickabo-brand\.css\?v=[0-9a-f]{16})$@', $target, "unexpected link target {$target}");
         }
         $js = (string) file_get_contents(public_path('marketplace-assets/organizers.js'));
         foreach (['/organizer/', 'api/organizer', '/scanner', 'gate-code', 'ticket-type', 'payout', '/admin'] as $surface) {

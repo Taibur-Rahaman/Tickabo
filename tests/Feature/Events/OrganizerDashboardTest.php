@@ -158,8 +158,8 @@ class OrganizerDashboardTest extends TestCase
         $html = $this->guest()->get('/organizer')->assertOk()->getContent();
         $this->assertStringContainsString('id="panelNav"', $html);
         $this->assertStringContainsString('data-nav-source="server"', $html);
-        $this->assertMatchesRegularExpression('#<link rel="stylesheet" href="/panel-assets/nav\.css\?v=\d+">#', $html);
-        $this->assertMatchesRegularExpression('#<script src="/panel-assets/nav\.js\?v=\d+" defer></script>#', $html);
+        $this->assertMatchesRegularExpression('#<link rel="stylesheet" href="/panel-assets/nav\.css\?v=[0-9a-f]{16}">#', $html);
+        $this->assertMatchesRegularExpression('#<script src="/panel-assets/nav\.js\?v=[0-9a-f]{16}" defer></script>#', $html);
         $this->assertStringNotContainsString('data-panel-nav', $html, 'no nav renders for a visitor');
 
         // A signed-in organizer gets the organizer nav on both the dashboard and the event page — and
@@ -184,8 +184,8 @@ class OrganizerDashboardTest extends TestCase
     public function test_page_assets_exist_and_keep_the_token_out_of_web_storage_and_urls(): void
     {
         $html = $this->guest()->get('/organizer')->getContent();
-        $this->assertMatchesRegularExpression('#<link rel="stylesheet" href="/organizer-assets/dashboard\.css\?v=\d+">#', $html);
-        $this->assertMatchesRegularExpression('#<script src="/organizer-assets/dashboard\.js\?v=\d+" defer></script>#', $html);
+        $this->assertMatchesRegularExpression('#<link rel="stylesheet" href="/organizer-assets/dashboard\.css\?v=[0-9a-f]{16}">#', $html);
+        $this->assertMatchesRegularExpression('#<script src="/organizer-assets/dashboard\.js\?v=[0-9a-f]{16}" defer></script>#', $html);
         foreach (self::ASSETS as $file) {
             $this->assertFileExists(public_path($file));
         }

@@ -13,14 +13,14 @@
     <meta name="tickabo-api" content="{{ $apiBase }}">
     @include('panel.session')
     @if($console ?? false)
-    <link rel="stylesheet" href="/panel-assets/console.css?v={{ is_file(public_path('panel-assets/console.css')) ? filemtime(public_path('panel-assets/console.css')) : 0 }}">
+    <link rel="stylesheet" href="/panel-assets/console.css?v={{ \App\Support\AssetVersion::for('panel-assets/console.css') }}">
     @else
-    <link rel="stylesheet" href="/history-assets/history.css?v={{ is_file(public_path('history-assets/history.css')) ? filemtime(public_path('history-assets/history.css')) : 0 }}">
-    <link rel="stylesheet" href="/panel-assets/nav.css?v={{ is_file(public_path('panel-assets/nav.css')) ? filemtime(public_path('panel-assets/nav.css')) : 0 }}">
-    <script src="/panel-assets/nav.js?v={{ is_file(public_path('panel-assets/nav.js')) ? filemtime(public_path('panel-assets/nav.js')) : 0 }}" defer></script>
+    <link rel="stylesheet" href="/history-assets/history.css?v={{ \App\Support\AssetVersion::for('history-assets/history.css') }}">
+    <link rel="stylesheet" href="/panel-assets/nav.css?v={{ \App\Support\AssetVersion::for('panel-assets/nav.css') }}">
+    <script src="/panel-assets/nav.js?v={{ \App\Support\AssetVersion::for('panel-assets/nav.js') }}" defer></script>
     @endif
-    <link rel="stylesheet" href="/payout-assets/payout-requests.css?v={{ is_file(public_path('payout-assets/payout-requests.css')) ? filemtime(public_path('payout-assets/payout-requests.css')) : 0 }}">
-    <script src="/payout-assets/payout-requests.js?v={{ is_file(public_path('payout-assets/payout-requests.js')) ? filemtime(public_path('payout-assets/payout-requests.js')) : 0 }}" defer></script>
+    <link rel="stylesheet" href="/payout-assets/payout-requests.css?v={{ \App\Support\AssetVersion::for('payout-assets/payout-requests.css') }}">
+    <script src="/payout-assets/payout-requests.js?v={{ \App\Support\AssetVersion::for('payout-assets/payout-requests.js') }}" defer></script>
     @include('partials.theme')
 </head>
 <body{!! ($console ?? false) ? ' class="console-on"' : '' !!}>

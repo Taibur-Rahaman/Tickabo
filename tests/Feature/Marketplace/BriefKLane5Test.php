@@ -130,8 +130,8 @@ class BriefKLane5Test extends TestCase
         // failure cannot leave the button dead.
         $this->assertLessThan(strpos($js, 'const DB_NAME'), strpos($js, 'data-sidebar-collapse'));
         $html = $this->get('/account')->assertOk()->getContent();
-        $this->assertMatchesRegularExpression('#/panel-assets/session\.js\?v=\d+#', $html);
-        $this->assertMatchesRegularExpression('#/panel-assets/nav\.js\?v=\d+#', $html);
+        $this->assertMatchesRegularExpression('#/panel-assets/session\.js\?v=[0-9a-f]{16}#', $html);
+        $this->assertMatchesRegularExpression('#/panel-assets/nav\.js\?v=[0-9a-f]{16}#', $html);
     }
 
     public function test_public_lang_files_have_identical_keys(): void

@@ -230,7 +230,15 @@
         signedOut(TickaboSession.refusal(401));
     }
 
-    function signedOut(msg) {
+    // Brief K2: no valid token (first visit, logout, expired) goes to the unified
+    // /login instead of the embedded form; keep=true is the wrong-role gate denial,
+    // which stays so the account sees its application state. next= returns here.
+    function redirectToLogin() {
+        location.replace('/login?next=' + encodeURIComponent(location.pathname));
+    }
+
+    function signedOut(msg, keep) {
+        if (!keep && (!msg || (typeof TickaboSession !== 'undefined' && msg === TickaboSession.refusal(401)))) return redirectToLogin();
         stopConnectPoll();
         S.token = null; S.me = null; S.organizer = false; S.events = []; S.ev = null;
         $('who').textContent = '';
@@ -295,7 +303,7 @@
         const app = await loadApplicationStatus(token);
         const status = app ? app.status : null;
         const reason = app ? app.review_reason : null;
-        signedOut();
+        signedOut(null, true);
         banner(applicationStatusMessage(status, reason), 'bad');
         showBecomeOrganizer(status, reason);
     }
@@ -325,7 +333,7 @@
     }
 
     async function render() {
-        if (!S.token) { show('login'); return; }
+        if (!S.token) { redirectToLogin(); return; }
         const where = route();
         const g = await gate(where.name === 'event' ? PANEL + '/events/' + where.code : PANEL);
         if (g.error) { fail(g.error); return; }

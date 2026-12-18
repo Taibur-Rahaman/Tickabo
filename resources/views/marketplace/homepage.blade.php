@@ -86,7 +86,7 @@
     <meta name="tickabo-api" content="/api">
     <meta name="tickabo-mount" content="{{ route('account.menu', ['lang' => app()->getLocale()], false) }}">
     {{-- Brief K: versioned like every other script here — .htaccess caches .js immutable for a year. --}}
-    <script src="/panel-assets/session.js?v={{ is_file(public_path('panel-assets/session.js')) ? filemtime(public_path('panel-assets/session.js')) : 0 }}" defer></script>
+    <script src="/panel-assets/session.js?v={{ \App\Support\AssetVersion::for('panel-assets/session.js') }}" defer></script>
     <script src="/marketplace-assets/home.js?v={{ $assetVersion }}" defer></script>
 </head>
 <body class="page-home" data-texts="{{ json_encode($scriptTexts, JSON_UNESCAPED_UNICODE) }}">

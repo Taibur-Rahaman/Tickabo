@@ -2,6 +2,8 @@
 
 namespace App\Modules\Marketplace\Http\Controllers;
 
+use App\Support\AssetVersion;
+
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -43,8 +45,6 @@ final class OrganizerLandingController
 
     private static function assetVersion(): string
     {
-        $mtimes = array_map(fn ($f) => is_file($p = public_path('marketplace-assets/'.$f)) ? filemtime($p) : 0, self::ASSETS);
-
-        return (string) max($mtimes);
+        return AssetVersion::forPaths(array_map(fn ($f) => public_path('marketplace-assets/'.$f), self::ASSETS));
     }
 }

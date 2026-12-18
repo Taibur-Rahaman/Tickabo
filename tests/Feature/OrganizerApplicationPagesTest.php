@@ -66,14 +66,12 @@ class OrganizerApplicationPagesTest extends TestCase
         $this->assertDoesNotMatchRegularExpression('#https?://#', file_get_contents(public_path('applicant-assets/organizer-application.js')), 'no external URLs in the script');
     }
 
-    public function test_applicant_page_versions_all_three_asset_links_from_file_mtimes(): void
+    public function test_applicant_page_versions_all_three_asset_links_from_content_hash(): void
     {
-        // Brief G §A: the three asset links were unversioned, so a stale cached
-        // stylesheet could hide the live 7fr/5fr two-column layout. The version
-        // is the newest filemtime of the three files, so any asset change busts
-        // the cache; .apply-wrap stays 960px (owner decision pending).
-        $expected = (string) max(array_map(
-            fn ($f) => filemtime(public_path($f)),
+        // Brief G §A + Brief K2: the version is the sha256 content hash of the three
+        // files, so any asset change busts the cache; .apply-wrap stays 960px.
+        $expected = \App\Support\AssetVersion::forPaths(array_map(
+            fn ($f) => public_path($f),
             ['history-assets/history.css', 'applicant-assets/organizer-application.css', 'applicant-assets/organizer-application.js'],
         ));
         $this->assertNotSame('0', $expected);

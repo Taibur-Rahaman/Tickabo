@@ -26,11 +26,11 @@ class LoginSessionTest extends TestCase
     public function test_login_and_session_scripts_are_versioned_against_the_immutable_cache(): void
     {
         $login = $this->get('/login')->assertOk()->getContent();
-        $this->assertMatchesRegularExpression('#/panel-assets/session\.js\?v=\d+#', $login);
-        $this->assertMatchesRegularExpression('#/panel-assets/unified-login\.js\?v=\d+#', $login);
+        $this->assertMatchesRegularExpression('#/panel-assets/session\.js\?v=[0-9a-f]{16}#', $login);
+        $this->assertMatchesRegularExpression('#/panel-assets/unified-login\.js\?v=[0-9a-f]{16}#', $login);
 
         $home = $this->get('/')->assertOk()->getContent();
-        $this->assertMatchesRegularExpression('#/panel-assets/session\.js\?v=\d+#', $home, 'homepage session script versioned too');
+        $this->assertMatchesRegularExpression('#/panel-assets/session\.js\?v=[0-9a-f]{16}#', $home, 'homepage session script versioned too');
     }
 
     public function test_unified_login_page_one_form_labels_show_password_forgot_and_toggle(): void

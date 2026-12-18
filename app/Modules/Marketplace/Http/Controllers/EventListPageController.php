@@ -2,6 +2,8 @@
 
 namespace App\Modules\Marketplace\Http\Controllers;
 
+use App\Support\AssetVersion;
+
 use App\Modules\Events\Services\PublicEventListing;
 use App\Modules\Marketplace\Services\HomeEventCards;
 use App\Modules\Marketplace\Services\HomePage;
@@ -69,7 +71,7 @@ final class EventListPageController
             'q' => $q,
             'date' => $date,
             'filtered' => $q !== null || $date !== null,
-            'assetVersion' => (string) (is_file($css = public_path('marketplace-assets/site.css')) ? filemtime($css) : 0),
+            'assetVersion' => AssetVersion::for('marketplace-assets/site.css'),
         ]);
     }
 

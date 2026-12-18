@@ -10,9 +10,9 @@
     <meta name="tickabo-api" content="{{ $apiBase }}">
     @include('panel.session')
     <meta name="tickabo-event" content="{{ $eventId }}">
-    <link rel="stylesheet" href="/history-assets/history.css?v={{ is_file(public_path('history-assets/history.css')) ? filemtime(public_path('history-assets/history.css')) : 0 }}">
-    <link rel="stylesheet" href="/approval-assets/event-approvals.css?v={{ is_file(public_path('approval-assets/event-approvals.css')) ? filemtime(public_path('approval-assets/event-approvals.css')) : 0 }}">
-    <script src="/approval-assets/event-approval.js?v={{ is_file(public_path('approval-assets/event-approval.js')) ? filemtime(public_path('approval-assets/event-approval.js')) : 0 }}" defer></script>
+    <link rel="stylesheet" href="/history-assets/history.css?v={{ \App\Support\AssetVersion::for('history-assets/history.css') }}">
+    <link rel="stylesheet" href="/approval-assets/event-approvals.css?v={{ \App\Support\AssetVersion::for('approval-assets/event-approvals.css') }}">
+    <script src="/approval-assets/event-approval.js?v={{ \App\Support\AssetVersion::for('approval-assets/event-approval.js') }}" defer></script>
     @include('partials.theme')
 </head>
 <body>

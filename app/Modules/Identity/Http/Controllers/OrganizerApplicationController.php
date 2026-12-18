@@ -2,6 +2,8 @@
 
 namespace App\Modules\Identity\Http\Controllers;
 
+use App\Support\AssetVersion;
+
 use App\Modules\Audit\Services\AuditLogger;
 use App\Modules\Identity\Models\OrganizerApplication;
 use Illuminate\Http\JsonResponse;
@@ -99,10 +101,7 @@ final class OrganizerApplicationController
      */
     private static function assetVersion(): string
     {
-        $mtimes = array_map(fn ($f) => is_file($p = public_path($f)) ? filemtime($p) : 0,
-            ['history-assets/history.css', 'applicant-assets/organizer-application.css', 'applicant-assets/organizer-application.js']);
-
-        return (string) max($mtimes);
+        return AssetVersion::forPaths(array_map(fn ($f) => public_path($f), ['history-assets/history.css', 'applicant-assets/organizer-application.css', 'applicant-assets/organizer-application.js']));
     }
 
     /** The signed-in user's own application (latest), if any — nothing of anyone else's. */

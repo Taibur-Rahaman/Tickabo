@@ -2,6 +2,8 @@
 
 namespace App\Modules\Marketplace\Http\Controllers;
 
+use App\Support\AssetVersion;
+
 use App\Modules\Events\Models\Event;
 use App\Modules\Events\Services\PublicEventListing;
 use App\Modules\Marketplace\Artwork\ArtworkStore;
@@ -192,8 +194,6 @@ final class HomePageController
     /** @param  list<string>  $files */
     private static function assetVersion(array $files): string
     {
-        $mtimes = array_map(fn ($f) => is_file($p = public_path('marketplace-assets/'.$f)) ? filemtime($p) : 0, $files);
-
-        return (string) max($mtimes);
+        return AssetVersion::forPaths(array_map(fn ($f) => public_path('marketplace-assets/'.$f), $files));
     }
 }
