@@ -24,6 +24,14 @@ class StaffSettingsTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // Brief K lane 5: English is the public default now; this suite asserts the Bengali
+        // rendering, so it browses with the বাংলা preference cookie (the switch's own state).
+        $this->withUnencryptedCookie('tickabo_locale', 'bn');
+    }
+
     /** The signed-in app shell (GET /scanner/app) for the given account. */
     private function appShell(User $u): string
     {
@@ -39,8 +47,8 @@ class StaffSettingsTest extends TestCase
         foreach (['deviceInfo', 'assignmentSummary', 'assignmentSelect', 'assignmentHint', 'snapBox', 'snapBtn', 'logoutBtn', 'joinForm', 'deviceForm'] as $id) {
             $this->assertStringContainsString('id="'.$id.'"', $html, "settings has {$id}");
         }
-        $this->assertStringContainsString('তোমার ডিভাইস', $html);
-        $this->assertStringContainsString('তোমার দায়িত্ব', $html);
+        $this->assertStringContainsString('আপনার ডিভাইস', $html);
+        $this->assertStringContainsString('আপনার দায়িত্ব', $html);
         // Grouped in that order: device first, then the assignment.
         $this->assertLessThan(strpos($html, 'id="assignmentSummary"'), strpos($html, 'id="deviceInfo"'));
 

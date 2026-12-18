@@ -2,6 +2,7 @@
 
 namespace App\Modules\Identity\Http\Controllers;
 
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 
@@ -29,33 +30,31 @@ final class AdminLoginController
     private const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; "
         . "connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
-    public function page(Request $request): Response
+    public function page(Request $request): RedirectResponse
     {
-        return response()->view('admin-login', [
-            'apiBase' => rtrim(url('/api'), '/'),
-            'next' => self::safeNext($request->query('next')),
-        ])->withHeaders([
-            'Content-Security-Policy' => self::CSP,
-            'X-Content-Type-Options' => 'nosniff',
-            'X-Frame-Options' => 'DENY',
-            'Referrer-Policy' => 'no-referrer',
+        // Brief K unified login: the old admin-only sign-in page redirects to the one login.
+        // A valid ?next= rides along so an admin still lands where they were headed.
+        $next = $request->query('next');
+        $target = '/login';
+        if (is_string($next) && $next !== '' && self::safeNext($next) === $next) {
+            $target .= '?next='.urlencode($next);
+        }
+
+        return redirect()->to($target, 302)->withHeaders([
             'Cache-Control' => 'no-cache, no-store',
+            'Referrer-Policy' => 'no-referrer',
         ]);
     }
 
     /**
-     * Brief E §4: GET /login — the "Admin / Organizer Login" page linked from the site header. One page, two sides
-     * ("Are you Admin or Organizer?"). Each side signs in through POST /api/auth/login with its portal; the server
-     * refuses an account without that role (§5) and, on success, names the portal's start page in the answer. The
-     * page itself holds no data and names no panel address.
+     * Brief K unified login: GET /login — ONE sign-in for customer, organizer and admin
+     * (supersedes the Brief E two-side page). The role is detected server-side by
+     * POST /api/auth/login with portal=unified; the page holds no data and names no panel address.
      */
     public function portal(Request $request): Response
     {
-        $side = $request->query('side');
-
-        return response()->view('portal-login', [
+        return response()->view('unified-login', [
             'apiBase' => rtrim(url('/api'), '/'),
-            'side' => in_array($side, ['admin', 'organizer'], true) ? $side : null,
         ])->withHeaders([
             'Content-Security-Policy' => self::CSP,
             'X-Content-Type-Options' => 'nosniff',

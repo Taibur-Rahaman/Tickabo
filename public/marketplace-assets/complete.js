@@ -9,6 +9,14 @@
     var STORE = 'tickabo.checkout.';
     var POLL_MS = 4000, POLL_MAX = 45; // about three minutes of "payment being confirmed"
 
+    /* Brief K: same DOM-ready guard as guest.js — never depend on `defer` surviving the host/CDN. */
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', function () { start(); });
+        return;
+    }
+    start();
+
+    function start() {
     var panel = document.getElementById('oc-panel');
     if (!panel) { return; }
     var api = panel.getAttribute('data-api'), code = panel.getAttribute('data-code');
@@ -128,4 +136,5 @@
     }
 
     load();
+    }
 })();

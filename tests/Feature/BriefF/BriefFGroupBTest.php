@@ -200,11 +200,11 @@ final class BriefFGroupBTest extends TestCase
             ->update(['sold_quantity' => 7]);
 
         $this->get('/events/'.$event->public_code)->assertOk()
-            ->assertSee('৭টি বিক্রি হয়েছে · ৯৩টি বাকি')
-            ->assertSee('০টি বিক্রি হয়েছে · ৫০টি বাকি');
+            ->assertSee('7 sold · 93 left')
+            ->assertSee('0 sold · 50 left');
         $this->get('/events/'.$event->public_code.'/checkout')->assertOk()
-            ->assertSee('৭টি বিক্রি হয়েছে · ৯৩টি বাকি')
-            ->assertSee('০টি বিক্রি হয়েছে · ৫০টি বাকি');
+            ->assertSee('7 sold · 93 left')
+            ->assertSee('0 sold · 50 left'); // Brief K: English default
     }
 
     public function test_checkout_max_limit_names_the_binding_reason(): void
@@ -212,11 +212,11 @@ final class BriefFGroupBTest extends TestCase
         // Category limit binds: max_per_order 4, plenty left, platform cap 10.
         $byCategory = $this->publicEvent([['name' => 'General', 'price_minor' => 50000, 'max_per_order' => 4]]);
         $this->get('/events/'.$byCategory->public_code.'/checkout')->assertOk()
-            ->assertSee('এক অর্ডারে সর্বোচ্চ ৪টি (এই ক্যাটাগরির সীমা)');
+            ->assertSee('At most 4 per order (this category’s limit)');
         // Stock binds: only 3 left, category limit 10.
         $byStock = $this->publicEvent([['name' => 'General', 'price_minor' => 50000, 'total' => 3, 'max_per_order' => 10]]);
         $this->get('/events/'.$byStock->public_code.'/checkout')->assertOk()
-            ->assertSee('শুধু ৩টি বাকি, তাই এক অর্ডারে সর্বোচ্চ ৩টি');
+            ->assertSee('Only 3 left, so at most 3 per order');
     }
 
     public function test_checkout_shows_a_per_line_breakdown_not_just_a_total(): void
@@ -226,7 +226,7 @@ final class BriefFGroupBTest extends TestCase
         $this->assertStringContainsString('id="co-breakdown"', $html);
         $this->assertStringContainsString('id="co-lines"', $html);
         $this->assertStringContainsString('id="co-subtotal"', $html);
-        $this->assertStringContainsString('এর বাইরে আর কিছু দিতে হবে না।', $html);
+        $this->assertStringContainsString('Nothing extra to pay beyond this.', $html);
         $this->assertStringContainsString('id="co-total"', $html);
 
         $js = file_get_contents(public_path('marketplace-assets/guest.js'));
@@ -270,9 +270,9 @@ final class BriefFGroupBTest extends TestCase
         ]);
 
         $page = $this->get('/events/'.$event->public_code)->assertOk();
-        $page->assertSee('Goribss')->assertSee('Gone')->assertSee('টিকিট শেষ')
+        $page->assertSee('Goribss')->assertSee('Gone')->assertSee('Sold out')
             ->assertDontSee('VVIP')->assertDontSee('Super Goribs')
-            ->assertDontSee('বিক্রি বন্ধ')->assertDontSee('বিক্রি শুরু');
+            ->assertDontSee('Sales closed')->assertDontSee('Sales open');
 
         $api = collect($this->getJson('/api/events/'.$event->public_code.'/ticket-types')->assertOk()->json('data'))->pluck('name')->all();
         $this->assertSame(['Goribss', 'Gone'], $api);

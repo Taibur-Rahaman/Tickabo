@@ -29,7 +29,7 @@
     };
     $cta = fn (array $c): string => ! $c['buyable'] ? $x('card.details') : ($c['is_free'] ? $x('card.register') : $x('card.buy'));
     $faq = [];
-    foreach (range(1, 8) as $n) {
+    foreach ([1, 3, 2, 4, 5, 6, 7, 8] as $n) { // Brief K: logical order (what, buy, pay, organize)
         if ($has('faq.q'.$n) && $has('faq.a'.$n)) {
             $faq[] = $n;
         }
@@ -85,7 +85,8 @@
          bearer token. No token and no account data is ever in this HTML; the mount URL carries the page language. --}}
     <meta name="tickabo-api" content="/api">
     <meta name="tickabo-mount" content="{{ route('account.menu', ['lang' => app()->getLocale()], false) }}">
-    <script src="/panel-assets/session.js" defer></script>
+    {{-- Brief K: versioned like every other script here — .htaccess caches .js immutable for a year. --}}
+    <script src="/panel-assets/session.js?v={{ is_file(public_path('panel-assets/session.js')) ? filemtime(public_path('panel-assets/session.js')) : 0 }}" defer></script>
     <script src="/marketplace-assets/home.js?v={{ $assetVersion }}" defer></script>
 </head>
 <body class="page-home" data-texts="{{ json_encode($scriptTexts, JSON_UNESCAPED_UNICODE) }}">
@@ -116,11 +117,10 @@
             {{-- Phase 5 / Brief C: signed out, "log in" and "create account"; signed in, the customer's profile menu in
                  their place (home.js swaps them once session.js has mounted #accountMenu; it starts empty here). --}}
             <span class="auth-out" data-auth-out>
-                <a class="btn btn-ghost hide-sm" href="/account">{{ $x('nav.login') }}</a>
+                {{-- Brief K unified login: one Log in for every role; no staff-login link on customer pages. --}}
+                <a class="btn btn-ghost hide-sm" href="/login">{{ $x('nav.login') }}</a>
                 <a class="btn btn-purple" href="/organizers">{{ $x('nav.signup') }}</a>
             </span>
-            {{-- Brief E §4: ONE combined entry for admins and organizers; its page has an Admin side and an Organizer side. --}}
-            <a class="btn btn-ghost hide-sm portal-login" href="/login">{{ $x('nav.portal_login') }}</a>
             <div id="accountMenu" data-panel-part class="account-slot" hidden></div>
             {{-- A real menu: a native disclosure, so it opens with or without JavaScript. --}}
             <details class="menu" data-menu>
@@ -139,10 +139,9 @@
                             <a class="btn btn-ghost" href="{{ route('locale.switch', ['locale' => 'bn', 'next' => request()->getRequestUri()]) }}" data-locale-switch="bn" lang="bn">{{ $x('lang.to_bengali') }}</a>
                         @endif
                         <span class="auth-out" data-auth-out>
-                            <a class="btn btn-ghost" href="/account">{{ $x('nav.login') }}</a>
+                            <a class="btn btn-ghost" href="/login">{{ $x('nav.login') }}</a>
                             <a class="btn btn-purple" href="/organizers">{{ $x('nav.signup') }}</a>
                         </span>
-                        <a class="btn btn-ghost" href="/login">{{ $x('nav.portal_login') }}</a>
                     </div>
                 </nav>
             </details>
@@ -232,10 +231,10 @@
         @foreach ($slider as $si => $s)
             <div class="slide" data-slide id="slide-{{ $si }}" role="group" aria-roledescription="slide"
                  aria-label="{{ Display::digits($si + 1) }} / {{ Display::digits(count($slider)) }}" @if ($si > 0) hidden @endif>
-                <div class="f-img"><img src="{{ $s['artwork']['header'] ?: $site_artwork['header'] }}" alt="" loading="{{ $si === 0 ? 'eager' : 'lazy' }}"></div>
+                <div class="f-img"><a href="{{ $s['url'] }}" tabindex="-1" aria-hidden="true"><img src="{{ $s['artwork']['header'] ?: $site_artwork['header'] }}" alt="" loading="{{ $si === 0 ? 'eager' : 'lazy' }}"></a></div>
                 <div class="f-body">
                     @if ($has('featured.badge'))<span class="f-badge">{{ $x('featured.badge') }}</span>@endif
-                    <h3>{{ $s['title'] }}</h3>
+                    <h3><a class="card-link" href="{{ $s['url'] }}">{{ $s['title'] }}</a></h3>
                     <p class="f-sub">{{ $catLabel($s['category']) ?? $s['weekday'] }}</p>
                     <div class="f-meta">
                         <span>{!! $icon['cal'] !!}<span>{{ $s['date_long'] }}, {{ $s['time_text'] }}</span></span>
@@ -297,13 +296,13 @@
                     @if ($c['artwork']['promo'])
                         <img src="{{ $c['artwork']['promo'] }}" alt="" loading="lazy">
                     @else
-                        <span class="poster poster--{{ $c['poster'] }}" aria-hidden="true"><span>{{ $c['title'] }}</span></span>
+                        <span class="poster poster--{{ $c['poster'] }}" aria-hidden="true"></span>
                     @endif
                     <span class="date-badge"><b>{{ $c['badge_day'] }}</b><span>{{ $c['badge_month'] }}</span></span>
                 </div>
                 <div class="c-body">
                     @if ($catLabel($c['category']))<span class="c-cat">{{ $catLabel($c['category']) }}</span>@endif
-                    <h3 id="{{ $c['id'] }}-t">{{ $c['title'] }}</h3>
+                    <h3 id="{{ $c['id'] }}-t"><a class="card-link" href="{{ $c['url'] }}">{{ $c['title'] }}</a></h3>
                     <p class="c-when"><time datetime="{{ $c['datetime'] }}">{{ $c['date_text'] }}, {{ $c['time_text'] }}</time></p>
                     @if ($c['venue'])<p class="c-venue">{!! $icon['pin'] !!}{{ $c['venue'] }}</p>@endif
                     <div class="c-foot">
@@ -371,16 +370,16 @@
         <div class="cal-right" aria-live="polite">
             @foreach ($calendar['panels'] as $panel)
                 <div class="cal-day" data-panel="{{ $panel['key'] }}" @if ($panel['key'] !== $calendar['selected']) hidden @endif>
-                    <h3>{{ $panel['label'] }} <span class="cal-count">{{ Display::count(count($panel['events'])) }} {{ $x('calendar.count_word') }}</span></h3>
+                    <h3>{{ $panel['label'] }} <span class="cal-count">{{ Display::countEvents(count($panel['events'])) }}</span></h3>
                     @foreach ($panel['events'] as $c)
                         <div class="cal-ev" data-state="{{ $c['state'] }}">
                             @if ($c['artwork']['promo'])
-                                <img src="{{ $c['artwork']['promo'] }}" alt="" loading="lazy">
+                                <a href="{{ $c['url'] }}" tabindex="-1" aria-hidden="true"><img src="{{ $c['artwork']['promo'] }}" alt="" loading="lazy"></a>
                             @else
                                 <span class="mini-poster poster--{{ $c['poster'] }}" aria-hidden="true"></span>
                             @endif
                             <div class="e-info">
-                                <b>{{ $c['title'] }}</b>
+                                <b><a class="card-link" href="{{ $c['url'] }}">{{ $c['title'] }}</a></b>
                                 <span>{{ $c['time_text'] }}@if ($c['venue']) · {{ $c['venue'] }}@endif</span>
                                 <span class="e-links">
                                     <a href="{{ $c['ics_url'] }}" download>{{ $x('calendar.ics') }}</a>
@@ -405,7 +404,7 @@
 </section>
 
 {{-- Brief E §4: the organizer/admin sign-in and artwork-upload block that sat here is gone. Admins and organizers
-     sign in from the header ("Admin / Organizer Login"); an event's pictures are uploaded in the organizer's event
+     sign in from the header (the unified Log in); an event's pictures are uploaded in the organizer's event
      page (Advanced settings), the site's pictures in the admin home page editor. --}}
 
 {{-- ---------- FAQ (answers are visible without JavaScript; the script turns them into an accordion) ---------- --}}
@@ -444,7 +443,6 @@
             @if ($has('organizer.card_text'))<p>{{ $x('organizer.card_text') }}</p>@endif
             {{-- Brief E §10: no picture-size list here (owner: image-size options removed). --}}
             <a class="btn btn-purple" href="/organizers">{{ $x('organizer.cta') }}</a>
-            <a class="btn btn-ghost" href="/login?side=organizer">{{ $x('nav.portal_login') }}</a>
         </div>
     </div>
 </section>
@@ -485,15 +483,15 @@
                 <h4>{{ $x('footer.help_title') }}</h4>
                 <ul class="foot-links">
                     @if ($has('footer.help_faq'))<li><a href="/#faq">{{ $x('footer.help_faq') }}</a></li>@endif
-                    @if ($has('footer.help_contact'))<li><a href="/#faq">{{ $x('footer.help_contact') }}</a></li>@endif
-                    @if ($has('footer.help_support'))<li><a href="/#faq">{{ $x('footer.help_support') }}</a></li>@endif
+                    {{-- Brief K lane 5: the Contact/Support links only scrolled to the FAQ and no
+                         contact/support destination exists, so they are removed rather than dead. --}}
                 </ul>
             </div>
             <div id="newsletter">
                 <h4>{{ $x('footer.news_title') }}</h4>
                 <form class="news-form" method="post" action="/api/newsletter/subscribe" data-newsletter>
                     <input type="email" name="email" id="newsEmail" required maxlength="254" autocomplete="email" placeholder="{{ $x('footer.news_placeholder') }}" aria-label="{{ $x('footer.news_label') }}">
-                    <button class="btn btn-purple" type="submit" aria-label="{{ $x('footer.news_button_label') }}"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m22 2-11 11M22 2l-7 20-4-9-9-4 20-7Z"/></svg></button>
+                    <button class="btn btn-purple" type="submit"><span>{{ $x('footer.news_button_label') }}</span><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m22 2-11 11M22 2l-7 20-4-9-9-4 20-7Z"/></svg></button>
                 </form>
                 <p class="news-note" data-newsletter-note role="status">{{ match ($newsletter) {
                     'subscribed' => $x('footer.news_ok'),

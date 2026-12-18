@@ -59,23 +59,40 @@ const row = (k) => { const db = databases['tickabo-session']; const r = db && db
 // ------------------------------------------------------------------ fake server
 const calls = [];
 let revoked = false;
+let shellOnce = false; // Brief K: the next mount answers with the anonymous shell although the token is valid
+const validTokens = new Set([input.login.token]);
 let forbiddenPath = input.forbidden || null;
 function pageFor(path) { return input.pages.find((p) => p.path === path); }
+const bearer = (auth) => (auth.startsWith('Bearer ') ? auth.slice(7) : '');
 
 global.fetch = async (url, opts) => {
     opts = opts || {};
     const headers = opts.headers || {};
     const method = opts.method || 'GET';
     const auth = headers.Authorization || '';
-    calls.push({ method, url: String(url), auth: auth ? auth.replace(/^Bearer .+$/, 'Bearer <token>') : '', bearerOk: auth === 'Bearer ' + input.login.token, mount: headers['X-Tickabo-Panel'] === 'mount', credentials: opts.credentials || null });
+    calls.push({ method, url: String(url), auth: auth ? auth.replace(/^Bearer .+$/, 'Bearer <token>') : '', bearerOk: validTokens.has(bearer(auth)), mount: headers['X-Tickabo-Panel'] === 'mount', credentials: opts.credentials || null });
     if (method === 'POST' && url === input.api + '/auth/logout') {
-        if (auth === 'Bearer ' + input.login.token) revoked = true;
+        if (bearer(auth) === input.login.token) revoked = true;
+        validTokens.delete(bearer(auth));
         return { status: 200, ok: true, text: async () => '{}', json: async () => ({}) };
+    }
+    // Brief K: the token check behind a shell mount answer, and the sliding-expiry refresh.
+    if (method === 'GET' && url === input.api + '/auth/me') {
+        const ok = validTokens.has(bearer(auth));
+        return { status: ok ? 200 : 401, ok, text: async () => '{}', json: async () => ({}) };
+    }
+    if (method === 'POST' && url === input.api + '/auth/portal') {
+        if (!validTokens.has(bearer(auth))) return { status: 401, ok: false, text: async () => '{}', json: async () => ({}) };
+        validTokens.add('refreshed-token');
+        const body = JSON.parse(opts.body || '{}');
+        const data = { token: 'refreshed-token', expires_at: new Date(Date.now() + 12 * 3600 * 1000).toISOString(), portal: body.portal };
+        return { status: 200, ok: true, text: async () => JSON.stringify(data), json: async () => data };
     }
     const page = pageFor(String(url).replace(/^https?:\/\/[^/]+/, '')); // same-origin absolute URL = its path
     if (!page) return { status: 404, ok: false, text: async () => '' };
     if (forbiddenPath === page.path && auth) return { status: 403, ok: false, text: async () => '{"message":"Forbidden."}' };
-    const valid = auth === 'Bearer ' + input.login.token && !revoked;
+    if (shellOnce && auth) { shellOnce = false; return { status: 200, ok: true, text: async () => page.shell }; }
+    const valid = validTokens.has(bearer(auth));
     return { status: 200, ok: true, text: async () => (valid ? page.signed : page.shell) };
 };
 
@@ -214,12 +231,33 @@ const TK = input.tokenKey || 'token';
 
     // 9. An expired sign-in is dropped at load without asking the server.
     revoked = false;
+    validTokens.add(input.login.token);
     page = load(first);
-    await page.S.adopt({ token: input.login.token, expires_at: '2000-01-01T00:00:00+00:00' });
+    await page.S.adopt({ token: input.login.token, expires_at: '2000-01-01T00:00:00+00:00', portal: input.login.portal });
     const n = calls.length;
     page = load(first);
     r = await page.S.resume();
     steps.push({ step: 'expired', token: r.token, calls: calls.length - n, stored: !!row(TK) });
+
+    // 10. Brief K: a mount answered with the anonymous shell (a cache/proxy served it without the
+    //     Authorization header) must NOT delete a sign-in the API still accepts.
+    page = load(first);
+    await page.S.adopt(input.login);
+    shellOnce = true;
+    page = load(first);
+    r = await page.S.resume();
+    steps.push({ step: 'shell-answer', status: r.status, sameToken: r.token === input.login.token, stored: !!row(TK) });
+    page = load(first);
+    r = await page.S.resume();
+    steps.push({ step: 'shell-answer-retry', status: r.status, sameToken: r.token === input.login.token, filled: filled(page.doc) });
+
+    // 11. Brief K: a sign-in with less than half its life left is refreshed on resume (same portal),
+    //     the old token revoked, and the panel mounts on the fresh token.
+    page = load(first);
+    await page.S.adopt({ token: input.login.token, expires_at: new Date(Date.now() + 3600 * 1000).toISOString(), portal: input.login.portal });
+    page = load(first);
+    r = await page.S.resume();
+    steps.push({ step: 'refresh', status: r.status, refreshed: r.token === 'refreshed-token', stored: !!row(TK), exp: row(TK) ? row(TK).exp : null, oldRevoked: !validTokens.has(input.login.token), filled: filled(page.doc) });
 
     process.stdout.write(JSON.stringify({ steps, calls, storage, cookie: cookieTouched }));
 })().catch((e) => { process.stderr.write(String((e && e.stack) || e)); process.exit(1); });

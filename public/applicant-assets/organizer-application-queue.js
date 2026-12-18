@@ -299,7 +299,7 @@
     document.addEventListener('DOMContentLoaded', () => {
         $('loginForm').addEventListener('submit', login);
         $('logoutBtn').addEventListener('click', logout);
-        if (window.TickaboSession) TickaboSession.start(enter, signedOut);
+        if (typeof TickaboSession !== 'undefined') TickaboSession.start(enter, signedOut);
         else signedOut('');
     });
 })();

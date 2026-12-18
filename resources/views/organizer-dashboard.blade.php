@@ -28,10 +28,10 @@
     @if ($eventId)
         <meta name="tickabo-event-id" content="{{ $eventId }}">
     @endif
-    <link rel="stylesheet" href="/panel-assets/console.css">
-    <link rel="stylesheet" href="/organizer-assets/dashboard.css">
-    <link rel="stylesheet" href="/panel-assets/nav.css">
-    <script src="/panel-assets/nav.js" defer></script>
+    <link rel="stylesheet" href="/panel-assets/console.css?v={{ $assetVersion }}">
+    <link rel="stylesheet" href="/organizer-assets/dashboard.css?v={{ $assetVersion }}">
+    <link rel="stylesheet" href="/panel-assets/nav.css?v={{ $assetVersion }}">
+    <script src="/panel-assets/nav.js?v={{ $assetVersion }}" defer></script>
     <script src="/organizer-assets/dashboard.js?v={{ $assetVersion }}" defer></script>
     @include('partials.theme')
 </head>
@@ -62,7 +62,7 @@
     <section id="view-login" class="narrow">
         <h1>Run your events from one place.</h1>
         <p class="lead muted">Sign in with your organizer account.</p>
-        <form id="loginForm" class="card stack" autocomplete="on">
+        <form id="loginForm" class="stack" autocomplete="on">
             <label>Email <input id="loginEmail" class="input" type="email" autocomplete="username" required></label>
             <label>Password <input id="loginPassword" class="input" type="password" autocomplete="current-password" required></label>
             <button class="btn primary" type="submit">Sign in</button>
@@ -492,6 +492,19 @@
              visible — the create-form hint says "you can add it later from the event page", and inside
              the folded details it could not be found. Stacked (class "card", not "card inline") so the
              4-row textarea, button and hint are not squeezed into one flex row. --}}
+        {{-- Brief K: event edit. Title, venue and dates were only settable at creation — the PATCH
+             endpoint always accepted them, but no form sent them, so "edit the event" was impossible.
+             Only changed fields are sent; the server still refuses title/date changes after sales. --}}
+        <form id="eventEditForm" class="card grid" autocomplete="off">
+            <h3 class="span">Edit event</h3>
+            <label class="span">Event name <input id="evEditTitle" class="input" type="text" maxlength="200" required></label>
+            <label>Starts <input id="evEditStarts" class="input" type="datetime-local" required></label>
+            <label>Ends <input id="evEditEnds" class="input" type="datetime-local" required></label>
+            <label class="span">Venue <input id="evEditVenue" class="input" type="text" maxlength="200" placeholder="e.g. Bangabandhu International Conference Center, Dhaka"></label>
+            <p class="muted small span">After tickets are sold, only the venue (and the description and category) can still change.</p>
+            <div class="actions span"><button class="btn primary" type="submit">Save event</button></div>
+        </form>
+
         <form id="descriptionForm" class="card" autocomplete="off">
             <label>Event description (optional)
                 <textarea id="evDescription" class="input" rows="4" maxlength="5000" placeholder="e.g. Three days of winter music — gates open at 5pm."></textarea>

@@ -161,7 +161,7 @@ class HI2SignupMessagingTest extends TestCase
         $js = (string) file_get_contents(public_path('marketplace-assets/organizers.js'));
         $this->assertStringContainsString('reply.json.message', $js);
         $html = $this->get('/organizers')->assertOk()->getContent();
-        $this->assertStringContainsString('আগেই অ্যাকাউন্ট খোলা হয়েছে', $html);
-        $this->assertStringContainsString('সাইন ইন করুন অথবা পাসওয়ার্ড রিসেট করুন', $html);
+        $this->assertStringContainsString('An account has already been opened with this email', $html); // Brief K: English default
+        $this->assertStringContainsString('sign in or reset the password', $html);
     }
 }

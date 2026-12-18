@@ -562,7 +562,7 @@
         const found = [];
         if (!isSample()) {
             Object.entries(S.data.class_designs || {}).forEach(([cls, e]) => { if (e.theme === 'custom') found.push(Object.assign({ label: 'Saved for ' + cls }, e)); });
-            if (S.data.theme && S.data.theme.key === 'custom') found.push({ label: 'Event theme', primary: S.data.theme.primary, accent: S.data.theme.accent, layout: S.data.theme.layout, border: S.data.theme.border, grid_bg: S.data.theme.grid_bg, terms_bg: S.data.theme.terms_bg, pill_bg: S.data.theme.pill_bg, page_bg: S.data.theme.page_bg, wash_ink: S.data.theme.wash_ink, head_bg: S.data.theme.head_bg, card_ink: S.data.theme.card_ink, terms_ink: S.data.theme.terms_ink });
+            if (S.data.theme && S.data.theme.key === 'custom') found.push({ label: 'Event theme', primary: S.data.theme.primary, accent: S.data.theme.accent, layout: S.data.theme.layout, border: S.data.theme.border, grid_bg: S.data.theme.grid_bg, terms_bg: S.data.theme.terms_bg, pill_bg: S.data.theme.pill_bg, page_bg: S.data.theme.page_bg, wash_ink: S.data.theme.wash_ink, head_bg: S.data.theme.head_bg, card_ink: S.data.theme.card_ink, terms_ink: S.data.theme.terms_ink, accent2: S.data.theme.accent2 || S.data.theme.strip_to });
         }
         S.customs.forEach((c) => found.push(c));
         return found;
@@ -986,7 +986,13 @@
         const can = !isSample() && S.data && S.data.can_edit_terms;
         setHidden('termsBox', !can);
         setHidden('advTerms', !can);
-        if (can) setVal('termsText', S.data.terms || '');
+        // Brief K: a re-render (category switch, preview reload) must not wipe terms the admin
+        // has typed but not saved yet — only refill when the box still holds the stored text.
+        const box = $('termsText');
+        if (can && box && (box.dataset.stored === undefined || box.value === box.dataset.stored)) {
+            box.value = S.data.terms || '';
+        }
+        if (box) box.dataset.stored = (S.data && S.data.terms) || '';
     }
 
     async function saveTerms() {
@@ -1043,10 +1049,12 @@
 
     // 05 · Save template: the design goes to the category being edited only; other categories keep theirs.
     async function saveForCategory() {
+        if (S.saving) return; // Brief K: a double click must not save twice
         if (isSample()) { setEditing(false); await loadPreview(); banner('Sample Fest is not stored — pick one of your events to save a design.', 'ok'); return; }
         // Brief G item 3 (DECISION-5): an organizer never saves — the button is hidden + disabled
         // in the blade and the server PUT is 403 + audit; refuse here too so no call is even made.
         if (AREA === 'organizer') { setEditing(false); await loadPreview(); banner('Only the Tickabo team can save a ticket design. Your changes previewed here only.', 'ok'); return; }
+        S.saving = true;
         banner('');
         // Brief I: the header lines typed in Ticket info are part of what the preview shows, so Save
         // stores them too (admin only; the same PUT the API has had since Brief H) — what was previewed
@@ -1054,11 +1062,11 @@
         const lines = { season_line: S.info.season || '', tagline: S.info.tagline || '', artists_line: S.info.artists || '' };
         const saveLines = S.data && S.data.can_edit_header_lines && linesChanged();
         const r = await api(base(), { method: 'PUT', body: saveBody() });
-        if (handleError(r)) return;
+        if (handleError(r)) { S.saving = false; return; }
         S.data = r.data.data || {};
         if (saveLines) {
             const h = await api('/admin/events/' + S.event + '/ticket-header-lines', { method: 'PUT', body: lines });
-            if (handleError(h)) return;
+            if (handleError(h)) { S.saving = false; return; }
             S.data = h.data.data || S.data;
         }
         S.draft = savedDesign(S.cls);
@@ -1066,6 +1074,7 @@
         setEditing(false);
         render();
         await loadPreview();
+        S.saving = false;
         banner('Saved for ' + S.cls + '. Tickets sold from now on use this design.', 'ok');
     }
 
@@ -1281,8 +1290,10 @@
         });
         on('fullPreviewBtn', 'click', () => openModal(false));
         on('printBtn', 'click', printPreview);
-        on('printNowBtn', 'click', printNow);
-        on('printCloseBtn', 'click', () => { setHidden('printModal', true); });
+        const printNowBtn = $('printNowBtn');
+        if (printNowBtn && !printNowBtn.dataset.wired) { printNowBtn.dataset.wired = '1'; printNowBtn.addEventListener('click', printNow); }
+        const printCloseBtn = $('printCloseBtn');
+        if (printCloseBtn && !printCloseBtn.dataset.wired) { printCloseBtn.dataset.wired = '1'; printCloseBtn.addEventListener('click', () => { setHidden('printModal', true); }); }
         on('saveDesignBtn', 'click', saveForCategory);
         on('saveDesignBottom', 'click', saveForCategory); // Brief H-A1: the bottom Save does the same save as §05.
         on('copyCfgBtn', 'click', copyConfig);

@@ -170,7 +170,7 @@ class PostPaymentRedirectTest extends TestCase
 
         // The checkout page itself carries the failure message — the customer is told to try again.
         $this->get('/events/'.$event->public_code.'/checkout?payment=failed')->assertOk()
-            ->assertSee('পেমেন্ট সম্পন্ন হয়নি');
+            ->assertSee('payment did not complete');
     }
 
     public function test_repeated_failed_callback_still_redirects_to_checkout(): void
@@ -235,8 +235,8 @@ class PostPaymentRedirectTest extends TestCase
         // The checkout page tells the customer the payment could not be verified — and, because
         // the money may still have been taken, NOT to pay again before checking the lookup.
         $this->get('/events/'.$event->public_code.'/checkout?payment=unverified')->assertOk()
-            ->assertSee('পেমেন্ট যাচাই করা যায়নি')
-            ->assertSee('আবার পেমেন্ট করবেন না');
+            ->assertSee('payment could not be verified')
+            ->assertSee('do not pay again');
     }
 
     public function test_verification_fail_get_without_a_known_order_redirects_to_lookup(): void
@@ -247,7 +247,7 @@ class PostPaymentRedirectTest extends TestCase
         $this->assertRedirectTo($res, self::ORIGIN.'/tickets/lookup?payment=unverified');
 
         $this->get('/tickets/lookup?payment=unverified')->assertOk()
-            ->assertSee('পেমেন্ট যাচাই করা যায়নি');
+            ->assertSee('payment could not be verified');
     }
 
     public function test_unknown_driver_get_redirects_not_json(): void
@@ -284,9 +284,9 @@ class PostPaymentRedirectTest extends TestCase
         [$event, , $type] = $this->publishedEvent(capacity: 5);
         // A made-up ?payment= value is never echoed back as a message.
         $this->get('/events/'.$event->public_code.'/checkout?payment=<script>alert(1)</script>')->assertOk()
-            ->assertDontSee('পেমেন্ট সম্পন্ন হয়নি')
+            ->assertDontSee('payment did not complete')
             ->assertDontSee('<script>alert(1)</script>', false);
-        $this->get('/tickets/lookup?payment=paid')->assertOk()->assertSee('পেমেন্ট সম্পন্ন হয়েছে');
-        $this->get('/tickets/lookup?payment=bogus')->assertOk()->assertDontSee('পেমেন্ট সম্পন্ন হয়েছে');
+        $this->get('/tickets/lookup?payment=paid')->assertOk()->assertSee('Payment complete');
+        $this->get('/tickets/lookup?payment=bogus')->assertOk()->assertDontSee('Payment complete');
     }
 }

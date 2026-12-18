@@ -46,7 +46,7 @@ final class CustomerAccount
     ];
 
     private const TICKET_STATUS = [
-        Ticket::STATUS_ISSUED => 'Entry pending',
+        Ticket::STATUS_ISSUED => 'Valid — not used yet',
         Ticket::STATUS_CONSUMED => 'Used',
         Ticket::STATUS_REFUNDED => 'Refunded',
         Ticket::STATUS_CANCELLED => 'Cancelled',
@@ -84,6 +84,9 @@ final class CustomerAccount
             'tickets_count' => Ticket::query()->where('holder_user_id', $user->id)->count(),
             // Brief F point 21: the customer's own failed/succeeded payment counts (from /api/auth/me's profile).
             'payments_failed' => (int) ($me['payments']['failed'] ?? 0),
+            // Brief K: "Payments succeeded 0" beside 5 paid orders read as a bug — free/complimentary
+            // orders have no payment row. The stat the customer reconciles against is paid orders.
+            'paid_orders_count' => Order::query()->where('user_id', $user->id)->where('status', Order::STATUS_PAID)->count(),
             'payments_succeeded' => (int) ($me['payments']['succeeded'] ?? 0),
         ];
     }
@@ -111,11 +114,15 @@ final class CustomerAccount
             ->groupBy('order_id')->selectRaw('order_id, SUM(quantity) as qty')->pluck('qty', 'order_id');
         $issued = Ticket::query()->whereIn('order_id', $ids)
             ->groupBy('order_id')->selectRaw('order_id, COUNT(*) as n')->pluck('n', 'order_id');
+        // Brief K: the PDF link is only offered when a ticket can actually be downloaded —
+        // a paid order whose tickets are all used/refunded answered 422 behind a live-looking button.
+        $usable = Ticket::query()->whereIn('order_id', $ids)->where('status', Ticket::STATUS_ISSUED)
+            ->groupBy('order_id')->selectRaw('order_id, COUNT(*) as n')->pluck('n', 'order_id');
         // Oldest to newest, keyed by order: the last one per order wins, i.e. its latest payment.
         $payments = Payment::query()->whereIn('order_id', $ids)->orderBy('created_at')->orderBy('id')
             ->get(['order_id', 'provider', 'status'])->keyBy('order_id');
 
-        return $orders->map(function (Order $o) use ($events, $quantities, $issued, $payments): array {
+        return $orders->map(function (Order $o) use ($events, $quantities, $issued, $usable, $payments): array {
             $event = $events[$o->event_id] ?? null;
             $payment = $payments[$o->id] ?? null;
             $total = (int) $o->total_minor;
@@ -133,7 +140,7 @@ final class CustomerAccount
                 'total' => number_format($total / 100, 2).' '.$o->currency,
                 // Portal QA #10 / PATCH-04: the same short-lived signed link GET /api/orders hands out, so the
                 // plain anchor downloads (a browser sends no bearer token). Paid account orders only.
-                'pdf_url' => $o->status === Order::STATUS_PAID
+                'pdf_url' => $o->status === Order::STATUS_PAID && (int) ($usable[$o->id] ?? 0) > 0
                     ? url(URL::temporarySignedRoute('orders.tickets.pdf.signed', now()->addHours(2), ['code' => $o->public_code], absolute: false))
                     : null,
                 'created_at' => $o->created_at?->toIso8601String(),
@@ -160,22 +167,39 @@ final class CustomerAccount
             $gateNames[$r->event_id] ??= $this->gates->gateNamesByTicketType($r->event_id);
             $tz = $r->event_timezone ?: self::DISPLAY_TZ;
             $starts = $r->event_starts_at !== null ? Carbon::parse($r->event_starts_at) : null;
+            $over = self::isOver($r, $now);
+            // Entry stays possible until ends_at + grace (OD-032): only then is it "ended".
+            $cutoff = $r->event_ends_at !== null
+                ? Carbon::parse($r->event_ends_at)->addMinutes(max(0, (int) ($r->event_grace ?? 120)))
+                : ($r->event_starts_at !== null ? Carbon::parse($r->event_starts_at) : null);
+            $closed = $cutoff !== null && $now->gt($cutoff);
             $row = [
                 'code' => $r->public_code,
-                'status' => $r->status,
-                'status_label' => self::TICKET_STATUS[$r->status] ?? ucfirst((string) $r->status),
-                'usable' => $r->status === Ticket::STATUS_ISSUED,
+                'status' => $closed && $r->status === Ticket::STATUS_ISSUED ? 'ended' : $r->status,
+                // Brief K: a past event's unused ticket is not "entry pending" and shows no QR.
+                'status_label' => $closed && $r->status === Ticket::STATUS_ISSUED
+                    ? 'Event ended'
+                    : (self::TICKET_STATUS[$r->status] ?? ucfirst((string) $r->status)),
+                'usable' => $r->status === Ticket::STATUS_ISSUED && ! $closed,
+                // Brief K: each usable ticket carries its own signed PDF link (Brief J ticket-files
+                // route), so My Tickets downloads that ticket directly — not only via Order history.
+                'pdf_url' => $r->status === Ticket::STATUS_ISSUED && ! $closed && $r->order_status === Order::STATUS_PAID
+                    ? url(URL::temporarySignedRoute('ticket-files.ticket', now()->addHours(2), ['code' => $r->public_code], absolute: false))
+                    : null,
                 'ticket_type' => $r->ticket_type,
                 'order_code' => $r->order_code,
                 'gate' => $gateNames[$r->event_id][$r->ticket_type_id] ?? null,
                 'event' => [
+                    'code' => $r->event_code,
                     'title' => $r->event_title,
+                    'day' => $starts?->copy()->setTimezone($tz)->format('j'),
+                    'month' => $starts?->copy()->setTimezone($tz)->format('M'),
                     'venue' => $r->event_venue,
                     'starts_at' => $starts?->toIso8601ZuluString(),
                     'date' => $starts?->copy()->setTimezone($tz)->format('D, j M Y · g:i A'),
                 ],
             ];
-            if (self::isOver($r, $now)) {
+            if ($over) {
                 $past[] = $row + ['_sort' => $starts?->getTimestamp() ?? 0];
             } else {
                 $upcoming[] = $row + ['_sort' => $starts?->getTimestamp() ?? PHP_INT_MAX];
@@ -233,8 +257,8 @@ final class CustomerAccount
             ->join('orders as o', 'o.id', '=', 't.order_id')
             ->where('t.holder_user_id', $user->id)
             ->select(['t.public_code', 't.status', 't.event_id', 't.ticket_type_id',
-                'e.title as event_title', 'e.venue as event_venue', 'e.starts_at as event_starts_at', 'e.ends_at as event_ends_at',
-                'e.timezone as event_timezone', 'tt.name as ticket_type', 'o.public_code as order_code'])
+                'e.public_code as event_code', 'e.title as event_title', 'e.venue as event_venue', 'e.starts_at as event_starts_at', 'e.ends_at as event_ends_at',
+                'e.timezone as event_timezone', 'e.validation_grace_minutes as event_grace', 'tt.name as ticket_type', 'o.public_code as order_code', 'o.status as order_status'])
             ->orderBy('e.starts_at')->orderByDesc('o.created_at')->orderByDesc('o.id')->orderBy('t.sequence')->orderBy('t.id')
             ->get()->all();
     }

@@ -33,7 +33,7 @@ final class AuthController
             'email' => ['required', 'string', 'email', 'max:255'],
             'password' => ['required', 'string', 'max:255'],
             'token_name' => ['nullable', 'string', 'max:100'],
-            'portal' => ['nullable', 'string', 'in:'.implode(',', Portal::ALL)],
+            'portal' => ['nullable', 'string', 'in:'.implode(',', [...Portal::ALL, Portal::UNIFIED])],
         ]);
         $portal = $data['portal'] ?? Portal::CUSTOMER;
 
@@ -45,6 +45,13 @@ final class AuthController
             $this->audit->record('auth.login', 'failure', $user?->id, 'user', $user?->id, ['reason' => ! $user || ! $valid ? 'bad_credentials' : 'inactive']);
 
             return response()->json(['message' => 'Invalid credentials.'], 401);
+        }
+
+        // Brief K unified login: no side to pick — detect the role, land on the highest panel.
+        $eligible = null;
+        if ($portal === Portal::UNIFIED) {
+            $eligible = Portal::eligible($user, $this->access);
+            $portal = $eligible[0] ?? Portal::CUSTOMER;
         }
 
         if (! Portal::accountMayEnter($user, $portal, $this->access)) {
@@ -66,6 +73,9 @@ final class AuthController
             'token' => $token->plainTextToken,
             'expires_at' => $token->accessToken->expires_at?->toIso8601String(),
             'portal' => $portal,
+            // Brief K: on a unified sign-in, every portal this account may enter (the page seeds
+            // the others via POST /api/auth/portal, so Studio/panels share the one sign-in).
+            ...($eligible !== null ? ['portals' => $eligible] : []),
             // Where this portal starts. Sent only after a successful sign-in, so no page carries the panel addresses.
             'home' => match ($portal) {
                 Portal::ADMIN => '/admin',

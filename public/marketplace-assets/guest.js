@@ -7,10 +7,15 @@
 (function () {
     'use strict';
 
+    /* Brief K lane 5: messages follow the page language (<html lang>, English by default,
+       বাংলা after the switch) instead of always rendering Bengali on an English page. */
+    var BN = document.documentElement.lang === 'bn';
+    function t(en, bnText) { return BN ? bnText : en; }
+
     var DIGITS = ['০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯'];
     var LAST_ORDER = 'tickabo.guest.lastOrder'; // the public order code only, to prefill the lookup page
 
-    function bn(value) { return String(value).replace(/[0-9]/g, function (d) { return DIGITS[+d]; }); }
+    function bn(value) { return BN ? String(value).replace(/[0-9]/g, function (d) { return DIGITS[+d]; }) : String(value); }
 
     /* Same output as App\Modules\Marketplace\Support\Bangla::taka (Bangladeshi grouping, paisa only when present). */
     function taka(minor) {
@@ -60,7 +65,9 @@
         return true;
     }
 
-    var TICKET_STATUS = { consumed: 'ব্যবহার হয়ে গেছে', refunded: 'টাকা ফেরত দেওয়া হয়েছে', cancelled: 'বাতিল', revoked: 'বাতিল' };
+    var TICKET_STATUS = BN
+        ? { consumed: 'ব্যবহার হয়ে গেছে', refunded: 'টাকা ফেরত দেওয়া হয়েছে', cancelled: 'বাতিল', revoked: 'বাতিল' }
+        : { consumed: 'Used', refunded: 'Refunded', cancelled: 'Cancelled', revoked: 'Cancelled' };
 
     /* One row per ticket: public code, ticket type, and a PDF link when the server issued one. Text only via textContent. */
     function renderTickets(list, tickets) {
@@ -73,7 +80,7 @@
             info.appendChild(code); info.appendChild(type); li.appendChild(info);
             if (t.pdf_url) {
                 var a = document.createElement('a');
-                a.className = 'btn btn--buy'; a.href = t.pdf_url; a.rel = 'noopener'; a.textContent = 'PDF টিকিট নামান';
+                a.className = 'btn btn--buy'; a.href = t.pdf_url; a.rel = 'noopener'; a.textContent = t('Download ticket PDF', 'PDF টিকিট নামান');
                 li.appendChild(a);
             } else if (TICKET_STATUS[t.status]) {
                 var note = document.createElement('span');
@@ -130,8 +137,9 @@
                 if (!input) { return; }
                 var max = parseInt(row.getAttribute('data-max'), 10) || 0, n = Math.min(count(row), max);
                 if (String(n) !== input.value) { input.value = n; }
-                row.querySelector('[data-step="-1"]').disabled = n <= 0;
-                row.querySelector('[data-step="1"]').disabled = n >= max;
+                var minus = row.querySelector('[data-step="-1"]'), plus = row.querySelector('[data-step="1"]');
+                if (minus) { minus.disabled = n <= 0; }
+                if (plus) { plus.disabled = n >= max; }
                 total += n * (parseInt(row.getAttribute('data-price'), 10) || 0);
                 any = any || n > 0;
             });
@@ -156,20 +164,20 @@
 
         function fail(res) {
             var errors = (res.json && res.json.errors) || {}, shown = false;
-            if (errors['buyer.name']) { shown = fieldError(form, 'buyer.name', 'আপনার নাম লিখুন (অন্তত দুই অক্ষর)।') || shown; }
-            if (errors['buyer.phone']) { shown = fieldError(form, 'buyer.phone', 'সঠিক মোবাইল নম্বর লিখুন, যেমন 01712345678।') || shown; }
-            if (errors['buyer.email']) { shown = fieldError(form, 'buyer.email', 'সঠিক ইমেইল ঠিকানা লিখুন।') || shown; }
+            if (errors['buyer.name']) { shown = fieldError(form, 'buyer.name', t('Enter your name (at least two characters).', 'আপনার নাম লিখুন (অন্তত দুই অক্ষর)।')) || shown; }
+            if (errors['buyer.phone']) { shown = fieldError(form, 'buyer.phone', t('Enter a valid mobile number, e.g. 01712345678.', 'সঠিক মোবাইল নম্বর লিখুন, যেমন 01712345678।')) || shown; }
+            if (errors['buyer.email']) { shown = fieldError(form, 'buyer.email', t('Enter a valid email address.', 'সঠিক ইমেইল ঠিকানা লিখুন।')) || shown; }
             var text = '';
             if (res.status === 409) {
-                text = 'এতগুলো টিকিট আর নেই, অথবা টিকিটের দাম বা নিয়ম এইমাত্র বদলেছে। পাতাটি নতুন করে খুলে আবার চেষ্টা করুন।';
+                text = t('That many tickets are no longer available, or the price or rules just changed. Reload the page and try again.', 'এতগুলো টিকিট আর নেই, অথবা টিকিটের দাম বা নিয়ম এইমাত্র বদলেছে। পাতাটি নতুন করে খুলে আবার চেষ্টা করুন।');
             } else if (res.status === 429) {
-                text = 'অল্প সময়ে অনেকবার চেষ্টা হয়েছে। এক মিনিট পরে আবার চেষ্টা করুন।';
+                text = t('Too many attempts in a short time. Try again in a minute.', 'অল্প সময়ে অনেকবার চেষ্টা হয়েছে। এক মিনিট পরে আবার চেষ্টা করুন।');
             } else if (res.status === 503) {
-                text = 'পেমেন্ট সেবা এখন সাড়া দিচ্ছে না। একটু পরে আবার চেষ্টা করুন।';
+                text = t('The payment service is not responding right now. Try again shortly.', 'পেমেন্ট সেবা এখন সাড়া দিচ্ছে না। একটু পরে আবার চেষ্টা করুন।');
             } else if (errors.gateway) {
-                text = 'এই ইভেন্টে এখন অনলাইন পেমেন্ট নেওয়া যাচ্ছে না।';
+                text = t('Online payment cannot be taken for this event right now.', 'এই ইভেন্টে এখন অনলাইন পেমেন্ট নেওয়া যাচ্ছে না।');
             } else if (errors.items || errors.idempotency_key || !shown) {
-                text = 'অর্ডারটি নেওয়া গেল না। টিকিটের সংখ্যা দেখে আবার চেষ্টা করুন।';
+                text = t('The order could not be placed. Check the ticket quantities and try again.', 'অর্ডারটি নেওয়া গেল না। টিকিটের সংখ্যা দেখে আবার চেষ্টা করুন।');
             }
             if (text) {
                 show(alertBox, text);
@@ -194,19 +202,19 @@
             document.getElementById('co-done-code').textContent = order.public_code;
             hide(form); show(done);
             if (redirect) {
-                title.textContent = 'অর্ডার তৈরি হয়েছে';
-                text.textContent = 'আপনাকে পেমেন্টের পাতায় নেওয়া হচ্ছে। পেমেন্ট নিশ্চিত হলেই টিকিটের PDF সরাসরি নামাতে পারবেন, ইমেইলেও যাবে।';
+                title.textContent = t('Order created', 'অর্ডার তৈরি হয়েছে');
+                text.textContent = t('Taking you to the payment page. Once payment is confirmed you can download the ticket PDFs directly; they also go to your email.', 'আপনাকে পেমেন্টের পাতায় নেওয়া হচ্ছে। পেমেন্ট নিশ্চিত হলেই টিকিটের PDF সরাসরি নামাতে পারবেন, ইমেইলেও যাবে।');
                 pay.href = redirect; show(pay);
                 window.setTimeout(function () { window.location.assign(redirect); }, 2500);
             } else if (order.complete_url) {
                 // A free order is already paid; any other order without a payment redirect is confirmed by the
                 // server. Either way the post-purchase page shows the tickets (and waits while it is confirmed).
-                title.textContent = order.status === 'paid' ? 'টিকিট নিশ্চিত হয়েছে' : 'অর্ডার তৈরি হয়েছে';
-                text.textContent = 'আপনার টিকিটের পাতা খোলা হচ্ছে।';
+                title.textContent = order.status === 'paid' ? t('Tickets confirmed', 'টিকিট নিশ্চিত হয়েছে') : t('Order created', 'অর্ডার তৈরি হয়েছে');
+                text.textContent = t('Opening your tickets page.', 'আপনার টিকিটের পাতা খোলা হচ্ছে।');
                 window.location.assign(order.complete_url);
             } else {
-                title.textContent = 'অর্ডার তৈরি হয়েছে';
-                text.textContent = 'পেমেন্ট নিশ্চিত হলে টিকিট আর QR কোড আপনার ইমেইলে যাবে।';
+                title.textContent = t('Order created', 'অর্ডার তৈরি হয়েছে');
+                text.textContent = t('Once payment is confirmed, the tickets and QR codes will go to your email.', 'পেমেন্ট নিশ্চিত হলে টিকিট আর QR কোড আপনার ইমেইলে যাবে।');
             }
             done.focus();
         }
@@ -227,20 +235,20 @@
             var signature = JSON.stringify([items, email.toLowerCase()]);
             if (signature !== keyFor) { key = newKey(); keyFor = signature; }
 
-            busy = true; submit.disabled = true; submit.textContent = 'অর্ডার হচ্ছে';
+            busy = true; submit.disabled = true; submit.textContent = t('Placing order…', 'অর্ডার হচ্ছে');
             post(api + '/guest/orders', body, { 'Idempotency-Key': key }).then(function (res) {
                 if (res.status === 201 && res.json.data) { finish(res.json.data); return; }
                 fail(res);
             }).catch(function () {
-                show(alertBox, 'সংযোগ পাওয়া যায়নি। ইন্টারনেট দেখে আবার চাপ দিন: একই অর্ডার দুবার হবে না।');
+                show(alertBox, t('No connection. Check your internet and press again: the same order will not be created twice.', 'সংযোগ পাওয়া যায়নি। ইন্টারনেট দেখে আবার চাপ দিন: একই অর্ডার দুবার হবে না।'));
             }).then(function () {
-                busy = false; submit.textContent = 'টিকিট কিনুন'; refresh();
+                busy = false; submit.textContent = t('Book tickets', 'টিকিট কিনুন'); refresh();
             });
         });
     }
 
     /* ---------- 2. Lookup ---------- */
-    var ORDER_STATUS = {
+    var ORDER_STATUS = BN ? {
         pending_payment: ['পেমেন্টের অপেক্ষায়', 'later', 'পেমেন্ট নিশ্চিত হলে টিকিট এখানে আর আপনার ইমেইলে আসবে।'],
         paid: ['পেমেন্ট সম্পন্ন', 'on-sale', 'আপনার টিকিট তৈরি আছে। প্রতিটি টিকিটের PDF নামিয়ে রাখুন; গেটে QR কোড দেখালেই হবে।'],
         payment_failed: ['পেমেন্ট হয়নি', 'sold-out', 'এই অর্ডারের পেমেন্ট সম্পন্ন হয়নি, তাই টিকিট তৈরি হয়নি। আবার কিনতে ইভেন্টের পাতায় যান।'],
@@ -248,6 +256,14 @@
         payment_review: ['পেমেন্ট যাচাই চলছে', 'later', 'আপনার পেমেন্ট হাতে যাচাই করা হচ্ছে। আয়োজকের সঙ্গে যোগাযোগ করুন, অর্ডার কোডটি সঙ্গে রাখুন।'],
         cancelled: ['বাতিল', 'closed', 'এই অর্ডারটি বাতিল করা হয়েছে।'],
         refunded: ['টাকা ফেরত দেওয়া হয়েছে', 'closed', 'এই অর্ডারের টাকা ফেরত দেওয়া হয়েছে; টিকিটগুলো আর চলবে না।']
+    } : {
+        pending_payment: ['Awaiting payment', 'later', 'Once payment is confirmed, the tickets will appear here and in your email.'],
+        paid: ['Payment complete', 'on-sale', 'Your tickets are ready. Download each ticket PDF; show the QR code at the gate.'],
+        payment_failed: ['Payment failed', 'sold-out', 'Payment for this order did not complete, so no ticket was created. Go to the event page to buy again.'],
+        expired: ['Expired', 'closed', 'The order was cancelled because payment was not made in time. Go to the event page to buy again.'],
+        payment_review: ['Payment being verified', 'later', 'Your payment is being verified by hand. Contact the organizer and keep the order code with you.'],
+        cancelled: ['Cancelled', 'closed', 'This order has been cancelled.'],
+        refunded: ['Refunded', 'closed', 'This order has been refunded; the tickets will no longer work.']
     };
 
     var MONTHS = ['জানুয়ারি', 'ফেব্রুয়ারি', 'মার্চ', 'এপ্রিল', 'মে', 'জুন', 'জুলাই', 'আগস্ট', 'সেপ্টেম্বর', 'অক্টোবর', 'নভেম্বর', 'ডিসেম্বর'];
@@ -260,12 +276,19 @@
             new Intl.DateTimeFormat('en-GB', { timeZone: timeZone || 'Asia/Dhaka', weekday: 'short', day: 'numeric', month: 'numeric', hour: 'numeric', minute: '2-digit', hourCycle: 'h23' })
                 .formatToParts(new Date(iso)).forEach(function (p) { parts[p.type] = p.value; });
             var h = parseInt(parts.hour, 10) % 24;
+            if (!BN) {
+                var monthsEn = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+                var weekdaysEn = { Sun: 'Sunday', Mon: 'Monday', Tue: 'Tuesday', Wed: 'Wednesday', Thu: 'Thursday', Fri: 'Friday', Sat: 'Saturday' };
+                return parseInt(parts.day, 10) + ' ' + monthsEn[parseInt(parts.month, 10) - 1] + ', ' + weekdaysEn[parts.weekday] + ', '
+                    + (h % 12 === 0 ? 12 : h % 12) + ':' + parts.minute + ' ' + (h < 12 ? 'AM' : 'PM');
+            }
             var part = h >= 4 && h < 6 ? 'ভোর' : h >= 6 && h < 12 ? 'সকাল' : h >= 12 && h < 15 ? 'দুপুর' : h >= 15 && h < 18 ? 'বিকাল' : h >= 18 && h < 20 ? 'সন্ধ্যা' : 'রাত';
             return bn(parseInt(parts.day, 10)) + ' ' + MONTHS[parseInt(parts.month, 10) - 1] + ', ' + WEEKDAYS[parts.weekday] + ', ' + part + ' ' + bn((h % 12 === 0 ? 12 : h % 12) + ':' + parts.minute);
         } catch (e) { return ''; }
     }
 
     function lookup(form) {
+        var EN = form.getAttribute('data-lang') !== 'bn'; // Brief K: English default, toggle on the page
         var api = form.getAttribute('data-api'), alertBox = document.getElementById('lk-alert');
         var submit = document.getElementById('lk-submit'), result = document.getElementById('lk-result');
         var codeInput = document.getElementById('lk-code'), busy = false;
@@ -281,15 +304,15 @@
                 var errors = (res.json && res.json.errors) || {};
                 if (res.status === 200 && res.json.data) { render(res.json.data); return; }
                 if (res.status === 422) {
-                    if (errors.public_code) { fieldError(form, 'public_code', 'অর্ডার কোড লিখুন, যেমন OR-XXXXXXXXXX।'); }
-                    if (errors.email) { fieldError(form, 'email', 'সঠিক ইমেইল ঠিকানা লিখুন।'); }
+                    if (errors.public_code) { fieldError(form, 'public_code', t('Enter the order code, e.g. OR-AB12CD34EF (OR- plus 10 characters).', 'অর্ডার কোড লিখুন, যেমন OR-XXXXXXXXXX।')); }
+                    if (errors.email) { fieldError(form, 'email', t('Enter a valid email address.', 'সঠিক ইমেইল ঠিকানা লিখুন।')); }
                     return;
                 }
                 show(alertBox, res.status === 429
-                    ? 'অল্প সময়ে অনেকবার চেষ্টা হয়েছে। এক মিনিট পরে আবার চেষ্টা করুন।'
-                    : 'এই কোড আর ইমেইলে কোনো অর্ডার পাওয়া যায়নি। কোডটা আর কেনার সময় দেওয়া ইমেইল মিলিয়ে দেখুন।');
+                    ? t('Too many tries. Wait a minute and try again.', 'অল্প সময়ে অনেকবার চেষ্টা হয়েছে। এক মিনিট পরে আবার চেষ্টা করুন।')
+                    : t('No order found for this code and email. Check the code and the email you used at checkout.', 'এই কোড আর ইমেইলে কোনো অর্ডার পাওয়া যায়নি। কোডটা আর কেনার সময় দেওয়া ইমেইল মিলিয়ে দেখুন।'));
             }).catch(function () {
-                show(alertBox, 'সংযোগ পাওয়া যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।');
+                show(alertBox, t('No connection. Check the internet and try again.', 'সংযোগ পাওয়া যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।'));
             }).then(function () { busy = false; submit.disabled = false; });
         });
 
@@ -303,14 +326,44 @@
             document.getElementById('lk-text').textContent = status[2];
             renderTickets(document.getElementById('lk-tickets'), order.tickets || []);
             if (order.pdf_links_expire_at) {
-                show(expiry, 'ডাউনলোডের লিংকগুলো ' + when(order.pdf_links_expire_at, order.event.timezone)
-                    + ' পর্যন্ত কাজ করবে; পরে লাগলে আবার খুঁজে নতুন লিংক নিন। QR কোড কাউকে দেবেন না: যে আগে স্ক্যান করাবে, সে-ই ঢুকবে।');
+                show(expiry, BN
+                    ? 'ডাউনলোডের লিংকগুলো ' + when(order.pdf_links_expire_at, order.event.timezone)
+                        + ' পর্যন্ত কাজ করবে; পরে লাগলে আবার খুঁজে নতুন লিংক নিন। QR কোড কাউকে দেবেন না: যে আগে স্ক্যান করাবে, সে-ই ঢুকবে।'
+                    : 'The download links work until ' + when(order.pdf_links_expire_at, order.event.timezone)
+                        + '; look the order up again later for fresh links. Do not share the QR code: whoever scans first gets in.');
             } else { hide(expiry); }
             remember(order.public_code);
             show(result); result.focus();
         }
     }
 
-    var coForm = document.getElementById('co-form'); if (coForm) { checkout(coForm); }
-    var lkForm = document.getElementById('lk-form'); if (lkForm) { lookup(lkForm); }
+    /* Brief K lane 5: signed-in buyer prefill. session.js (loaded on the checkout page) reads
+       this browser's stored customer sign-in; with one, name/email come from the account's own
+       profile and fill only fields the buyer has not typed in. Signed out: nothing changes. */
+    function prefill(form) {
+        var Session = window.TickaboSession;
+        if (!Session || !form) return;
+        Session.resume().then(function (s) {
+            if (!s.token) return;
+            return fetch(form.getAttribute('data-api') + '/auth/me', {
+                headers: { Accept: 'application/json', Authorization: 'Bearer ' + s.token },
+                credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer'
+            }).then(function (res) { return res.ok ? res.json() : null; }).then(function (json) {
+                var me = json && json.data;
+                if (!me) return;
+                var name = document.getElementById('co-name'), email = document.getElementById('co-email');
+                if (name && !name.value && me.name) name.value = me.name;
+                if (email && !email.value && me.email) email.value = me.email;
+            });
+        }).catch(function () { /* signed out or offline: guest checkout as before */ });
+    }
+
+    /* Brief K: do not depend on `defer` surviving the host/CDN. If this file is ever moved into
+       <head> without defer (JS optimizers do this), running immediately finds no form and every
+       stepper stays dead; wait for the DOM instead. */
+    function init() {
+        var coForm = document.getElementById('co-form'); if (coForm) { checkout(coForm); prefill(coForm); }
+        var lkForm = document.getElementById('lk-form'); if (lkForm) { lookup(lkForm); }
+    }
+    if (document.readyState === 'loading') { document.addEventListener('DOMContentLoaded', init); } else { init(); }
 })();

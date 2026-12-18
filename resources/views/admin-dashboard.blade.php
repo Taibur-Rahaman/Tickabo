@@ -4,7 +4,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex">
-    <title>Tickabo · Admin dashboard</title>
+    {{-- Brief K: neutral title — signed out this page IS the admin sign-in, so "Admin dashboard" misled. --}}
+    <title>Tickabo · Admin</title>
     {{-- Phase 4 wholesale admin panel (Brief B §3A): the new admin console from the approved
          tickabo-admin-dashboard-sample (v2) — left sidebar, top bar, KPI cards, queues, tables —
          replacing the Phase 3.4 shell. Non-secret runtime config only. All data comes from the
@@ -15,10 +16,10 @@
          stay removed (both flows are merged). --}}
     <meta name="tickabo-api" content="{{ $apiBase }}">
     @include('panel.session')
-    <link rel="stylesheet" href="/panel-assets/console.css">
-    <link rel="stylesheet" href="/admin-assets/admin-dashboard.css">
-    <link rel="stylesheet" href="/panel-assets/nav.css">
-    <script src="/panel-assets/nav.js" defer></script>
+    <link rel="stylesheet" href="/panel-assets/console.css?v={{ $assetVersion }}">
+    <link rel="stylesheet" href="/admin-assets/admin-dashboard.css?v={{ $assetVersion }}">
+    <link rel="stylesheet" href="/panel-assets/nav.css?v={{ $assetVersion }}">
+    <script src="/panel-assets/nav.js?v={{ $assetVersion }}" defer></script>
     <script src="/admin-assets/admin-dashboard.js?v={{ $assetVersion }}" defer></script>
     @include('partials.theme')
 </head>
@@ -48,11 +49,12 @@
         <h2>Admin sign-in</h2>
         <p class="muted">Sign in with your Super Admin or admin account. Other accounts cannot see this dashboard.</p>
         <form id="loginForm" class="stack" autocomplete="on">
-            <input id="loginEmail" class="input" type="email" placeholder="Email" aria-label="Email" required>
-            <input id="loginPassword" class="input" type="password" placeholder="Password" aria-label="Password" required>
+            {{-- Brief K: visible labels, not placeholder-only fields. --}}
+            <label for="loginEmail">Admin email <input id="loginEmail" name="admin-email" class="input" type="email" autocomplete="section-admin username" placeholder="you@example.com" required></label>
+            <label for="loginPassword">Admin password <input id="loginPassword" name="admin-password" class="input" type="password" autocomplete="section-admin current-password" placeholder="Your password" required></label>
             <button class="btn primary" type="submit">Sign in</button>
         </form>
-        <p class="muted small"><a href="/reset-password">Forgot your password?</a></p>
+        <p class="muted small"><a href="/reset-password">Forgot your password? Reset your Admin password</a> · <a href="/login">Use the unified login</a></p>
     </section>
 
     <section id="view-dashboard" data-panel-part hidden>@if($signedIn)

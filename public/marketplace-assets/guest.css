@@ -87,3 +87,13 @@
     .co-event { position: sticky; top: var(--s-5); }
     .co-panel { padding: var(--s-6); }
 }
+
+/* Brief K: short pages (lookup) keep the footer at the bottom instead of mid-page with blank below. */
+.co { min-height: calc(100vh - 220px); }
+.co-help { display: block; margin-top: 6px; font-size: .85rem; opacity: .75; }
+/* Brief K lane 5 (UI analysis): summary card compact + sticky offset under the header,
+   placeholders clearly placeholders (not prefilled values), stepper glyphs legible. */
+.co-event .card-poster img { aspect-ratio: 21 / 9; }
+.co-field input::placeholder { color: var(--text-muted); opacity: .55; font-style: italic; }
+.co-step { font-size: 1.65rem; line-height: 1; padding-bottom: 3px; }
+@media (min-width: 900px) { .co-event { top: 88px; } }

@@ -173,7 +173,7 @@ final class AdminDashboardController
     /** Cache-busting stamp for admin-dashboard.css / admin-dashboard.js. */
     private static function assetVersion(): string
     {
-        $mtimes = array_map(fn ($f) => is_file($p = public_path('admin-assets/'.$f)) ? filemtime($p) : 0, ['admin-dashboard.css', 'admin-dashboard.js', '../panel-assets/console.css']);
+        $mtimes = array_map(fn ($f) => is_file($p = public_path('admin-assets/'.$f)) ? filemtime($p) : 0, ['admin-dashboard.css', 'admin-dashboard.js', '../panel-assets/console.css', '../panel-assets/nav.css', '../panel-assets/nav.js', '../panel-assets/session.js']);
 
         return (string) max($mtimes);
     }

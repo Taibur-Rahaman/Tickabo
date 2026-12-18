@@ -4,11 +4,24 @@ namespace App\Modules\Marketplace\Http\Controllers;
 
 use App\Modules\Events\Models\Event;
 use App\Modules\Inventory\Models\TicketType;
+use App\Modules\Inventory\Exceptions\InsufficientInventory;
+use App\Modules\Inventory\Exceptions\SaleConditionsChanged;
 use App\Modules\Marketplace\Support\Bangla;
+use App\Modules\Orders\Payments\GatewaySelectionFailed;
+use App\Modules\Orders\Services\ComplimentaryLimitReached;
+use App\Modules\Orders\Services\IdempotencyKeyReused;
+use App\Modules\Orders\Services\OrderIdempotency;
+use App\Modules\Orders\Services\OrderService;
+use App\Support\BdMobile;
+use App\Modules\Marketplace\Artwork\ArtworkStore;
+use App\Modules\Marketplace\Support\Display;
 use App\Modules\Orders\Services\EventGatewaySelection;
 use App\Support\PublicCode;
 use Carbon\CarbonImmutable;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -26,9 +39,18 @@ final class GuestCheckoutPageController
 {
     /** Only this origin's own scripts, styles, fonts and API. Neither page carries inline script or style. */
     private const CSP = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; "
-        ."connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+        ."connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
-    public function __construct(private readonly EventGatewaySelection $gateways) {}
+    /** Brief K: fixed no-JS checkout error sentences, keyed by the code in the redirect URL. */
+    private const CHECKOUT_ERRORS = [
+        'quantity' => 'অন্তত একটি টিকিটের সংখ্যা লিখুন।',
+        'buyer' => 'নাম, সঠিক মোবাইল নম্বর (যেমন 01712345678) আর সঠিক ইমেইল ঠিকানা লিখুন।',
+        'stock' => 'এতগুলো টিকিট আর নেই, অথবা টিকিটের দাম বা নিয়ম এইমাত্র বদলেছে। সংখ্যা দেখে আবার চেষ্টা করুন।',
+        'gateway' => 'এই ইভেন্টে এখন অনলাইন পেমেন্ট নেওয়া যাচ্ছে না। একটু পরে আবার চেষ্টা করুন।',
+        'order' => 'অর্ডারটি নেওয়া গেল না। টিকিটের সংখ্যা আর তথ্য দেখে আবার চেষ্টা করুন।',
+    ];
+
+    public function __construct(private readonly EventGatewaySelection $gateways, private readonly OrderService $orders) {}
 
     public function checkout(Request $request, string $code): Response
     {
@@ -52,11 +74,11 @@ final class GuestCheckoutPageController
                 // window opens is "later", not sold out (point 23).
                 $soldOut = $available <= 0 && $t->isOnSale();
                 [$state, $label] = match (true) {
-                    $over => ['closed', 'বিক্রি বন্ধ'],
-                    $soldOut => ['sold-out', 'সব টিকিট শেষ'],
-                    $t->isOnSale() => ['on-sale', 'টিকিট পাওয়া যাচ্ছে'],
-                    $t->sale_starts_at !== null && $t->sale_starts_at->isFuture() => ['later', 'বিক্রি শুরু '.Bangla::dayMonth(CarbonImmutable::instance($t->sale_starts_at)->setTimezone($tz))],
-                    default => ['closed', 'বিক্রি বন্ধ'],
+                    $over => ['closed', __('public.state_closed')],
+                    $soldOut => ['sold-out', __('public.state_sold_out')],
+                    $t->isOnSale() => ['on-sale', __('public.state_on_sale')],
+                    $t->sale_starts_at !== null && $t->sale_starts_at->isFuture() => ['later', __('public.state_opens', ['date' => Display::dayMonth(CarbonImmutable::instance($t->sale_starts_at)->setTimezone($tz))])],
+                    default => ['closed', __('public.state_closed')],
                 };
 
                 // Brief F point 22(c): the per-category max IS the category's own max_per_order,
@@ -77,7 +99,7 @@ final class GuestCheckoutPageController
                     'id' => $t->id,
                     'name' => $t->name,
                     'price_minor' => (int) $t->price_minor,
-                    'price_text' => $t->is_complimentary ? 'ফ্রি টিকিট' : Bangla::taka((int) $t->price_minor),
+                    'price_text' => $t->is_complimentary ? __('public.free_ticket') : Display::taka((int) $t->price_minor),
                     'state' => $state,
                     'state_label' => $label,
                     'buyable' => $state === 'on-sale',
@@ -98,18 +120,22 @@ final class GuestCheckoutPageController
         $pickable = array_values(array_filter($types, fn (array $t) => $t['pickable']));
 
         return $this->page('marketplace.checkout', [
-            'title' => $event->title.': টিকিট কিনুন | Tickabo',
+            'title' => __('public.co_title', ['event' => $event->title]),
             'event' => [
                 'code' => $event->public_code,
                 'title' => $event->title,
                 'venue' => (string) $event->venue,
                 'datetime' => $starts->toIso8601String(),
-                'date_text' => Bangla::dayMonth($starts).', '.Bangla::weekday($starts),
-                'time_text' => Bangla::time($starts),
-                'day' => Bangla::digits($starts->day),
-                'weekday' => Bangla::weekday($starts),
-                'month' => Bangla::month($starts),
+                'date_text' => Display::dayMonth($starts).', '.Display::weekday($starts),
+                'time_text' => Display::time($starts),
+                'day' => Display::digits($starts->day),
+                'weekday' => Display::weekday($starts),
+                'month' => Display::month($starts),
                 'poster' => 'p'.(abs(crc32((string) $event->title)) % 6),
+                // Brief K lane 5: the summary poster shows the event's own artwork when uploaded
+                // (the date text then stays, since no datebox replaces it).
+                'artwork' => ['header' => $event->artwork_header_path
+                    ? ArtworkStore::url($event->public_code, 'header', $event->artwork_header_path) : null],
             ],
             'types' => $types,
             'over' => $over,
@@ -123,7 +149,87 @@ final class GuestCheckoutPageController
             // failed) — the money may still have been taken, so the message says NOT to pay again
             // before checking the ticket lookup.
             'payment' => in_array($request->query('payment'), ['failed', 'unverified'], true) ? $request->query('payment') : null,
+            // Brief K: one key per rendered form, so a no-JS double submit replays the same order.
+            'idempotencyKey' => (string) Str::uuid(),
+            // Brief K: the no-JS submit bounces back here with a fixed code; never free text from the URL.
+            'checkout_error' => self::CHECKOUT_ERRORS[$request->query('checkout_error')] ?? null,
         ]);
+    }
+
+    /**
+     * Brief K: POST /events/{code}/checkout - the no-JavaScript twin of POST /api/guest/orders.
+     * Same buyer rules, same OrderService::createGuest() path, same gateway choice; only the
+     * transport differs, so a dead or stale guest.js can never make tickets unbuyable. A payment
+     * redirect is handed over on a plain page with a link (not a form redirect), which also keeps
+     * the CSP form-action at 'self'. Errors bounce back to the form with a fixed error code.
+     */
+    public function submit(Request $request, string $code): RedirectResponse|Response
+    {
+        abort_unless(PublicCode::isValid('EV', 6, $code), 404);
+        $event = Event::query()->where('public_code', $code)->where('status', Event::STATUS_PUBLISHED)->firstOrFail();
+        $back = fn (string $error) => redirect('/events/'.$code.'/checkout?checkout_error='.$error, 303);
+
+        $qty = $request->input('qty');
+        $lines = [];
+        if (is_array($qty)) {
+            foreach ($qty as $typeId => $n) {
+                if (is_string($typeId) && is_numeric($n) && (int) $n > 0) {
+                    $lines[$typeId] = min((int) $n, (int) config('tickabo.orders.max_items_per_order'));
+                }
+            }
+        }
+        if ($lines === [] || count($lines) > 5) {
+            return $back('quantity');
+        }
+        // Only this event's own ticket types may be ordered from its checkout page.
+        $own = TicketType::query()->where('event_id', $event->id)->whereIn('id', array_keys($lines))->count();
+        if ($own !== count($lines)) {
+            return $back('quantity');
+        }
+
+        try {
+            $data = $request->validate([
+                'name' => ['required', 'string', 'min:2', 'max:100'],
+                'email' => ['required', 'string', 'email:rfc', 'max:255'],
+                'phone' => ['required', 'string', 'max:20'],
+                'gateway' => ['sometimes', 'nullable', 'string', 'regex:/^[a-z][a-z0-9_-]{0,29}$/'],
+            ]);
+        } catch (ValidationException) {
+            return $back('buyer');
+        }
+        $phone = BdMobile::normalize($data['phone']);
+        if ($phone === null) {
+            return $back('buyer');
+        }
+
+        $key = $request->input('idempotency_key');
+        $key = is_string($key) && OrderIdempotency::isValidKey($key) ? $key : null;
+        try {
+            $order = $this->orders->createGuest(
+                ['name' => $data['name'], 'email' => $data['email'], 'phone' => $phone],
+                $lines,
+                $key,
+                $data['gateway'] ?? null,
+            );
+        } catch (InsufficientInventory|SaleConditionsChanged) {
+            return $back('stock');
+        } catch (GatewaySelectionFailed) {
+            return $back('gateway');
+        } catch (ComplimentaryLimitReached|IdempotencyKeyReused|ValidationException) {
+            return $back('order');
+        }
+
+        if ($order->paymentRedirectUrl) {
+            return $this->page('marketplace.checkout-continue', [
+                'title' => 'পেমেন্টে যান | Tickabo',
+                'code' => $order->public_code,
+                'payUrl' => $order->paymentRedirectUrl,
+                'lookupUrl' => url('/tickets/lookup'),
+            ]);
+        }
+
+        // Free order (already paid) or simulated driver: the post-purchase page, as guest.js does.
+        return redirect('/orders/'.$order->public_code.'/complete', 303);
     }
 
     public function lookup(Request $request): Response
@@ -137,7 +243,7 @@ final class GuestCheckoutPageController
         $payment = in_array($payment, ['paid', 'review', 'unknown', 'unverified'], true) ? $payment : null;
 
         return $this->page('marketplace.lookup', [
-            'title' => 'আপনার টিকিট খুঁজুন | Tickabo',
+            'title' => __('public.lk_title'),
             'code' => PublicCode::isValid('OR', 10, $code) ? $code : '',
             'payment' => $payment,
         ]);
@@ -171,7 +277,7 @@ final class GuestCheckoutPageController
             'homeUrl' => '/',
             'q' => '',
             'skipHref' => '#main',
-            'skipText' => 'মূল অংশে যান',
+            'skipText' => __('public.skip_main'),
             'apiBase' => rtrim(url('/api'), '/'),
             'lookupUrl' => url('/tickets/lookup'),
             'assetVersion' => self::assetVersion(),
@@ -184,10 +290,21 @@ final class GuestCheckoutPageController
         ]);
     }
 
+    /**
+     * Brief K: version by file CONTENT, not by the newest mtime. The old max(mtime) stamp did not
+     * change when only guest.js changed under an already-newer site.css (and zip deploys preserve or
+     * normalise mtimes), while .htaccess serves these assets immutable for a year - so a browser or
+     * CDN could keep serving a stale guest.js against new checkout HTML and every stepper stayed
+     * dead. A content hash changes exactly when any of these files changes.
+     */
     private static function assetVersion(): string
     {
-        $mtimes = array_map(fn ($f) => is_file($p = public_path('marketplace-assets/'.$f)) ? filemtime($p) : 0, ['site.css', 'site.js', 'guest.css', 'guest.js', 'complete.js']);
+        $hash = hash_init('sha256');
+        foreach (['site.css', 'site.js', 'guest.css', 'guest.js', 'complete.js'] as $f) {
+            $p = public_path('marketplace-assets/'.$f);
+            hash_update($hash, $f.':'.(is_file($p) ? (string) hash_file('sha256', $p) : 'missing').';');
+        }
 
-        return (string) max($mtimes);
+        return substr(hash_final($hash), 0, 16);
     }
 }

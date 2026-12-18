@@ -12,8 +12,8 @@
     </div>
     <div class="chips">
         <span id="net" class="chip">…</span>
-        <span id="snapChip" class="chip">লিস্ট নেই</span>
-        <span id="queueChip" class="chip">বাকি ০</span>
+        <span id="snapChip" class="chip">{{ __('public.scapp_no_list') }}</span>
+        <span id="queueChip" class="chip">{{ __('public.scapp_queue_chip') }}</span>
     </div>
 </header>
 
@@ -28,7 +28,7 @@
             <span id="noticeBody" class="notice-body"></span>
         </span>
     </button>
-    <button id="noticeClose" class="notice-close" type="button" aria-label="বন্ধ করো">
+    <button id="noticeClose" class="notice-close" type="button" aria-label="{{ __('public.scapp_close') }}">
         <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
     </button>
 </div>
@@ -37,22 +37,22 @@
     {{-- SCAN --}}
     <section id="view-scan" class="view">
         <div id="verdict" class="verdict idle" aria-live="assertive">
-            <div class="verdict-word" id="verdictWord">প্রস্তুত</div>
-            <div class="verdict-detail" id="verdictDetail">টিকিটের QR কোডে ক্যামেরা ধরো</div>
+            <div class="verdict-word" id="verdictWord">{{ __('public.scapp_ready') }}</div>
+            <div class="verdict-detail" id="verdictDetail">{{ __('public.scapp_aim') }}</div>
             <div class="verdict-mode" id="verdictMode"></div>
         </div>
         <div class="camera">
             <video id="video" playsinline muted></video>
             <canvas id="frame" hidden></canvas>
             <div class="camera-corners" aria-hidden="true"></div>
-            <div id="cameraMsg" class="camera-msg">ক্যামেরা বন্ধ</div>
+            <div id="cameraMsg" class="camera-msg">{{ __('public.scapp_camera_off') }}</div>
         </div>
         <div class="row">
-            <button id="camBtn" class="btn primary big">ক্যামেরা চালু করো</button>
+            <button id="camBtn" class="btn primary big">{{ __('public.scapp_camera_on') }}</button>
         </div>
         <form id="manualForm" class="row" autocomplete="off">
-            <input id="manualInput" class="input" type="password" inputmode="text" placeholder="QR কোড লেখো বা পেস্ট করো" aria-label="QR কোড" spellcheck="false" autocapitalize="off">
-            <button class="btn" type="submit">যাচাই</button>
+            <input id="manualInput" class="input" type="password" inputmode="text" placeholder="{{ __('public.scapp_manual_placeholder') }}" aria-label="{{ __('public.scapp_manual_label') }}" spellcheck="false" autocapitalize="off">
+            <button class="btn" type="submit">{{ __('public.scapp_verify') }}</button>
         </form>
         {{-- Portal QA #3 / owner correction: a visible Load Ticket button on the scan page itself (bottom),
              not buried in Setup → More options. Same snapshot download as the Setup refresh button:
@@ -65,21 +65,21 @@
     {{-- QUEUE --}}
     <section id="view-queue" class="view" hidden>
         <div class="row space">
-            <h2>অফলাইন স্ক্যানের সিঙ্ক</h2>
-            <button id="syncBtn" class="btn primary small">এখনই সিঙ্ক</button>
+            <h2>{{ __('public.scapp_queue_title') }}</h2>
+            <button id="syncBtn" class="btn primary small">{{ __('public.scapp_sync_now') }}</button>
         </div>
         <p id="queueSummary" class="muted small"></p>
-        <h3>নজর দরকার</h3>
+        <h3>{{ __('public.scapp_attention') }}</h3>
         <ul id="attentionList" class="list"></ul>
-        <h3>সিঙ্কের অপেক্ষায়</h3>
+        <h3>{{ __('public.scapp_waiting_sync') }}</h3>
         <ul id="pendingList" class="list"></ul>
     </section>
 
     {{-- RECENT --}}
     <section id="view-recent" class="view" hidden>
         <div class="row space">
-            <h2>সাম্প্রতিক স্ক্যান</h2>
-            <button id="recentBtn" class="btn small">রিফ্রেশ</button>
+            <h2>{{ __('public.scapp_recent_title') }}</h2>
+            <button id="recentBtn" class="btn small">{{ __('public.scapp_refresh') }}</button>
         </div>
         <p id="recentSource" class="muted small"></p>
         <ul id="recentList" class="list"></ul>
@@ -98,8 +98,8 @@
         <ol id="steps" class="steps">
             <li class="step" data-step="1">
                 <div class="step-head">
-                    <span class="step-dot">১</span>
-                    <div><div class="step-label">স্টেপ ১</div><div class="step-title">স্টাফ সাইন ইন</div></div>
+                    <span class="step-dot">{{ \App\Modules\Marketplace\Support\Display::digits(1) }}</span>
+                    <div><div class="step-label">{{ __('public.scapp_step_1') }}</div><div class="step-title">{{ __('public.scapp_staff_signin') }}</div></div>
                 </div>
                 <div class="step-body">
                     <div id="staffBox" class="step-note"></div>
@@ -109,36 +109,36 @@
             </li>
             <li class="step" data-step="2">
                 <div class="step-head">
-                    <span class="step-dot">২</span>
-                    <div><div class="step-label">স্টেপ ২</div><div class="step-title">কানেক্ট রিকোয়েস্ট পাঠাও</div></div>
+                    <span class="step-dot">{{ \App\Modules\Marketplace\Support\Display::digits(2) }}</span>
+                    <div><div class="step-label">{{ __('public.scapp_step_2') }}</div><div class="step-title">{{ __('public.scapp_connect_title') }}</div></div>
                 </div>
                 <div class="step-body">
                     <p id="connectNote" class="step-note"></p>
                     {{-- Brief H H-D1: there is no separate staff account signup — registration creates a
                          Customer only; staff join via a gate code or a connect request. Say so here, in the
                          signed-in app only (never in the sign-in shell). --}}
-                    <p id="noStaffAccountNote" class="step-note muted small">স্টাফের জন্য আলাদা অ্যাকাউন্ট খুলতে হয় না — No separate staff account. গেট কোড দিয়ে যুক্ত হও, অথবা নিচের বোতামে কানেক্ট রিকোয়েস্ট পাঠাও; আয়োজক অনুমোদন দিলেই স্ক্যান শুরু।</p>
-                    <button id="connectBtn" class="btn primary wide" type="button">আমি স্টাফ হিসেবে কানেক্ট হতে চাই</button>
+                    <p id="noStaffAccountNote" class="step-note muted small">{{ __('public.scapp_no_staff_account') }}</p>
+                    <button id="connectBtn" class="btn primary wide" type="button">{{ __('public.scapp_connect_btn') }}</button>
                 </div>
             </li>
             <li class="step" data-step="3">
                 <div class="step-head">
-                    <span class="step-dot">৩</span>
-                    <div><div class="step-label">স্টেপ ৩</div><div class="step-title">আয়োজকের অনুমোদন</div></div>
+                    <span class="step-dot">{{ \App\Modules\Marketplace\Support\Display::digits(3) }}</span>
+                    <div><div class="step-label">{{ __('public.scapp_step_3') }}</div><div class="step-title">{{ __('public.scapp_approval_title') }}</div></div>
                 </div>
                 <div class="step-body">
                     <p id="approvalNote" class="step-note"></p>
                     <div id="codeBox" class="codebox" hidden>
-                        <span class="codebox-label">তোমার কোড</span>
+                        <span class="codebox-label">{{ __('public.scapp_your_code') }}</span>
                         <span id="connectCode" class="codebox-code"></span>
                     </div>
-                    <button id="connectCancelBtn" class="btn quiet" type="button" hidden>রিকোয়েস্ট তুলে নাও</button>
+                    <button id="connectCancelBtn" class="btn quiet" type="button" hidden>{{ __('public.scapp_cancel_request') }}</button>
                 </div>
             </li>
             <li class="step" data-step="4">
                 <div class="step-head">
-                    <span class="step-dot">৪</span>
-                    <div><div class="step-label">স্টেপ ৪</div><div class="step-title">ডিভাইস সেটআপ</div></div>
+                    <span class="step-dot">{{ \App\Modules\Marketplace\Support\Display::digits(4) }}</span>
+                    <div><div class="step-label">{{ __('public.scapp_step_4') }}</div><div class="step-title">{{ __('public.scapp_device_setup') }}</div></div>
                 </div>
                 <div class="step-body">
                     <p id="deviceNote" class="step-note"></p>
@@ -146,88 +146,88 @@
             </li>
             <li class="step" data-step="5">
                 <div class="step-head">
-                    <span class="step-dot">৫</span>
-                    <div><div class="step-label">স্টেপ ৫</div><div class="step-title">স্ক্যানের জন্য প্রস্তুত</div></div>
+                    <span class="step-dot">{{ \App\Modules\Marketplace\Support\Display::digits(5) }}</span>
+                    <div><div class="step-label">{{ __('public.scapp_step_5') }}</div><div class="step-title">{{ __('public.scapp_ready_title') }}</div></div>
                 </div>
                 <div class="step-body">
                     <p id="readyNote" class="step-note"></p>
-                    <button id="goScanBtn" class="btn primary wide" type="button" hidden>স্ক্যান শুরু করো</button>
+                    <button id="goScanBtn" class="btn primary wide" type="button" hidden>{{ __('public.scapp_start_scan') }}</button>
                 </div>
             </li>
         </ol>
 
         <details id="moreBox" class="more">
-            <summary>আরও অপশন</summary>
+            <summary>{{ __('public.scapp_more') }}</summary>
             <div class="more-body">
-                <button id="reconnectBtn" class="btn wide" type="button" hidden>অন্য ইভেন্ট বা গেটের জন্য নতুন কানেক্ট রিকোয়েস্ট পাঠাও</button>
+                <button id="reconnectBtn" class="btn wide" type="button" hidden>{{ __('public.scapp_reconnect') }}</button>
 
-                <h3>তোমার ডিভাইস</h3>
+                <h3>{{ __('public.scapp_your_device') }}</h3>
                 <div id="deviceInfo" class="card">…</div>
-                <p class="muted small">শুধু তখনই লাগবে, যখন অ্যাডমিন তোমাকে ডিভাইস আইডি আর টোকেন দিয়েছেন।</p>
+                <p class="muted small">{{ __('public.scapp_device_note') }}</p>
                 <div class="card">
-                    <p class="muted small">এই ফোনের পাবলিক কি (ডিভাইস রেজিস্টার করার সময় অ্যাডমিনকে দাও):</p>
+                    <p class="muted small">{{ __('public.scapp_pubkey_note') }}</p>
                     <code id="pubKey" class="mono">…</code>
-                    <button id="copyKey" class="btn small" type="button">কপি করো</button>
+                    <button id="copyKey" class="btn small" type="button">{{ __('public.scapp_copy') }}</button>
                 </div>
                 <form id="deviceForm" class="stack" autocomplete="off">
-                    <input id="deviceId" class="input" placeholder="ডিভাইস আইডি (অ্যাডমিনের দেওয়া)" aria-label="ডিভাইস আইডি" spellcheck="false">
-                    <input id="deviceToken" class="input" type="password" placeholder="ডিভাইস টোকেন (অ্যাডমিনের দেওয়া)" aria-label="ডিভাইস টোকেন" spellcheck="false" autocomplete="off">
+                    <input id="deviceId" class="input" placeholder="{{ __('public.scapp_device_id_placeholder') }}" aria-label="{{ __('public.scapp_device_id') }}" spellcheck="false">
+                    <input id="deviceToken" class="input" type="password" placeholder="{{ __('public.scapp_device_token_placeholder') }}" aria-label="{{ __('public.scapp_device_token') }}" spellcheck="false" autocomplete="off">
                     <p id="deviceTokenHint" class="muted small"></p>
-                    <button class="btn" type="submit">ডিভাইস সেভ করো</button>
+                    <button class="btn" type="submit">{{ __('public.scapp_save_device') }}</button>
                 </form>
 
-                <h3>তোমার দায়িত্ব</h3>
+                <h3>{{ __('public.scapp_your_duty') }}</h3>
                 <div id="assignmentSummary" class="card">…</div>
                 <div class="stack">
-                    <label for="assignmentSelect" class="muted small">তোমার দায়িত্বগুলো</label>
+                    <label for="assignmentSelect" class="muted small">{{ __('public.scapp_your_duties') }}</label>
                     <select id="assignmentSelect" class="input">
-                        <option value="">দায়িত্ব দেখতে আগে সাইন ইন করো</option>
+                        <option value="">{{ __('public.scapp_signin_for_duty') }}</option>
                     </select>
                     <p id="assignmentHint" class="muted small"></p>
                 </div>
-                <p class="muted small">অথবা আইডি নিজে লেখো:</p>
+                <p class="muted small">{{ __('public.scapp_or_type_ids') }}</p>
                 <form id="scopeForm" class="stack" autocomplete="off">
-                    <input id="eventId" class="input" placeholder="ইভেন্ট আইডি" aria-label="ইভেন্ট আইডি" spellcheck="false">
-                    <input id="gateId" class="input" placeholder="গেট আইডি" aria-label="গেট আইডি" spellcheck="false">
-                    <button class="btn" type="submit">সেভ করে টিকিট লিস্ট নামাও</button>
+                    <input id="eventId" class="input" placeholder="{{ __('public.scapp_event_id') }}" aria-label="{{ __('public.scapp_event_id') }}" spellcheck="false">
+                    <input id="gateId" class="input" placeholder="{{ __('public.scapp_gate_id') }}" aria-label="{{ __('public.scapp_gate_id') }}" spellcheck="false">
+                    <button class="btn" type="submit">{{ __('public.scapp_save_download') }}</button>
                 </form>
 
-                <h3>গেট কোড দিয়ে যুক্ত হও</h3>
-                <p class="muted small">আয়োজক গেট কোড দিয়ে থাকলে একবার লিখলেই হবে। এই ফোন তখন ওই গেটের জন্য তৈরি হয়ে যাবে।</p>
+                <h3>{{ __('public.scapp_join_title') }}</h3>
+                <p class="muted small">{{ __('public.scapp_join_note') }}</p>
                 <form id="joinForm" class="stack" autocomplete="off">
-                    <input id="joinCode" class="input mono" placeholder="গেট কোড, যেমন 7K3QX-M9PTA" aria-label="গেট কোড" spellcheck="false" autocapitalize="characters" autocomplete="off" maxlength="16" inputmode="text">
-                    <button class="btn" type="submit">গেটে যুক্ত হও</button>
+                    <input id="joinCode" class="input mono" placeholder="{{ __('public.scapp_join_placeholder') }}" aria-label="{{ __('public.scapp_gate_code') }}" spellcheck="false" autocapitalize="characters" autocomplete="off" maxlength="16" inputmode="text">
+                    <button class="btn" type="submit">{{ __('public.scapp_join_btn') }}</button>
                 </form>
 
-                <h3>টিকিট লিস্ট (স্ন্যাপশট)</h3>
+                <h3>{{ __('public.scapp_snapshot_title') }}</h3>
                 <div id="snapBox" class="card"></div>
-                <button id="snapBtn" class="btn" type="button">টিকিট লিস্ট রিফ্রেশ করো</button>
+                <button id="snapBtn" class="btn" type="button">{{ __('public.scapp_snapshot_refresh') }}</button>
 
-                <h3>অ্যাপ</h3>
-                <button id="installBtn" class="btn" type="button" hidden>স্ক্যানার অ্যাপ ইনস্টল করো</button>
-                <p class="muted small">ভার্সন {{ $version }}</p>
+                <h3>{{ __('public.scapp_app') }}</h3>
+                <button id="installBtn" class="btn" type="button" hidden>{{ __('public.scapp_install') }}</button>
+                <p class="muted small">{{ __('public.scapp_version') }} {{ $version }}</p>
             </div>
         </details>
 
-        <button id="logoutBtn" class="btn danger wide" type="button">সাইন আউট</button>
+        <button id="logoutBtn" class="btn danger wide" type="button">{{ __('public.scapp_sign_out') }}</button>
     </section>
 </main>
 
 <nav class="tabs">
     <button data-view="scan" class="tab active">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M7 12h10"/></svg>
-        <span>স্ক্যান</span>
+        <span>{{ __('public.scapp_tab_scan') }}</span>
     </button>
     <button data-view="queue" class="tab">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.5-4.6L4 8M4 4v4h4M4 13a8 8 0 0 0 14.5 4.6L20 16M20 20v-4h-4"/></svg>
-        <span>সিঙ্ক <span id="tabBadge" class="badge" hidden></span></span>
+        <span>{{ __('public.scapp_tab_sync') }} <span id="tabBadge" class="badge" hidden></span></span>
     </button>
     <button data-view="recent" class="tab">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>
-        <span>সাম্প্রতিক</span>
+        <span>{{ __('public.scapp_tab_recent') }}</span>
     </button>
     <button data-view="setup" class="tab">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7h9M18 7h1M5 12h2M11 12h8M5 17h9M18 17h1"/><circle cx="16" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="16" cy="17" r="2"/></svg>
-        <span>সেটআপ</span>
+        <span>{{ __('public.scapp_tab_setup') }}</span>
     </button>
 </nav>

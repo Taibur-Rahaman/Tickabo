@@ -9,6 +9,8 @@
     </form>
     <span class="spacer"></span>
     {{-- No notifications system exists: the bell opens an honest note, never a fake count. --}}
+    {{-- Brief K: visible EN/বাংলা switch on every panel page (English default); session.js stores the choice. --}}
+    <button class="btn small" type="button" data-lang-toggle aria-label="Switch language / ভাষা বদলান">{{ app()->getLocale() === 'bn' ? 'English' : 'বাংলা' }}</button>
     <span class="bell-wrap">
         <button id="bellBtn" class="icon-btn" type="button" aria-expanded="false" aria-controls="bellPanel" aria-label="{{ __('panel.notifications') }}">@include('panel.icon', ['name' => 'bell'])</button>
         <div id="bellPanel" class="popover" role="dialog" aria-label="{{ __('panel.notifications') }}" hidden><b>{{ __('panel.no_notifications') }}</b><p class="muted small">{{ __('panel.notifications_soon') }}</p></div>

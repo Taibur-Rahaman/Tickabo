@@ -68,6 +68,10 @@ Route::get('/events/{public_code}', EventPageController::class)->withoutMiddlewa
 // No session/cookie/CSRF middleware: the pages hold no server-side state and send JSON to the API.
 Route::get('/events/{code}/checkout', [GuestCheckoutPageController::class, 'checkout'])->withoutMiddleware('web')
     ->middleware('throttle:public-read')->name('guest.checkout.page');
+// Brief K: the no-JavaScript twin of the guest checkout form (same order path as POST /api/guest/orders),
+// so a dead/stale script can never make tickets unbuyable. Same rate limit as the JSON guest order route.
+Route::post('/events/{code}/checkout', [GuestCheckoutPageController::class, 'submit'])->withoutMiddleware('web')
+    ->middleware('throttle:guest-orders')->name('guest.checkout.submit');
 Route::get('/tickets/lookup', [GuestCheckoutPageController::class, 'lookup'])->withoutMiddleware('web')
     ->middleware('throttle:public-read')->name('guest.lookup.page');
 // Brief J: the post-purchase page. The browser that placed the guest order shows its tickets with a direct PDF

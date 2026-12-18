@@ -13,14 +13,14 @@
     <meta name="tickabo-api" content="{{ $apiBase }}">
     @include('panel.session')
     @if($console ?? false)
-    <link rel="stylesheet" href="/panel-assets/console.css">
+    <link rel="stylesheet" href="/panel-assets/console.css?v={{ is_file(public_path('panel-assets/console.css')) ? filemtime(public_path('panel-assets/console.css')) : 0 }}">
     @else
-    <link rel="stylesheet" href="/history-assets/history.css">
-    <link rel="stylesheet" href="/panel-assets/nav.css">
-    <script src="/panel-assets/nav.js" defer></script>
+    <link rel="stylesheet" href="/history-assets/history.css?v={{ is_file(public_path('history-assets/history.css')) ? filemtime(public_path('history-assets/history.css')) : 0 }}">
+    <link rel="stylesheet" href="/panel-assets/nav.css?v={{ is_file(public_path('panel-assets/nav.css')) ? filemtime(public_path('panel-assets/nav.css')) : 0 }}">
+    <script src="/panel-assets/nav.js?v={{ is_file(public_path('panel-assets/nav.js')) ? filemtime(public_path('panel-assets/nav.js')) : 0 }}" defer></script>
     @endif
-    <link rel="stylesheet" href="/refund-assets/refund-queue.css">
-    <script src="/refund-assets/refund-queue.js" defer></script>
+    <link rel="stylesheet" href="/refund-assets/refund-queue.css?v={{ is_file(public_path('refund-assets/refund-queue.css')) ? filemtime(public_path('refund-assets/refund-queue.css')) : 0 }}">
+    <script src="/refund-assets/refund-queue.js?v={{ is_file(public_path('refund-assets/refund-queue.js')) ? filemtime(public_path('refund-assets/refund-queue.js')) : 0 }}" defer></script>
     @include('partials.theme')
 </head>
 <body{!! ($console ?? false) ? ' class="console-on"' : '' !!}>

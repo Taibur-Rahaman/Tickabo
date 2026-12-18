@@ -19,7 +19,7 @@ html, body { margin: 0; }
 body { font: 14px/1.5 var(--font); color: var(--primary); background: var(--bg); }
 a { color: var(--accent); }
 h1, h2, h3 { line-height: 1.25; margin: 0 0 8px; }
-h1 { font-size: 1.75rem; } h2 { font-size: 1.15rem; } h3 { font-size: 1rem; }
+h1 { font-size: 2rem; font-weight: 800; letter-spacing: -.01em; color: #000; } h2 { font-size: 1.15rem; } h3 { font-size: 1rem; }
 .muted { color: var(--muted); } .small { font-size: .85rem; } .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
 [hidden] { display: none !important; }
@@ -29,13 +29,21 @@ h1 { font-size: 1.75rem; } h2 { font-size: 1.15rem; } h3 { font-size: 1rem; }
 .bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 20px; background: var(--surface); border-bottom: 1px solid var(--line); }
 .bar .brand { font-weight: 700; color: var(--primary); text-decoration: none; }
 .bar > div { display: flex; gap: 12px; align-items: center; }
+body { background: #fff; }
 .shell-main { max-width: 480px; margin: 40px auto; padding: 0 16px; }
+#view-login { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 28px; box-shadow: 0 8px 28px rgba(16, 24, 40, .06); }
+#view-login h1, #view-login h2 { font-size: 1.6rem; font-weight: 800; color: #000; }
+#view-login .input { width: 100%; }
+#view-login label { color: var(--primary); font-weight: 600; font-size: .9rem; }
 .shell-main .stack, .stack { display: grid; gap: 10px; }
 .console-on .bar, .console-on #panelNav { display: none !important; }
 .console-on .shell-main { max-width: none; margin: 0; padding: 0; }
 
 /* ---- form controls ----------------------------------------------------------------------------------------- */
-.input, select, textarea { font: inherit; color: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); min-width: 0; }
+/* Brief K: inputs read as inputs — a clear border on white, and placeholders dark
+   enough to read (they were pale enough to look pre-filled/disabled). */
+.input, select, textarea { font: inherit; color: #000; padding: 9px 11px; border: 1px solid #B8C0CC; border-radius: var(--radius-sm); background: #fff; min-width: 0; }
+.input::placeholder, textarea::placeholder { color: #5B6675; opacity: 1; }
 .input:focus, select:focus, textarea:focus, .btn:focus-visible, .side-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 label { display: grid; gap: 4px; font-size: .85rem; color: var(--muted); }
 .btn { font: inherit; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 14px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--primary); cursor: pointer; text-decoration: none; font-weight: 600; white-space: nowrap; }
@@ -61,7 +69,8 @@ label { display: grid; gap: 4px; font-size: .85rem; color: var(--muted); }
 .banner.ok { border-color: var(--good); background: var(--good-soft); }
 .banner.warn { border-color: var(--warn); background: var(--warn-soft); }
 .banner.bad { border-color: var(--bad); background: var(--bad-soft); }
-.console-on .banner { position: fixed; right: 20px; bottom: 20px; z-index: 30; max-width: 480px; margin: 0; width: auto; box-shadow: 0 8px 24px rgba(16, 24, 40, .12); }
+/* Brief K: the toast never blocks the buttons under it (no links live in a banner). */
+.console-on .banner { position: fixed; right: 20px; bottom: 20px; z-index: 30; max-width: min(480px, calc(100vw - 32px)); margin: 0; width: auto; box-shadow: 0 8px 24px rgba(16, 24, 40, .12); pointer-events: none; }
 
 /* ---- console layout ---------------------------------------------------------------------------------------- */
 .console { display: grid; grid-template-columns: var(--side) 1fr; min-height: 100vh; }
@@ -144,7 +153,7 @@ label { display: grid; gap: 4px; font-size: .85rem; color: var(--muted); }
 .topbar .spacer { flex: 1; }
 .icon-btn { position: relative; width: 42px; height: 42px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); display: grid; place-items: center; cursor: pointer; color: var(--primary); }
 .icon-btn svg { width: 20px; height: 20px; }
-.popover { position: absolute; right: 0; top: 50px; width: 300px; padding: 14px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 12px 32px rgba(16, 24, 40, .14); text-align: left; cursor: default; }
+.popover { position: absolute; right: 0; top: 50px; width: min(300px, calc(100vw - 32px)); z-index: 25; padding: 14px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 12px 32px rgba(16, 24, 40, .14); text-align: left; cursor: default; }
 .who-block { display: grid; grid-template-columns: auto 40px; gap: 10px; align-items: center; text-align: right; }
 .who-block b { display: block; }
 .pages { padding: 24px 28px 48px; max-width: 1180px; width: 100%; margin: 0 auto; }
@@ -164,7 +173,7 @@ label { display: grid; gap: 4px; font-size: .85rem; color: var(--muted); }
 .kpi .kpi-icon svg { width: 20px; height: 20px; }
 .kpi .kpi-num, .kpi-num { font-size: 2rem; font-weight: 700; line-height: 1.1; }
 .kpi .kpi-num small { font-size: 1rem; color: var(--muted); font-weight: 600; }
-.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 18px; }
 .grid2 > .card, .grid2 > .panel { margin: 0; }
 .queue-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 20px; display: grid; gap: 6px; }
 .queue-card .q-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
@@ -187,7 +196,8 @@ label { display: grid; gap: 4px; font-size: .85rem; color: var(--muted); }
 /* Brief F point 7: the History table marks approval rows with a green left edge, as the old history page did. */
 .table tr.approval td:first-child { border-left: 3px solid var(--good); }
 .table .sub { display: block; color: var(--muted); font-size: .8rem; }
-.table-card { padding: 0; overflow: hidden; }
+/* Brief K: wide tables scroll sideways instead of clipping their action buttons. */
+.table-card { padding: 0; overflow-x: auto; }
 .table-card .table-note { padding: 12px 20px; color: var(--muted); font-size: .85rem; border-top: 1px solid var(--line); }
 .status-pending, .status-pending_payment { color: var(--warn); font-weight: 700; }
 .status-approved, .status-paid, .status-active, .status-published, .status-sent, .status-valid { color: var(--good); font-weight: 700; }
@@ -227,14 +237,28 @@ label { display: grid; gap: 4px; font-size: .85rem; color: var(--muted); }
 /* ---- small screens ------------------------------------------------------------------------------------------ */
 @media (max-width: 900px) {
     .console { grid-template-columns: 1fr; }
-    .sidebar { position: static; height: auto; }
+    .sidebar { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--line); }
     /* Brief G item 39 (§O): no sidebar to collapse once the console stacks — the control hides. */
     .sidebar-collapse { display: none; }
-    .side-nav { display: flex; flex-wrap: wrap; gap: 4px; }
-    .side-group { flex-basis: 100%; }
-    .topbar { flex-wrap: wrap; padding: 12px 16px; }
+    /* Brief K: on a phone the nav is one swipeable row, not a 22-link wall pushing
+       the page (and its buttons) below the fold. */
+    .side-brand { padding: 12px 16px; }
+    .side-brand .tag-bn { display: none; }
+    .side-nav { display: flex; flex-wrap: nowrap; overflow-x: auto; gap: 4px; padding: 8px 12px; -webkit-overflow-scrolling: touch; }
+    .side-group { display: none; }
+    .side-link { flex: 0 0 auto; white-space: nowrap; padding: 8px 10px; }
+    .side-foot { grid-template-columns: 40px 1fr auto; padding: 10px 16px; }
+    .side-foot .actions { grid-column: auto; flex-wrap: nowrap; }
+    .topbar { flex-wrap: wrap; padding: 12px 16px; gap: 10px; }
+    .topbar form { flex: 1 1 100%; order: 3; }
+    .who-block { display: none; }
     .pages { padding: 16px; }
+    .page-head { flex-wrap: wrap; }
     .steps { grid-template-columns: repeat(2, 1fr); }
+    .btn { min-height: 40px; }
+    .filters label, .inline label { flex-basis: 100%; }
+    .shell-main { margin: 20px auto; }
+    #view-login { padding: 20px; }
 }
 .bell-wrap { position: relative; }
 .mt { margin-top: 18px; }

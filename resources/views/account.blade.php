@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="{{ app()->getLocale() }}">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -16,11 +16,11 @@
          the claim itself still happens automatically on verification (OD-038). --}}
     <meta name="tickabo-api" content="{{ $apiBase }}">
     @include('panel.session')
-    <link rel="stylesheet" href="/account-assets/account-ticket.css">
-    <link rel="stylesheet" href="/account-assets/account.css">
-    <link rel="stylesheet" href="/panel-assets/nav.css">
-    <script src="/panel-assets/nav.js" defer></script>
-    <script src="/account-assets/account.js" defer></script>
+    <link rel="stylesheet" href="/account-assets/account-ticket.css?v={{ is_file(public_path('account-assets/account-ticket.css')) ? filemtime(public_path('account-assets/account-ticket.css')) : 0 }}">
+    <link rel="stylesheet" href="/account-assets/account.css?v={{ is_file(public_path('account-assets/account.css')) ? filemtime(public_path('account-assets/account.css')) : 0 }}">
+    <link rel="stylesheet" href="/panel-assets/nav.css?v={{ is_file(public_path('panel-assets/nav.css')) ? filemtime(public_path('panel-assets/nav.css')) : 0 }}">
+    <script src="/panel-assets/nav.js?v={{ is_file(public_path('panel-assets/nav.js')) ? filemtime(public_path('panel-assets/nav.js')) : 0 }}" defer></script>
+    <script src="/account-assets/account.js?v={{ is_file(public_path('account-assets/account.js')) ? filemtime(public_path('account-assets/account.js')) : 0 }}" defer></script>
     @include('partials.theme')
 </head>
 <body class="page-account">
@@ -91,12 +91,15 @@
                          bought with this email address (OD-038 claims them automatically on verification). --}}
                     @if(!$profile['verified'])
                         <p class="muted small" data-guest-orders-hint>Verify your email to see orders you bought as a guest with this email address.</p>
+                        <p class="order-actions"><button id="verifyEmailBtn" class="btn" type="button">Send verification email</button></p>
                     @endif
                     <div class="stats">
-                        <div class="stat"><b data-stat="orders">{{ $profile['orders_count'] }}</b><span>{{ $profile['orders_count'] === 1 ? 'Order' : 'Orders' }}</span></div>
-                        <div class="stat"><b data-stat="tickets">{{ $profile['tickets_count'] }}</b><span>{{ $profile['tickets_count'] === 1 ? 'Ticket' : 'Tickets' }}</span></div>
-                        {{-- Brief F point 21: the customer's own failed/succeeded payment counts. --}}
-                        <div class="stat"><b data-stat="payments-succeeded">{{ $profile['payments_succeeded'] }}</b><span>Payments succeeded</span></div>
+                        <div class="stat"><b data-stat="orders">{{ $profile['orders_count'] }}</b><span>Orders (all time)</span></div>
+                        <div class="stat"><b data-stat="tickets">{{ $profile['tickets_count'] }}</b><span>Tickets (all time)</span></div>
+                        {{-- Brief K: paid orders, not gateway payments — free/complimentary orders have
+                             no payment row, so "Payments succeeded 0" beside paid orders read as a bug.
+                             The My tickets badge counts only upcoming usable tickets. --}}
+                        <div class="stat"><b data-stat="paid-orders">{{ $profile['paid_orders_count'] ?? 0 }}</b><span>Paid orders</span></div>
                         <div class="stat"><b data-stat="payments-failed">{{ $profile['payments_failed'] }}</b><span>Payments failed</span></div>
                     </div>
                 </section>
@@ -139,21 +142,34 @@
                     @foreach(['upcoming' => 'Upcoming', 'past' => 'Past'] as $group => $heading)
                         <div class="ticket-group" data-ticket-group="{{ $group }}">
                             <h3>{{ $heading }}</h3>
+                            @php $lastOrder = null; @endphp
                             @forelse($tickets[$group] as $ticket)
+                                @if($ticket['order_code'] !== $lastOrder)
+                                    @php $lastOrder = $ticket['order_code']; @endphp
+                                    <h4 class="ticket-order-head" data-order-head="{{ $ticket['order_code'] }}">{{ $ticket['event']['title'] }} · Order {{ $ticket['order_code'] }}</h4>
+                                @endif
                                 <article class="card ticket" data-order="{{ $ticket['order_code'] }}" data-status="{{ $ticket['status'] }}">
-                                    <div class="order-head">
-                                        <span class="tag">{{ $ticket['ticket_type'] }}</span>
-                                        <span class="tag tag--{{ $ticket['status'] }}">{{ $ticket['status_label'] }}</span>
+                                    <div class="ticket-top">
+                                        @if($ticket['event']['day'])
+                                        <div class="ticket-date" aria-hidden="true"><b>{{ $ticket['event']['day'] }}</b><span>{{ $ticket['event']['month'] }}</span></div>
+                                        @endif
+                                        @if(!empty($ticket['event']['code']))
+                                        <img class="ticket-thumb" src="/artwork/{{ $ticket['event']['code'] }}/header" alt="" loading="lazy">
+                                        @endif
+                                        <div class="order-head">
+                                            <span class="tag">{{ $ticket['ticket_type'] }}</span>
+                                            <span class="tag tag--{{ $ticket['status'] }}">{{ $ticket['status_label'] }}</span>
+                                        </div>
                                     </div>
                                     <p class="order-event">{{ $ticket['event']['title'] }}</p>
                                     <dl class="facts facts--compact">
                                         <div><dt>When</dt><dd>@if($ticket['event']['date'])<time datetime="{{ $ticket['event']['starts_at'] }}">{{ $ticket['event']['date'] }}</time>@else—@endif</dd></div>
                                         <div><dt>Venue</dt><dd>{{ $ticket['event']['venue'] ?: '—' }}</dd></div>
                                         @if($ticket['gate'] !== null)<div><dt>Gate</dt><dd>{{ $ticket['gate'] }}</dd></div>@endif
-                                        <div><dt>Order</dt><dd>{{ $ticket['order_code'] }}</dd></div>
-                                        <div><dt>Ticket</dt><dd>{{ $ticket['code'] }}</dd></div>
+                                        <div><dt>Order</dt><dd>{{ $ticket['order_code'] }} <button class="copy-btn" type="button" data-copy="{{ $ticket['order_code'] }}" aria-label="Copy order code">Copy</button></dd></div>
+                                        <div><dt>Ticket</dt><dd>{{ $ticket['code'] }} <button class="copy-btn" type="button" data-copy="{{ $ticket['code'] }}" aria-label="Copy ticket code">Copy</button></dd></div>
                                     </dl>
-                                    <p class="order-actions"><a href="/account/tickets/{{ $ticket['code'] }}">{{ $ticket['usable'] ? 'Show QR ticket' : 'View ticket' }}</a></p>
+                                    <p class="order-actions"><a href="/account/tickets/{{ $ticket['code'] }}">{{ $ticket['usable'] ? 'Show QR ticket' : 'View ticket' }}</a>@if(!empty($ticket['pdf_url'])) <a href="{{ $ticket['pdf_url'] }}" download>Download PDF</a>@endif</p>
                                 </article>
                             @empty
                                 <p class="muted" data-group-empty>{{ $group === 'upcoming' ? 'No upcoming tickets.' : 'No past tickets.' }}</p>

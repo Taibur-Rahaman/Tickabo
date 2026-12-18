@@ -10,6 +10,13 @@
 
 @push('head')
     <link rel="stylesheet" href="/marketplace-assets/guest.css?v={{ $assetVersion }}">
+    {{-- Brief K lane 5: signed-in buyers get name/email prefilled from their own account
+         (session.js reads this browser's stored customer sign-in; guest checkout still works
+         signed out, and nothing is prefilled then). --}}
+    <meta name="tickabo-api" content="{{ $apiBase }}">
+    <meta name="tickabo-portal" content="customer">
+    <meta name="tickabo-session" content="shell">
+    <script src="/panel-assets/session.js?v={{ is_file(public_path('panel-assets/session.js')) ? filemtime(public_path('panel-assets/session.js')) : 0 }}" defer></script>
     <script src="/marketplace-assets/guest.js?v={{ $assetVersion }}" defer></script>
 @endpush
 
@@ -19,7 +26,11 @@
         <section class="co-event" aria-labelledby="co-event-title">
             @include('marketplace.partials.poster', ['t' => $event + ['state' => $over ? 'sold_out' : 'on_sale']])
             <div class="co-event-body">
+                {{-- Brief K: the datebox poster already shows weekday/day/month/time; repeat the
+                     date in text only when artwork replaces the datebox. --}}
+                @if (! empty($event['artwork']['header'] ?? null))
                 <p class="card-when"><time datetime="{{ $event['datetime'] }}">{{ $event['date_text'] }}, {{ $event['time_text'] }}</time></p>
+                @endif
                 <h1 class="co-title" id="co-event-title">{{ $event['title'] }}</h1>
                 @if ($event['venue'] !== '')
                     <p class="card-venue">{{ $event['venue'] }}</p>
@@ -30,23 +41,23 @@
         <div class="co-side">
             {{-- §P: a failed/cancelled payment returns the customer here with a clear message. --}}
             @if (($payment ?? null) === 'failed')
-                <p class="co-alert" role="alert">পেমেন্ট সম্পন্ন হয়নি, তাই টিকিট তৈরি হয়নি। আবার চেষ্টা করুন।</p>
+                <p class="co-alert" role="alert">{{ __('public.co_payment_failed') }}</p>
             @elseif (($payment ?? null) === 'unverified')
                 {{-- H-C1: verification failed — the money may still have been taken, so do NOT tell
                      the customer to pay again. Check the ticket lookup first. --}}
-                <p class="co-alert" role="alert">আপনার পেমেন্ট যাচাই করা যায়নি। টাকা কেটে থাকলে আবার পেমেন্ট করবেন না — অর্ডার কোড আর ইমেইল দিয়ে টিকিট দেখুন।</p>
+                <p class="co-alert" role="alert">{{ __('public.co_payment_unverified') }}</p>
             @endif
             @if (! $can_buy)
                 <section class="co-panel" data-co-closed>
                     @if ($over)
-                        <h2>এই ইভেন্ট শেষ হয়ে গেছে</h2>
-                        <p class="co-lede">এই ইভেন্টের টিকিট বিক্রি বন্ধ।</p>
+                        <h2>{{ __('public.co_over_title') }}</h2>
+                        <p class="co-lede">{{ __('public.co_over_text') }}</p>
                     @elseif ($no_payment)
-                        <h2>এখন অনলাইনে কেনা যাচ্ছে না</h2>
-                        <p class="co-lede">এই ইভেন্টের অনলাইন পেমেন্ট এখনো চালু হয়নি। একটু পরে আবার দেখুন, অথবা আয়োজকের সঙ্গে যোগাযোগ করুন।</p>
+                        <h2>{{ __('public.co_no_payment_title') }}</h2>
+                        <p class="co-lede">{{ __('public.co_no_payment_text') }}</p>
                     @else
-                        <h2>এখন কেনার মতো টিকিট নেই</h2>
-                        <p class="co-lede">সব টিকিট শেষ, অথবা বিক্রি এখনো শুরু হয়নি। নিচে প্রতিটি টিকিটের অবস্থা দেখুন।</p>
+                        <h2>{{ __('public.co_none_title') }}</h2>
+                        <p class="co-lede">{{ __('public.co_none_text') }}</p>
                     @endif
                     @if (count($types) > 0)
                         <ul class="co-types">
@@ -61,13 +72,21 @@
                             @endforeach
                         </ul>
                     @endif
-                    <p><a class="btn btn--quiet" href="/#events">অন্য ইভেন্ট দেখুন</a></p>
+                    <p><a class="btn btn--quiet" href="/#events">{{ __('public.co_other_events') }}</a></p>
                 </section>
             @else
-                <form class="co-panel" id="co-form" novalidate
+                {{-- Brief K: the form also works without JavaScript (dead/stale guest.js must never
+                     make tickets unbuyable): it posts to the same checkout URL and the server
+                     creates the order and sends the buyer to payment. guest.js intercepts the
+                     submit when it loads and uses the JSON API as before. --}}
+                <form class="co-panel" id="co-form" novalidate method="post" action="/events/{{ $event['code'] }}/checkout"
                       data-api="{{ $apiBase }}" data-lookup="{{ $lookupUrl }}"
                       data-can-pay="{{ $can_pay ? '1' : '0' }}">
-                    <h2>টিকিট বেছে নিন</h2>
+                    <input type="hidden" name="idempotency_key" value="{{ $idempotencyKey }}">
+                    @if (($checkout_error ?? null) !== null)
+                        <p class="co-alert" role="alert">{{ $checkout_error }}</p>
+                    @endif
+                    <h2>{{ __('public.co_pick') }}</h2>
                     <ul class="co-types">
                         @foreach ($types as $type)
                             <li class="co-type{{ $type['pickable'] ? '' : ' co-type--off' }}"
@@ -76,25 +95,25 @@
                                     <p class="co-type-name">{{ $type['name'] }}</p>
                                     <p class="price">{{ $type['price_text'] }}</p>
                                     {{-- Brief F point 22(c): sold / remaining counts per category. --}}
-                                    <p class="co-hint">{{ \App\Modules\Marketplace\Support\Bangla::count($type['sold']) }} বিক্রি হয়েছে · {{ \App\Modules\Marketplace\Support\Bangla::count($type['remaining']) }} বাকি</p>
+                                    <p class="co-hint">{{ __('public.sold_left', ['sold' => \App\Modules\Marketplace\Support\Display::count($type['sold']), 'left' => \App\Modules\Marketplace\Support\Display::count($type['remaining'])]) }}</p>
                                     @if (! $type['buyable'])
                                         <p class="badge badge--{{ $type['state'] }}">{{ $type['state_label'] }}</p>
                                     @elseif (! $type['pickable'])
-                                        <p class="co-hint">এই টিকিটের অনলাইন পেমেন্ট এখন চালু নেই।</p>
+                                        <p class="co-hint">{{ __('public.co_no_online_payment') }}</p>
                                     @elseif ($type['max_reason'] === 'stock')
-                                        <p class="co-hint">শুধু {{ \App\Modules\Marketplace\Support\Bangla::count($type['remaining']) }} বাকি, তাই এক অর্ডারে সর্বোচ্চ {{ \App\Modules\Marketplace\Support\Bangla::count($type['max']) }}</p>
+                                        <p class="co-hint">{{ __('public.co_max_stock', ['left' => \App\Modules\Marketplace\Support\Display::count($type['remaining']), 'max' => \App\Modules\Marketplace\Support\Display::count($type['max'])]) }}</p>
                                     @elseif ($type['max_reason'] === 'order')
-                                        <p class="co-hint">এক অর্ডারে সর্বোচ্চ {{ \App\Modules\Marketplace\Support\Bangla::count($type['max']) }} (এক অর্ডারের সীমা)</p>
+                                        <p class="co-hint">{{ __('public.co_max_order', ['max' => \App\Modules\Marketplace\Support\Display::count($type['max'])]) }}</p>
                                     @else
-                                        <p class="co-hint">এক অর্ডারে সর্বোচ্চ {{ \App\Modules\Marketplace\Support\Bangla::count($type['max']) }} (এই ক্যাটাগরির সীমা)</p>
+                                        <p class="co-hint">{{ __('public.co_max_category', ['max' => \App\Modules\Marketplace\Support\Display::count($type['max'])]) }}</p>
                                     @endif
                                 </div>
                                 @if ($type['pickable'])
                                     <div class="co-qty">
-                                        <button class="co-step" type="button" data-step="-1" aria-label="{{ $type['name'] }}: একটি কমান">−</button>
-                                        <input class="co-count" type="number" inputmode="numeric" min="0" max="{{ $type['max'] }}" step="1" value="0"
-                                               aria-label="{{ $type['name'] }}: টিকিটের সংখ্যা">
-                                        <button class="co-step" type="button" data-step="1" aria-label="{{ $type['name'] }}: একটি বাড়ান">+</button>
+                                        <button class="co-step" type="button" data-step="-1" aria-label="{{ __('public.co_one_less', ['name' => $type['name']]) }}">−</button>
+                                        <input class="co-count" name="qty[{{ $type['id'] }}]" type="number" inputmode="numeric" min="0" max="{{ $type['max'] }}" step="1" value="0"
+                                               aria-label="{{ __('public.co_qty_label', ['name' => $type['name']]) }}">
+                                        <button class="co-step" type="button" data-step="1" aria-label="{{ __('public.co_one_more', ['name' => $type['name']]) }}">+</button>
                                     </div>
                                 @endif
                             </li>
@@ -106,14 +125,14 @@
                          on top of it here. --}}
                     <div class="co-breakdown" id="co-breakdown" aria-live="polite">
                         <ul class="co-lines" id="co-lines"></ul>
-                        <p class="co-subtotal">টিকিটের দাম <strong id="co-subtotal">৳০</strong></p>
-                        <p class="co-hint">এর বাইরে আর কিছু দিতে হবে না।</p>
+                        <p class="co-subtotal">{{ __('public.co_ticket_price') }} <strong id="co-subtotal">৳{{ \App\Modules\Marketplace\Support\Display::digits(0) }}</strong></p>
+                        <p class="co-hint">{{ __('public.co_nothing_extra') }}</p>
                     </div>
-                    <p class="co-total">মোট <strong id="co-total" aria-live="polite">৳০</strong></p>
+                    <p class="co-total">{{ __('public.co_total') }} <strong id="co-total" aria-live="polite">৳{{ \App\Modules\Marketplace\Support\Display::digits(0) }}</strong></p>
 
                     @if (count($gateways) > 1)
                         <fieldset class="co-pay" id="co-gateways">
-                            <legend>পেমেন্টের মাধ্যম</legend>
+                            <legend>{{ __('public.co_gateway') }}</legend>
                             @foreach ($gateways as $gi => $gateway)
                                 <label class="co-choice">
                                     <input type="radio" name="gateway" value="{{ $gateway['key'] }}" @checked($gi === 0)>
@@ -125,35 +144,37 @@
                         <input type="hidden" name="gateway" value="{{ $gateways[0]['key'] }}">
                     @endif
 
-                    <h2>আপনার তথ্য</h2>
-                    <p class="co-lede">অ্যাকাউন্ট খোলা লাগবে না। টিকিট আর QR কোড এই ইমেইলে যাবে, তাই ঠিকানাটা মিলিয়ে নিন।</p>
-                    <label class="co-field">নাম
+                    <h2>{{ __('public.co_your_details') }}</h2>
+                    <p class="co-lede">{{ __('public.co_details_lede') }}</p>
+                    <label class="co-field">{{ __('public.co_name') }}
                         <input id="co-name" name="name" type="text" autocomplete="name" maxlength="100" required>
                         <span class="co-error" data-error="buyer.name" hidden></span>
                     </label>
-                    <label class="co-field">মোবাইল নম্বর
-                        <input id="co-phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" placeholder="01712345678" required>
+                    <label class="co-field">{{ __('public.co_phone') }}
+                        <input id="co-phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" placeholder="{{ __('public.co_phone_placeholder') }}" required>
                         <span class="co-error" data-error="buyer.phone" hidden></span>
                     </label>
-                    <label class="co-field">ইমেইল
-                        <input id="co-email" name="email" type="email" inputmode="email" autocomplete="email" maxlength="255" placeholder="you@example.com" required>
+                    <label class="co-field">{{ __('public.co_email') }}
+                        <input id="co-email" name="email" type="email" inputmode="email" autocomplete="email" maxlength="255" placeholder="{{ __('public.co_email_placeholder') }}" required>
                         <span class="co-error" data-error="buyer.email" hidden></span>
                     </label>
 
                     <p class="co-alert" id="co-alert" role="alert" hidden></p>
-                    <button class="btn btn--primary co-submit" id="co-submit" type="submit" disabled>টিকিট কিনুন</button>
-                    <noscript><p class="co-alert">টিকিট কিনতে এই পাতায় JavaScript চালু থাকা দরকার।</p></noscript>
-                    <p class="co-note">আগে কিনেছেন? <a href="{{ $lookupUrl }}">অর্ডার কোড আর ইমেইল দিয়ে টিকিট খুঁজুন</a>।</p>
+                    {{-- Not disabled in the HTML: guest.js disables it until a quantity is picked, but a
+                         buyer whose script never loaded must still be able to submit (server validates). --}}
+                    <button class="btn btn--primary co-submit" id="co-submit" type="submit">{{ __('public.buy') }}</button>
+                    <noscript><p class="co-note">{{ __('public.co_noscript') }}</p></noscript>
+                    <p class="co-note">{{ __('public.co_bought_before') }} <a href="{{ $lookupUrl }}">{{ __('public.co_find_tickets') }}</a></p>
                 </form>
 
                 <section class="co-panel" id="co-done" tabindex="-1" hidden>
                     <h2 id="co-done-title"></h2>
                     <p class="co-lede" id="co-done-text"></p>
-                    <p class="co-code">অর্ডার কোড <strong id="co-done-code"></strong></p>
-                    <p class="co-note">এই কোডটা লিখে রাখুন। ইমেইল না পেলে কোড আর ইমেইল ঠিকানা দিয়ে টিকিট আবার বের করা যাবে।</p>
+                    <p class="co-code">{{ __('public.co_order_code') }} <strong id="co-done-code"></strong></p>
+                    <p class="co-note">{{ __('public.co_keep_code') }}</p>
                     <p class="co-actions">
-                        <a class="btn btn--primary" id="co-done-pay" href="#" hidden>এখনই পেমেন্টে যান</a>
-                        <a class="btn btn--quiet" id="co-done-lookup" href="{{ $lookupUrl }}">টিকিট খুঁজুন</a>
+                        <a class="btn btn--primary" id="co-done-pay" href="#" hidden>{{ __('public.co_pay_now') }}</a>
+                        <a class="btn btn--quiet" id="co-done-lookup" href="{{ $lookupUrl }}">{{ __('public.co_lookup_link') }}</a>
                     </p>
                 </section>
             @endif

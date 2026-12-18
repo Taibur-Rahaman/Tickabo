@@ -18,6 +18,14 @@ class EventPageTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // Brief K lane 5: English is the public default now; this suite asserts the Bengali
+        // rendering, so it browses with the বাংলা preference cookie (the switch's own state).
+        $this->withUnencryptedCookie('tickabo_locale', 'bn');
+    }
+
     /** Organizer pricing terms must never reach a public page (owner rule, 2026-11-26). Same list as HomePageTest. */
     private const FORBIDDEN_PATTERNS = [
         '/commission/iu',
@@ -401,17 +409,18 @@ class EventPageTest extends TestCase
             ->assertSee('&lt;script&gt;alert(&quot;d&quot;)&lt;/script&gt; &amp; friends', false);
     }
 
-    public function test_no_description_section_renders_when_nothing_is_stored(): void
+    public function test_no_description_shows_an_honest_empty_state_when_nothing_is_stored(): void
     {
         $plain = $this->makeEvent('Plain Description Event', '+3 days');
         $blank = $this->makeEvent('Blank Description Event', '+3 days', attrs: ['description' => "  \n  "]);
 
         foreach ([$plain, $blank] as $event) {
             $this->get('/events/'.$event->public_code)->assertOk()
-                ->assertDontSee('ইভেন্ট সম্পর্কে', false)
-                ->assertDontSee('<section class="ev-about"', false)
-                // No invented copy: nothing about the event is claimed anywhere on the page.
-                ->assertDontSee('ev-about', false);
+                // Brief K UI: an explicit empty state instead of a silently missing section;
+                // it claims nothing about the event beyond the missing description.
+                ->assertSee('ইভেন্ট সম্পর্কে', false)
+                ->assertSee('আয়োজক এই ইভেন্টের কোনো বিবরণ দেননি।', false)
+                ->assertDontSee('evAboutText', false);
         }
     }
 
@@ -431,7 +440,7 @@ class EventPageTest extends TestCase
         $event = $this->makeEvent('No Description Event', '+3 days', attrs: ['organizer_id' => $organizer->id]);
 
         $this->get('/events/'.$event->public_code)->assertOk()
-            ->assertDontSee('ইভেন্ট সম্পর্কে', false)
+            ->assertSee('আয়োজক এই ইভেন্টের কোনো বিবরণ দেননি।', false)
             ->assertSee('আয়োজক')
             ->assertSee('No Description Org');
     }
@@ -445,7 +454,7 @@ class EventPageTest extends TestCase
 
         $this->get('/events/'.$event->public_code)->assertOk()
             ->assertSee('<p class="ev-about-text" id="evAboutText">', false)
-            ->assertSee('<button type="button" class="ev-about-more" id="evAboutMore" hidden aria-expanded="false">আরও পড়ুন</button>', false)
+            ->assertSee('id="evAboutMore" hidden aria-expanded="false" data-read-more="আরও পড়ুন" data-read-less="কম দেখুন">আরও পড়ুন</button>', false)
             ->assertSee('Line 1 of the winter music description.');
 
         $css = (string) file_get_contents(public_path('marketplace-assets/site.css'));
@@ -464,7 +473,7 @@ class EventPageTest extends TestCase
             ->assertSee('<body class="page-event">', false)
             ->assertSee('href="/#events"', false)
             ->assertSee('href="/#calendar"', false)
-            ->assertSee('href="/#organizer"', false)
+            ->assertSee('href="/organizers"', false)
             ->assertSee('<a class="skip" href="#event">', false)
             ->assertSee('<main id="event"', false);
 

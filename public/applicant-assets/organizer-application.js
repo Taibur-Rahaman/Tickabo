@@ -257,7 +257,7 @@
         $('loginForm').addEventListener('submit', login);
         $('logoutBtn').addEventListener('click', logout);
         $('openOrganizerBtn').addEventListener('click', openOrganizer);
-        if (window.TickaboSession) TickaboSession.start(enter, signedOut);
+        if (typeof TickaboSession !== 'undefined') TickaboSession.start(enter, signedOut);
         else signedOut('');
     });
 })();

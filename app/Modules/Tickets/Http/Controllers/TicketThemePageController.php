@@ -88,7 +88,7 @@ final class TicketThemePageController
     private static function assetVersion(): string
     {
         $mtimes = array_map(fn ($f) => is_file($p = public_path('organizer-assets/'.$f)) ? filemtime($p) : 0,
-            ['event-theme.css', 'event-theme.js', '../panel-assets/console.css']);
+            ['event-theme.css', 'event-theme.js', '../panel-assets/console.css', '../panel-assets/nav.css', '../panel-assets/nav.js', '../panel-assets/session.js', '../history-assets/history.css']);
 
         return (string) max($mtimes);
     }

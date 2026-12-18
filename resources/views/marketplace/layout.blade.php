@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<html lang="bn">
+<html lang="{{ app()->getLocale() }}">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="@yield('theme_color', '#FFFFFF')">
-    <title>@yield('title', 'Tickabo: বাংলাদেশের ইভেন্টের টিকিট')</title>
-    <meta name="description" content="@yield('description', 'বাংলাদেশের ইভেন্ট, তারিখ ধরে: কোথায়, কখন, টিকিট আছে কি না আর দাম কত থেকে শুরু। পছন্দের ইভেন্ট নিজের ক্যালেন্ডারে রাখুন।')">
+    <title>@yield('title', __('public.meta_title'))</title>
+    <meta name="description" content="@yield('description', __('public.meta_description'))">
     @if (! empty($demo))
         <meta name="robots" content="noindex, nofollow">
     @endif
@@ -24,27 +24,26 @@
 </head>
 <body class="@yield('body_class', 'page-home')">
 {{-- Task 28: pages other than the home page pass $home (the home page URL) and $skipHref/$skipText; the Task 25 section override still wins when a page defines it. --}}
-<a class="skip" href="@yield('skip-href', $skipHref ?? '#events')">@yield('skip-label', $skipText ?? 'ইভেন্টের তালিকায় যান')</a>
+<a class="skip" href="@yield('skip-href', $skipHref ?? '#events')">@yield('skip-label', $skipText ?? __('public.skip_events'))</a>
 
 @if (! empty($demo))
     <div class="sample-banner" role="note">
-        <p><strong>নমুনা প্রিভিউ:</strong> এই পাতার ইভেন্টগুলো ডিজাইন দেখানোর জন্য, আসল নয়; টিকিট কেনা আর সাইন আপ এখানে চালু নেই।
-            <span lang="en">Sample preview: these events are not real.</span></p>
+        <p>{{ __('public.demo_banner') }}</p>
     </div>
 @endif
 
 <header class="nav">
     <div class="nav-in">
         @include('partials.brand', ['page' => ''])
-        <nav class="nav-links" aria-label="প্রধান মেনু">
+        <nav class="nav-links" aria-label="{{ __('public.nav_label') }}">
             @hasSection('nav')
                 @yield('nav')
             @else
                 {{-- Task 28: on non-home pages $home is the home page URL, so these anchors lead back to it. --}}
-                <a href="{{ $home ?? '' }}#events">ইভেন্ট</a>
-                <a href="{{ $home ?? '' }}#calendar">ক্যালেন্ডার</a>
-                <a class="bar-host" href="{{ $home ?? '' }}#organizer">আয়োজক হোন</a>
-                <a href="{{ $home ?? '' }}#faq">প্রশ্ন</a>
+                <a href="/#events">{{ __('public.nav_events') }}</a>
+                <a href="/#calendar">{{ __('public.nav_calendar') }}</a>
+                <a class="bar-host" href="/organizers">{{ __('public.nav_organizer') }}</a>
+                <a href="/#faq">{{ __('public.nav_faq') }}</a>
             @endif
         </nav>
         {{-- Task 25: a page may replace the home search form (empty on the organizers page — it must have exactly one form). $__env->hasSection is the existence check; @hasSection/@sectionMissing only see non-empty content. --}}
@@ -53,18 +52,23 @@
         @else
         <form class="nav-search" action="/" method="get" role="search">
             @if (! empty($demo))<input type="hidden" name="preview" value="demo">@endif
-            <label class="visually-hidden" for="nav-q">ইভেন্ট খুঁজুন</label>
-            <input id="nav-q" name="q" type="search" value="{{ $q }}" placeholder="ইভেন্ট খুঁজুন" autocomplete="off" data-search>
+            <label class="visually-hidden" for="nav-q">{{ __('public.search_label') }}</label>
+            <input id="nav-q" name="q" type="search" value="{{ $q }}" placeholder="{{ __('public.search_placeholder') }}" autocomplete="off" data-search>
             <kbd aria-hidden="true">/</kbd>
         </form>
         @endif
         @if ($__env->hasSection('header-cta'))
             @yield('header-cta')
         @else
-        <a class="btn btn--black btn--sm" href="#events">টিকিট দেখুন</a>
+        <a class="btn btn--black btn--sm" href="/#events">{{ __('public.view_tickets') }}</a>
         @endif
-        {{-- Brief E §4: the same combined sign-in entry as the home page header. --}}
-        <a class="btn btn--line btn--sm tk-header-login" href="/login">Admin / Organizer Login</a>
+        {{-- Brief K lane 5: visible language switch on every public page (English default). The
+             plain link sets the tickabo_locale cookie via /locale/{locale} and returns here, so
+             the choice persists on the next pages too. --}}
+        @php($otherLocale = app()->getLocale() === 'bn' ? 'en' : 'bn')
+        <a class="btn btn--line btn--sm" href="{{ '/locale/'.$otherLocale.'?next='.request()->getPathInfo() }}" data-locale-switch="{{ $otherLocale }}" lang="{{ $otherLocale }}">{{ __('public.lang_switch') }}</a>
+        {{-- Brief K unified login: one Log in for every role; no staff-login link on customer pages. --}}
+        <a class="btn btn--line btn--sm tk-header-login" href="/login">Log in</a>
     </div>
 </header>
 
@@ -76,14 +80,15 @@
         @if ($__env->hasSection('footer-links'))
             @yield('footer-links')
         @else
-        <nav class="foot-links" aria-label="ফুটার">
-            <a href="#events">ইভেন্ট</a>
-            <a href="#calendar">ক্যালেন্ডার</a>
-            <a href="#organizer">আয়োজক হোন</a>
-            <a href="#faq">প্রশ্ন</a>
+        <nav class="foot-links" aria-label="{{ __('public.footer_label') }}">
+            <a href="/#events">{{ __('public.nav_events') }}</a>
+            <a href="/#calendar">{{ __('public.nav_calendar') }}</a>
+            <a href="/organizers">{{ __('public.nav_organizer') }}</a>
+            <a href="/#faq">{{ __('public.nav_faq') }}</a>
+            <a href="/tickets/lookup">{{ __('public.co_lookup_link') }}</a>
         </nav>
         @endif
-        <p class="foot-small">© {{ \App\Modules\Marketplace\Support\Bangla::digits(now()->year) }} Tickabo। বাংলাদেশের ইভেন্টের টিকিট।</p>
+        <p class="foot-small">© {{ \App\Modules\Marketplace\Support\Display::digits(now()->year) }} {{ __('public.footer_line') }}</p>
     </div>
 </footer>
 </body>

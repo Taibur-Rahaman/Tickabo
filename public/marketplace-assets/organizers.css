@@ -44,7 +44,13 @@
 /* ---- Hero: copy beside the gate demo ---- */
 /* The home page hero's stage (same lavender gradient, same hairline). This page's canvas has no shader
    script — the gradient is the static fallback, so the empty canvas is hidden (it left a 150px gap). */
-.ohero { background: var(--stage); border-bottom: 1px solid var(--rule); }
+/* Brief K: the hero uses the full page width (site.css caps .hero at 880px and
+   centres it, which left this two-column hero narrow with empty sides), and the
+   inner grid actually displays as a grid. */
+.ohero { background: var(--stage); border-bottom: 1px solid var(--rule); max-width: 1200px; text-align: left; justify-items: stretch; padding-top: var(--s-7); }
+.ohero-inner { display: grid; gap: var(--s-6); width: 100%; }
+.hero-copy { display: grid; gap: var(--s-4); align-content: center; justify-items: start; }
+.hero-actions { display: flex; flex-wrap: wrap; gap: var(--s-3); }
 .hero-stage { display: none; }
 /* Two short lines that each stay whole beside the demo, so the size steps down from the home page's. */
 .ohero h1 { max-width: none; font-size: clamp(2.125rem, 4.6vw, 3.625rem); }
@@ -56,8 +62,8 @@
     animation: rise 1s var(--ease-reveal) both; animation-delay: calc(var(--l, 0) * 110ms + 120ms); }
 .demo-lead { font-weight: 600; color: var(--on-stage); }
 
-.demo-ticket { --stub: 96px; --notch: 9px; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) var(--stub); min-height: 132px;
-    border-radius: var(--r-poster); background: var(--c-gada); color: var(--on-accent); transform: rotate(-1.5deg); transform-origin: 30% 50%;
+.demo-ticket { --stub: 96px; --notch: 9px; position: relative; display: grid; grid-template-columns: minmax(0, 1fr) var(--stub); min-height: 112px;
+    border-radius: var(--r-poster); background: var(--c-gada); color: var(--on-accent); transform: none;
     transition: transform .6s var(--ease-spring), filter .4s var(--ease-out);
     /* Two notches where the stub tears off: each mask layer covers half the height and cuts one of them. */
     -webkit-mask: radial-gradient(circle var(--notch) at calc(100% - var(--stub)) 0, transparent 98%, #000 100%) top / 100% 51% no-repeat,
@@ -81,21 +87,21 @@
 .demo-qr::after { bottom: 0; left: 0; box-shadow: 40px -40px 0 -5px var(--c-stock), 40px -40px 0 0 var(--c-ink); }
 .demo-stamp { position: absolute; left: calc(100% - var(--stub) / 2); top: 50%; padding: 2px 12px; border: 3px solid var(--c-sindoor); border-radius: 8px;
     color: var(--c-sindoor); background: var(--c-stock); font-size: 1.125rem; font-weight: 700; line-height: 1.5;
-    transform: translate(-50%, -50%) rotate(-9deg) scale(1.6); opacity: 0; }
+    transform: translate(-50%, -50%) scale(1.6); opacity: 0; }
 .demo-ticket.is-used { transform: rotate(0deg); }
 /* A used ticket goes grey, like a sold-out cover on the home page; the stamp says it in words. */
 .demo-ticket.is-used { background: #8A948F; color: var(--c-stock); }
 .demo-ticket.is-used .sample-tag { background: var(--c-ink); color: var(--c-stock); }
 .demo-ticket.is-used .demo-ticket-stub { background: #DDE2DF; }
 .demo-ticket.is-used .demo-qr { opacity: .45; }
-.demo-ticket.is-used .demo-stamp { opacity: 1; transform: translate(-50%, -50%) rotate(-9deg) scale(1);
+.demo-ticket.is-used .demo-stamp { opacity: 1; transform: translate(-50%, -50%) scale(1);
     transition: transform .5s var(--ease-spring), opacity .12s; }
 
 .demo-gates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-3); }
 .demo-gate { display: grid; grid-template-rows: auto 1fr auto; gap: var(--s-2); }
 .demo-gate-name { font-size: var(--t-lg); font-weight: 700; line-height: 1.2; color: var(--on-stage); }
 .demo-phone { display: grid; padding: 7px; border-radius: 22px; background: var(--c-ink); border: 1px solid rgb(185 211 204 / .4); }
-.demo-screen { display: grid; align-content: center; gap: 4px; min-height: 132px; padding: 14px 12px; border-radius: 15px;
+.demo-screen { display: grid; align-content: center; gap: 4px; min-height: 96px; padding: 14px 12px; border-radius: 15px;
     background: var(--stage); color: var(--on-stage-muted); border: 2px dashed rgb(185 211 204 / .45); }
 .demo-screen strong { font-size: 1.1875rem; line-height: 1.25; }
 .demo-screen span { font-size: var(--t-sm); line-height: 1.45; }
@@ -143,14 +149,15 @@
 .path-note { margin-top: var(--s-7); max-width: 62ch; padding: var(--s-4) var(--s-5); background: var(--surface); border-radius: var(--r-btn); font-weight: 600; }
 
 /* ---- Sign-up: back on the stage colour, so the page closes where it opened ---- */
-.join { padding: var(--s-8) 0; background: var(--stage); color: var(--on-stage); scroll-margin-top: 0; }
+.join { padding: var(--s-8) 0; background: var(--stage); color: var(--on-stage); scroll-margin-top: 84px; }
+.why, .path { scroll-margin-top: 84px; }
 .join-grid { display: grid; gap: var(--s-6); }
 .join h2 { font-size: var(--t-xl); font-weight: 700; line-height: 1.2; }
 .join-lede { margin-top: var(--s-2); max-width: 40ch; font-size: 1.1875rem; color: var(--on-stage-muted); }
 .join-copy h3 { margin-top: var(--s-6); font-size: 1.1875rem; font-weight: 700; }
 .join-steps { counter-reset: step; display: grid; gap: var(--s-4); margin-top: var(--s-4); max-width: 48ch; }
 .join-steps li { counter-increment: step; position: relative; min-height: 40px; padding-left: 56px; }
-.join-steps li::before { content: counter(step, bengali); position: absolute; left: 0; top: -4px; width: 40px; height: 40px; display: grid; place-items: center;
+.join-steps li::before { content: counter(step); position: absolute; left: 0; top: -4px; width: 40px; height: 40px; display: grid; place-items: center;
     border-radius: 50%; background: var(--accent); color: var(--on-accent); font-weight: 700; font-size: 1.25rem; line-height: 1; }
 
 .join-panel { align-self: start; }
@@ -160,7 +167,7 @@
     border-radius: var(--r-panel); padding: var(--s-5); }
 .join-form label { margin-top: var(--s-1); }
 .join-form label + input { margin-top: -6px; }
-.join-form input { width: 100%; min-height: 48px; padding: 0 14px; border: 1px solid var(--rule); border-radius: var(--r-btn);
+.join-form input { width: 100%; min-height: 48px; padding: 0 14px; border: 1px solid #B8C0CC; border-radius: var(--r-btn);
     font: 400 var(--t-md) var(--f-text); color: var(--text); background: var(--surface); }
 .join-form input:hover { border-color: var(--text-muted); }
 .join-form input:focus { outline: none; border-color: var(--text-strong); }
@@ -203,5 +210,5 @@
 
 @media (prefers-reduced-motion: reduce) {
     .demo-ticket, .demo-ticket.is-used { transform: none; }
-    .demo-ticket.is-used .demo-stamp { transform: translate(-50%, -50%) rotate(-9deg); }
+    .demo-ticket.is-used .demo-stamp { transform: translate(-50%, -50%); }
 }

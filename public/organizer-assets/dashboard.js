@@ -18,6 +18,10 @@
     'use strict';
 
     const $ = (id) => document.getElementById(id);
+    // Brief K: one missing element must never kill the rest of the wiring (the Studio lesson of
+    // 2026-12-09) — every panel listener goes through on(), so Orders View/PDF, event/category
+    // edit and the rest stay bound even if an earlier section is absent from the mounted markup.
+    const on = (id, evName, fn) => { const n = $(id); if (n) n.addEventListener(evName, fn); };
     const meta = (n, doc) => ((doc || document).querySelector('meta[name="' + n + '"]') || {}).content || '';
     const API = meta('tickabo-api');
     const PANEL = new URL(meta('tickabo-panel'), location.href).pathname.replace(/\/+$/, '');
@@ -377,6 +381,7 @@
                 if (r.status === 403) showBecomeOrganizer(r.data && r.data.application_status ? r.data.application_status : null, r.data && r.data.review_reason ? r.data.review_reason : null);
                 return;
             }
+            if (typeof TickaboSession === 'undefined') return banner('Sign-in could not load. Refresh the page and try again.', 'bad');
             const s = await TickaboSession.adopt(r.data);
             if (s.status === 403) {
                 // H-I2: the panel mount refused this sign-in — name its application state.
@@ -422,13 +427,14 @@
             Array.from($('createForm').elements).forEach((f) => { f.disabled = orgs.length === 0; });
         }
         const loaded = await loadEvents();
-        if (loaded) await loadKpiStats();
-        if (loaded) await loadSales();
-        if (loaded) await loadRecentOrders();
-        if (loaded) await loadRecentScans();
-        if (loaded) await loadPayouts();
-        if (loaded) await loadInbox();
-        if (loaded) await loadPageData(S.page);
+        // Brief K: each loader is isolated — one failing read must not leave every
+        // later section empty and its buttons looking dead.
+        if (loaded) {
+            for (const load of [loadKpiStats, loadSales, loadRecentOrders, loadRecentScans, loadPayouts, loadInbox]) {
+                try { await load(); } catch (e) { /* that section keeps its empty state */ }
+            }
+            try { await loadPageData(S.page); } catch (e) { /* page data retries on next open */ }
+        }
         if (loaded && !(S.me.organizer_memberships || []).some((o) => o.status === 'active')) {
             banner('Your organizer profile is not active, so new events cannot be created here.', 'warn');
         }
@@ -781,6 +787,7 @@
         // Brief H, H-F1b: prefill the description edit field from the stored description.
         $('evDescription').value = e.description || '';
         refreshDescriptionCounts();
+        fillEventEdit(e);
         renderPublishCard();
         S.wizard = WIZARD.indexOf(new URLSearchParams(location.search).get('wizard')) >= 0 ? new URLSearchParams(location.search).get('wizard') : null;
         if (S.wizard) await wizardStep(S.wizard);
@@ -883,6 +890,40 @@
             li.classList.toggle('missing', !item.done);
             li.querySelector('.mark').textContent = item.done ? '✓' : '✗';
             li.querySelector('.check-state').textContent = item.done ? item.ok : item.missing;
+        });
+    }
+
+    /** Brief K: fill the Edit event form from the stored event (title, venue, dates). */
+    function fillEventEdit(e) {
+        if (!$('evEditTitle')) return;
+        $('evEditTitle').value = e.title || '';
+        $('evEditVenue').value = e.venue || '';
+        $('evEditStarts').value = toLocalInput(e.starts_at);
+        $('evEditEnds').value = toLocalInput(e.ends_at);
+    }
+
+    /** Brief K: save the Edit event form — only what changed, through the existing PATCH endpoint. */
+    async function saveEventEdit(ev) {
+        ev.preventDefault();
+        if (!S.ev || !S.ev.data) return;
+        const e = S.ev.data;
+        const body = {};
+        const title = $('evEditTitle').value.trim();
+        const venue = $('evEditVenue').value.trim();
+        if (!title) { banner('Enter the event name.', 'warn'); return; }
+        if (title !== e.title) body.title = title;
+        if (venue !== (e.venue || '')) body.venue = venue || null;
+        if ($('evEditStarts').value !== toLocalInput(e.starts_at)) body.starts_at = toIso($('evEditStarts').value);
+        if ($('evEditEnds').value !== toLocalInput(e.ends_at)) body.ends_at = toIso($('evEditEnds').value);
+        if (!Object.keys(body).length) { banner('Nothing changed.', 'ok'); return; }
+        await busy($('eventEditForm'), async () => {
+            const r = await api(eventApi(), { method: 'PATCH', body });
+            if (fail(r)) return;
+            S.ev.data = Object.assign({}, e, r.data.data || {});
+            fillEventEdit(S.ev.data);
+            $('evTitle').textContent = S.ev.data.title;
+            $('evMeta').textContent = range(S.ev.data.starts_at, S.ev.data.ends_at) + (S.ev.data.venue ? ', ' + S.ev.data.venue : '');
+            banner('Event saved.', 'ok');
         });
     }
 
@@ -1816,6 +1857,9 @@
         else if (name === 'checkin') await loadCheckin();
         else if (name === 'team') await loadInbox();
         else if (name === 'revenue') await loadBalance();
+        // Brief K: the event-list pages (My Events, Ticket Types, Studio, Attendees)
+        // re-read the events when opened instead of showing the sign-in snapshot.
+        else if (name === 'events' || name === 'types' || name === 'studio' || name === 'attendees') await loadEvents();
     }
 
     /** Sidebar / "View all" / Create Event: a page of the dashboard, from anywhere in the panel. */
@@ -2270,12 +2314,12 @@
     // ------------------------------------------------------------------ wiring
 
     function paging(prefix, key, loader) {
-        $(prefix + 'Prev').addEventListener('click', () => { if (S[key] > 1) { S[key]--; loader(); } });
-        $(prefix + 'Next').addEventListener('click', () => { S[key]++; loader(); });
+        on(prefix + 'Prev', 'click', () => { if (S[key] > 1) { S[key]--; loader(); } });
+        on(prefix + 'Next', 'click', () => { if (!$(prefix + 'Next').disabled) { S[key]++; loader(); } });
     }
 
     function panelLink(id) {
-        $(id).addEventListener('click', (ev) => {
+        on(id, 'click', (ev) => {
             if (!S.token) return; // signed out: a plain link back to the sign-in page
             ev.preventDefault();
             go(PANEL);
@@ -2285,67 +2329,71 @@
     // Owner rule (2026-11-30): Home goes to the main website, so the brand link is a plain
     // link now — only "All events" (backLink) is intercepted back into the panel.
     // The panel's elements arrive with the mount (they are not in the login shell): wire them each time.
-    TickaboSession.onMount(() => {
+    // Brief K: bind by id, skipping a missing element instead of throwing — one absent
+    // node used to abort this whole callback and leave every later button dead.
+
+    if (typeof TickaboSession !== 'undefined') TickaboSession.onMount(() => {
         panelLink('backLink');
 
-        $('createForm').addEventListener('submit', createEvent);
-        $('payoutForm').addEventListener('submit', requestPayout);
-        $('inboxFind').addEventListener('submit', findInbox);
-        $('inboxRefresh').addEventListener('click', () => { banner(''); loadInbox(); });
+        on('createForm', 'submit', createEvent);
+        on('payoutForm', 'submit', requestPayout);
+        on('inboxFind', 'submit', findInbox);
+        on('inboxRefresh', 'click', () => { banner(''); loadInbox(); });
         document.querySelectorAll('#view-event .tab[data-tab]').forEach((t) => t.addEventListener('click', () => { banner(''); selectTab(t.dataset.tab); }));
-        $('assignForm').addEventListener('submit', saveBindings);
-        $('catEvent').addEventListener('change', () => { S.catEvent = $('catEvent').value; renderCategories(S.categories || []); });
-        $('typesEvent').addEventListener('change', () => { S.typesEvent = $('typesEvent').value; renderCategories(S.categories || []); });
-        $('assignAllBtn').addEventListener('click', assignAllToOneGate);
-        $('themePreviewClass').addEventListener('change', () => loadPreview($('themePreviewClass').value));
+        on('assignForm', 'submit', saveBindings);
+        on('catEvent', 'change', () => { S.catEvent = $('catEvent').value; renderCategories(S.categories || []); });
+        on('typesEvent', 'change', () => { S.typesEvent = $('typesEvent').value; renderCategories(S.categories || []); });
+        on('assignAllBtn', 'click', assignAllToOneGate);
+        on('themePreviewClass', 'change', () => loadPreview($('themePreviewClass').value));
 
-        $('typeForm').addEventListener('submit', addType);
-        $('typeEditForm').addEventListener('submit', saveType);
-        $('typeEditCancel').addEventListener('click', () => { $('typeEditForm').hidden = true; S.editingType = null; });
+        on('typeForm', 'submit', addType);
+        on('typeEditForm', 'submit', saveType);
+        on('typeEditCancel', 'click', () => { $('typeEditForm').hidden = true; S.editingType = null; });
 
-        $('gateForm').addEventListener('submit', addGate);
+        on('gateForm', 'submit', addGate);
 
-        $('codeForm').addEventListener('submit', issueCode);
-        $('codeHideBtn').addEventListener('click', () => { $('codeRevealCode').textContent = ''; $('codeReveal').hidden = true; });
-        $('codeCopyBtn').addEventListener('click', async () => {
+        on('codeForm', 'submit', issueCode);
+        on('codeHideBtn', 'click', () => { $('codeRevealCode').textContent = ''; $('codeReveal').hidden = true; });
+        on('codeCopyBtn', 'click', async () => {
             try { await navigator.clipboard.writeText($('codeRevealCode').textContent); banner('Code copied.', 'ok'); }
             catch (e) { banner('Could not copy. Select the code and copy it by hand.', 'warn'); }
         });
 
-        $('categoryForm').addEventListener('submit', saveCategory);
-        $('descriptionForm').addEventListener('submit', saveDescription);
+        on('categoryForm', 'submit', saveCategory);
+        on('descriptionForm', 'submit', saveDescription);
+        on('eventEditForm', 'submit', saveEventEdit);
         bindDescriptionCounts();
-        $('staffForm').addEventListener('submit', addStaff);
-        $('connectFind').addEventListener('submit', findConnect);
-        $('connectRefresh').addEventListener('click', () => { banner(''); loadStaff(); });
-        $('connectLinkCopy').addEventListener('click', async () => {
+        on('staffForm', 'submit', addStaff);
+        on('connectFind', 'submit', findConnect);
+        on('connectRefresh', 'click', () => { banner(''); loadStaff(); });
+        on('connectLinkCopy', 'click', async () => {
             try { await navigator.clipboard.writeText($('connectLink').textContent); banner('Staff link copied.', 'ok'); }
             catch (e) { banner('Could not copy. Select the link and copy it by hand.', 'warn'); }
         });
         paging('staff', 'staffPage', loadStaff);
 
-        $('ordersFilter').addEventListener('submit', (ev) => ev.preventDefault());
-        $('ordersStatus').addEventListener('change', () => { S.ordersPage = 1; loadOrders(); });
+        on('ordersFilter', 'submit', (ev) => ev.preventDefault());
+        on('ordersStatus', 'change', () => { S.ordersPage = 1; loadOrders(); });
 
         // Brief F point 4: Events list filters — type (Published / Draft) + date, beside it.
-        $('eventsFilter').addEventListener('submit', (ev) => ev.preventDefault());
-        $('eventsStatusFilter').addEventListener('change', () => { S.eventFilter.status = $('eventsStatusFilter').value; renderEvents(); });
-        $('eventsDateFilter').addEventListener('change', () => { S.eventFilter.date = $('eventsDateFilter').value; renderEvents(); });
+        on('eventsFilter', 'submit', (ev) => ev.preventDefault());
+        on('eventsStatusFilter', 'change', () => { S.eventFilter.status = $('eventsStatusFilter').value; renderEvents(); });
+        on('eventsDateFilter', 'change', () => { S.eventFilter.date = $('eventsDateFilter').value; renderEvents(); });
         paging('orders', 'ordersPage', loadOrders);
         paging('tickets', 'ticketsPage', loadTickets);
 
-        $('scansFilter').addEventListener('submit', (ev) => ev.preventDefault());
-        $('scansResult').addEventListener('change', () => { S.scansPage = 1; loadScans(); });
-        $('scansGate').addEventListener('change', () => { S.scansPage = 1; loadScans(); });
+        on('scansFilter', 'submit', (ev) => ev.preventDefault());
+        on('scansResult', 'change', () => { S.scansPage = 1; loadScans(); });
+        on('scansGate', 'change', () => { S.scansPage = 1; loadScans(); });
         paging('scans', 'scansPage', loadScans);
 
-        $('themeForm').addEventListener('submit', saveTheme);
-        $('themeClass').addEventListener('change', onThemeClassChange);
-        $('themeClassCustom').addEventListener('change', onThemeClassCustomChange);
-        $('bannerForm').addEventListener('submit', uploadBanner);
-        $('bannerRemove').addEventListener('click', removeBanner);
+        on('themeForm', 'submit', saveTheme);
+        on('themeClass', 'change', onThemeClassChange);
+        on('themeClassCustom', 'change', onThemeClassCustomChange);
+        on('bannerForm', 'submit', uploadBanner);
+        on('bannerRemove', 'click', removeBanner);
 
-        $('gatewaysForm').addEventListener('submit', saveGateways);
+        on('gatewaysForm', 'submit', saveGateways);
 
         // Phase 4 console: sidebar pages, top bar, page lists, wizard, artwork, settings.
         document.querySelectorAll('.side-link[data-page], [data-goto]').forEach((a) => a.addEventListener('click', (ev) => {
@@ -2353,23 +2401,25 @@
             ev.preventDefault();
             goPage(a.dataset.page || a.dataset.goto);
         }));
-        $('consoleSignOut').addEventListener('click', logout);
-        $('topSearch').addEventListener('submit', topSearch);
-        $('bellBtn').addEventListener('click', toggleBell);
-        $('allOrdersFilter').addEventListener('submit', (ev) => { ev.preventDefault(); S.allOrdersPage = 1; loadAllOrders(); });
-        $('allOrdersEvent').addEventListener('change', () => { S.allOrdersPage = 1; loadAllOrders(); });
+        on('consoleSignOut', 'click', logout);
+        on('topSearch', 'submit', topSearch);
+        on('bellBtn', 'click', toggleBell);
+        on('allOrdersFilter', 'submit', (ev) => { ev.preventDefault(); S.allOrdersPage = 1; loadAllOrders(); });
+        on('allOrdersEvent', 'change', () => { S.allOrdersPage = 1; loadAllOrders(); });
         // Brief F point 1: analytics view switcher, event picker and day range.
-        $('anViewDayBtn').addEventListener('click', () => { S.analyticsView = 'day'; loadAnalytics(); });
-        $('anViewEventBtn').addEventListener('click', () => { S.analyticsView = 'event'; loadAnalytics(); });
-        $('anEvent').addEventListener('change', () => { S.analyticsEvent = $('anEvent').value; loadAnalytics(); });
-        $('anDays').addEventListener('change', () => { S.analyticsDays = Number($('anDays').value) || 30; loadAnalytics(); });
-        $('allOrdersPrev').addEventListener('click', () => { if (S.allOrdersPage > 1) { S.allOrdersPage--; loadAllOrders(); } });
-        $('allOrdersNext').addEventListener('click', () => { if (S.allOrdersPage < S.allOrdersLast) { S.allOrdersPage++; loadAllOrders(); } });
-        $('checkinRefresh').addEventListener('click', () => { banner(''); loadCheckin(); });
-        $('languageForm').addEventListener('submit', saveLanguage);
-        $('wizardBack').addEventListener('click', () => wizardMove(-1));
-        $('wizardNext').addEventListener('click', () => wizardMove(1));
-        $('wizardExit').addEventListener('click', leaveWizard);
+        on('anViewDayBtn', 'click', () => { S.analyticsView = 'day'; loadAnalytics(); });
+        on('anViewEventBtn', 'click', () => { S.analyticsView = 'event'; loadAnalytics(); });
+        on('anEvent', 'change', () => { S.analyticsEvent = $('anEvent').value; loadAnalytics(); });
+        on('anDays', 'change', () => { S.analyticsDays = Number($('anDays').value) || 30; loadAnalytics(); });
+        on('anFilter', 'submit', (ev) => { ev.preventDefault(); loadAnalytics(); });
+        on('typesEventForm', 'submit', (ev) => ev.preventDefault());
+        on('allOrdersPrev', 'click', () => { if (S.allOrdersPage > 1) { S.allOrdersPage--; loadAllOrders(); } });
+        on('allOrdersNext', 'click', () => { if (S.allOrdersPage < S.allOrdersLast) { S.allOrdersPage++; loadAllOrders(); } });
+        on('checkinRefresh', 'click', () => { banner(''); loadCheckin(); });
+        on('languageForm', 'submit', saveLanguage);
+        on('wizardBack', 'click', () => wizardMove(-1));
+        on('wizardNext', 'click', () => wizardMove(1));
+        on('wizardExit', 'click', leaveWizard);
         document.querySelectorAll('#panel-artwork form.slot').forEach((form) => {
             form.addEventListener('submit', (ev) => { ev.preventDefault(); uploadArtwork(form); });
             form.querySelector('[data-remove]').addEventListener('click', () => removeArtwork(form));
@@ -2391,7 +2441,7 @@
         $('logoutBtn').addEventListener('click', logout);
         window.addEventListener('popstate', () => { banner(''); render(); });
         window.addEventListener('hashchange', () => { if (S.token && route().name === 'dashboard') { showPage(pageFromHash()); loadPageData(S.page); } });
-        TickaboSession.start(enter, async (msg) => {
+        if (typeof TickaboSession !== 'undefined') TickaboSession.start(enter, async (msg) => {
             // H-I2: a stored sign-in the panel mount refused (403) is a gate denial, not a
             // first visit — name this account's application state. The token is captured
             // before signedOut() revokes it, so the status lookup still authenticates.

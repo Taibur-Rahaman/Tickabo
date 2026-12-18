@@ -364,7 +364,7 @@ class HomepageAdminTest extends TestCase
 
         $slides = function (): array {
             preg_match('#data-slider.*?</section>#s', $this->home(), $m);
-            preg_match_all('#<h3>([^<]+)</h3>#', $m[0] ?? '', $t);
+            preg_match_all('#<h3>(?:<a[^>]*>)?([^<]+)#', $m[0] ?? '', $t); // Brief K card stretched link
 
             return $t[1];
         };

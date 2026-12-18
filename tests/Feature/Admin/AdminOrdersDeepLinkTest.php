@@ -95,7 +95,7 @@ class AdminOrdersDeepLinkTest extends TestCase
 
         // The router knows the orders page at all.
         $this->assertStringContainsString("'orders'", $js);
-        $this->assertStringContainsString("if (name === 'orders') loadOrders();", $js);
+        $this->assertStringContainsString("if (name === 'orders') run(loadOrders);", $js);
     }
 
     /** The body of loadOrders() in the shipped script (up to the next top-level function). */

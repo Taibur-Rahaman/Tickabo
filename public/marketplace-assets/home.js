@@ -186,6 +186,7 @@
     function accountMenu() { return accountSlot ? $('[data-account-menu]', accountSlot) : null; }
 
     function showHeader(signedIn) {
+        document.documentElement.setAttribute('data-auth-ready', '1'); // Brief K: end the auth flicker guard
         authOut.forEach(function (el) { el.hidden = signedIn; });
         if (accountSlot) { accountSlot.hidden = !signedIn; }
         var m = accountMenu();
@@ -246,10 +247,12 @@
             if (s.token && s.status === 200 && accountMenu()) {
                 showHeader(true);
                 setSession(s.token);
+            } else {
+                document.documentElement.setAttribute('data-auth-ready', '1');
             }
-        }).catch(function () { /* no readable sign-in: the public page as it is */ });
+        }).catch(function () { document.documentElement.setAttribute('data-auth-ready', '1'); });
     }
 
     /* Brief E §4: the artwork-upload panel that used to sit on this page is gone (sign-in for admins and
-       organizers is the header's "Admin / Organizer Login"; event pictures are uploaded in the organizer panel). */
+       organizers is the header's unified Log in; event pictures are uploaded in the organizer panel). */
 }());

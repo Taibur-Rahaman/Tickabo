@@ -38,6 +38,9 @@ final class Portal
 
     public const ALL = [self::ADMIN, self::ORGANIZER, self::CUSTOMER, self::SCANNER];
 
+    /** Brief K: the unified login asks for this instead of a portal; the server detects the role. */
+    public const UNIFIED = 'unified';
+
     private const PREFIX = 'portal:';
 
     public static function ability(string $portal): string
@@ -108,6 +111,30 @@ final class Portal
             self::CUSTOMER, self::SCANNER => true,
             default => false,
         };
+    }
+
+    /**
+     * Brief K unified login: every portal this account may enter, highest first
+     * (admin > organizer > customer). The first is where the sign-in lands; the rest are
+     * seeded by the page through POST /api/auth/portal so no panel asks again.
+     *
+     * @return list<string>
+     */
+    public static function eligible(User $user, AccessControl $access): array
+    {
+        if (! $user->isActive()) {
+            return [];
+        }
+        $portals = [];
+        if (self::accountMayEnter($user, self::ADMIN, $access)) {
+            $portals[] = self::ADMIN;
+        }
+        if (self::accountMayEnter($user, self::ORGANIZER, $access)) {
+            $portals[] = self::ORGANIZER;
+        }
+        $portals[] = self::CUSTOMER;
+
+        return $portals;
     }
 
     /** Plain words for a refused portal sign-in. */

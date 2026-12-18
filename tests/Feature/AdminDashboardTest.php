@@ -115,8 +115,8 @@ class AdminDashboardTest extends TestCase
         $html = $this->get('/admin')->assertOk()->getContent();
         $this->assertStringContainsString('id="panelNav"', $html);
         $this->assertStringContainsString('data-nav-source="server"', $html);
-        $this->assertStringContainsString('<link rel="stylesheet" href="/panel-assets/nav.css">', $html);
-        $this->assertStringContainsString('<script src="/panel-assets/nav.js" defer></script>', $html);
+        $this->assertStringContainsString('<link rel="stylesheet" href="/panel-assets/nav.css?v=', $html);
+        $this->assertStringContainsString('<script src="/panel-assets/nav.js?v=', $html);
         $this->assertStringNotContainsString('data-panel-nav', $html, 'no nav renders for a visitor');
         $this->assertStringContainsString('Authorization', (string) $this->get('/admin')->headers->get('Vary'));
 

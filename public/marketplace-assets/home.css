@@ -204,7 +204,7 @@ section.block { padding-top: 34px; padding-bottom: 8px; }
 .filter-summary { margin: -6px 0 18px; font-size: 14px; color: var(--muted); }
 .filter-summary a { margin-left: 8px; font-weight: 600; }
 .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; }
-.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; display: flex; flex-direction: column; box-shadow: var(--shadow); transition: transform .18s, box-shadow .18s; }
+.card { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; display: flex; flex-direction: column; box-shadow: var(--shadow); transition: transform .18s, box-shadow .18s; }
 .card:hover { transform: translateY(-3px); box-shadow: var(--shadow-lg); }
 .card .thumb { position: relative; aspect-ratio: 16 / 10; overflow: hidden; flex: none; background: var(--purple-deep); }
 .card .thumb img { width: 100%; height: 100%; object-fit: cover; }
@@ -455,3 +455,45 @@ footer.site h4 { color: #fff; font-size: 15px; margin: 4px 0 13px; }
     html { scroll-behavior: auto; }
     .card, .menu-panel, .account-panel, .account-menu .chev { transition: none; animation: none; }
 }
+
+/* Brief K lane 5: the whole event card is clickable — the title link stretches over the card,
+   while the buy button (and any other real control) stays above it and keeps its own target. */
+.card .card-link { color: inherit; text-decoration: none; }
+.card .card-link::after { content: ""; position: absolute; inset: 0; }
+.card .c-foot .btn, .slide .btn, .cal-ev .btn, .cal-ev .e-links a { position: relative; z-index: 1; }
+.slide { position: relative; }
+.slide .card-link { color: inherit; text-decoration: none; }
+.cal-ev .card-link { color: inherit; text-decoration: none; }
+.cal-ev .card-link:hover, .slide .card-link:hover, .card .card-link:hover { text-decoration: underline; }
+
+.f-img a, .cal-ev > a { display: block; }
+.f-img a { height: 100%; }
+.featured .f-img::after { pointer-events: none; }
+
+/* Brief K lane 5 (UI analysis 2026-12-19): header breathing room, auth flicker, hero depth,
+   category alignment, compact subscribe card, calendar empty state. */
+.header-in { gap: 14px; }
+nav.main { margin-left: 4px; }
+nav.main a { padding: 9px 10px; }
+.header-actions { gap: 8px; flex-wrap: nowrap; }
+.header-actions .btn { padding: 9px 14px; font-size: 14.5px; }
+@media (max-width: 1180px) { .header-actions .portal-login { display: none; } }
+/* Auth flicker: signed-out buttons start transparent and fade in; home.js marks the header
+   ready as soon as the stored sign-in resolves, so a signed-in visitor never sees them flash.
+   The animation fallback shows them even if the script never runs. */
+.header-actions [data-auth-out] > a { opacity: 0; animation: auth-in .25s ease 1.1s forwards; }
+html[data-auth-ready] .header-actions [data-auth-out] > a { opacity: 1; animation: none; transition: opacity .2s ease; }
+@keyframes auth-in { to { opacity: 1; } }
+.hero { background: linear-gradient(135deg, var(--lav-2) 0%, var(--lav) 55%, var(--lav-3) 130%); box-shadow: inset 0 -1px 0 var(--line), 0 18px 40px -32px rgba(83,56,158,.45); }
+.hero .searchbar { box-shadow: 0 14px 34px -18px rgba(83,56,158,.45); }
+.cats-row { align-items: stretch; }
+.cat { justify-content: flex-start; min-height: 104px; line-height: 1.25; }
+.cat .ic { flex: none; }
+.promo-card { padding: 20px; gap: 16px; align-self: stretch; }
+.promo-card .p-img { width: 104px; }
+.promo-card .p-img img { width: 104px; height: 104px; }
+.promo-card h3 { font-size: 19px; }
+.promo-card p { margin-bottom: 12px; }
+.cal-right { display: flex; flex-direction: column; }
+.cal-empty { margin: auto 0; padding: 28px 18px; }
+.news-form .btn { gap: 7px; padding: 8px 16px; font-size: 14px; }

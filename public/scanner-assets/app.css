@@ -195,25 +195,31 @@ code.mono { display: block; word-break: break-all; font-size: .78rem; line-heigh
 .tab.active { color: var(--accent); background: var(--accent-soft); }
 .badge { display: inline-block; min-width: 16px; padding: 0 4px; border-radius: 999px; background: var(--light-red); color: #fff; font-size: .62rem; line-height: 16px; vertical-align: 1px; }
 
-/* ---- opening card: one second, letters in one by one, then STAFF ---- */
+/* ---- opening card: a brief flash, letters in one by one, then STAFF (Brief K: was a full second) ---- */
 .splash { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center;
     background: radial-gradient(90% 60% at 50% 35%, rgba(var(--tk-accent-rgb, 105, 65, 198), .22), transparent 70%), var(--bg);
-    animation: splash-out .22s ease-in 1s forwards; }
+    animation: splash-out .18s ease-in .35s forwards; }
 .flashcard { padding: 26px 30px 22px; border-radius: 26px; text-align: center; background: var(--glass); border: 1px solid var(--glass-line);
     -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px);
     box-shadow: 0 24px 60px -24px rgba(var(--tk-accent-rgb, 105, 65, 198), .55), 0 2px 8px rgba(16, 24, 40, .06);
-    animation: card-in .28s cubic-bezier(.2, .9, .3, 1.2) both; }
+    animation: card-in .2s cubic-bezier(.2, .9, .3, 1.2) both; }
 .flash-word { display: flex; justify-content: center; gap: .04em; font-size: clamp(1.7rem, 8.5vw, 2.3rem); font-weight: 700; letter-spacing: .06em; color: var(--primary); }
-.flash-word span { opacity: 0; transform: translateY(10px) scale(.8); animation: letter-in .22s cubic-bezier(.2, .9, .3, 1.3) forwards; }
-.flash-word span:nth-child(1) { animation-delay: .08s; }
-.flash-word span:nth-child(2) { animation-delay: .14s; }
-.flash-word span:nth-child(3) { animation-delay: .20s; }
-.flash-word span:nth-child(4) { animation-delay: .26s; }
-.flash-word span:nth-child(5) { animation-delay: .32s; }
-.flash-word span:nth-child(6) { animation-delay: .38s; }
-.flash-word span:nth-child(7) { animation-delay: .44s; }
-.flash-word span:nth-child(8) { animation-delay: .50s; }
-.flash-sub { margin-top: 6px; font-size: .8rem; font-weight: 700; letter-spacing: .42em; text-indent: .42em; color: var(--accent); opacity: 0; animation: sub-in .24s ease-out .64s forwards; }
+.flash-word span { opacity: 0; transform: translateY(10px) scale(.8); animation: letter-in .16s cubic-bezier(.2, .9, .3, 1.3) forwards; }
+.flash-word span:nth-child(1) { animation-delay: .02s; }
+.flash-word span:nth-child(2) { animation-delay: .05s; }
+.flash-word span:nth-child(3) { animation-delay: .08s; }
+.flash-word span:nth-child(4) { animation-delay: .11s; }
+.flash-word span:nth-child(5) { animation-delay: .14s; }
+.flash-word span:nth-child(6) { animation-delay: .17s; }
+.flash-word span:nth-child(7) { animation-delay: .20s; }
+.flash-sub { margin-top: 6px; font-size: .8rem; font-weight: 700; letter-spacing: .42em; text-indent: .42em; color: var(--accent); opacity: 0; animation: sub-in .18s ease-out .26s forwards; }
+/* Brief K: a visible loading bar on the splash, so the wait never looks stuck. */
+.flash-progress { margin: 14px auto 0; width: 150px; height: 4px; border-radius: 999px; background: rgba(16, 24, 40, .12); overflow: hidden; }
+.flash-progress span { display: block; height: 100%; width: 40%; border-radius: 999px; background: var(--accent); animation: flash-load .35s ease-in-out infinite alternate; }
+@keyframes flash-load { from { transform: translateX(-60%); } to { transform: translateX(210%); } }
+/* Brief K: the status-light legend under the light (red alone explained nothing). */
+.light-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 10px 2px 0; font-size: .78rem; color: var(--body); }
+.light-legend span { display: inline-flex; align-items: center; gap: 6px; }
 @keyframes card-in { from { opacity: 0; transform: scale(.92); } to { opacity: 1; transform: none; } }
 @keyframes letter-in { to { opacity: 1; transform: none; } }
 @keyframes sub-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }

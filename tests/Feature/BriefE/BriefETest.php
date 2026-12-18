@@ -99,19 +99,19 @@ class BriefETest extends TestCase
         $this->bearer($orgToken, 'GET', '/api/admin/devices')->assertOk();
     }
 
-    public function test_the_combined_login_page_has_two_sides_and_no_admin_address(): void
+    public function test_the_unified_login_page_has_one_form_and_no_admin_address(): void
     {
+        // Brief K unified login supersedes the two-side page: one form, role detected server-side.
         $res = $this->get('/login')->assertOk();
         $html = $res->getContent();
-        $this->assertStringContainsString('Are you Admin or Organizer?', $html);
-        $this->assertStringContainsString('data-portal="admin"', $html);
-        $this->assertStringContainsString('data-portal="organizer"', $html);
+        $this->assertStringContainsString('Welcome back', $html);
+        $this->assertSame(1, substr_count($html, '<form'));
         $this->assertStringNotContainsString('/admin', $html, 'no admin address on the page');
-        $this->assertStringNotContainsString('/admin', (string) file_get_contents(public_path('panel-assets/portal-login.js')), 'nor in its script');
+        $this->assertStringNotContainsString('/admin', (string) file_get_contents(public_path('panel-assets/unified-login.js')), 'nor in its script');
         $this->assertStringNotContainsString('unsafe-inline', (string) $res->headers->get('Content-Security-Policy'));
         $this->assertDoesNotMatchRegularExpression('#<script(?![^>]*\bsrc=)[^>]*>#i', $html);
         $this->assertEmpty($res->headers->getCookies());
-        // The home page header carries the one combined entry.
+        // The home page header carries the one unified Log in entry.
         $this->assertStringContainsString('href="/login"', $this->get('/')->getContent());
     }
 
@@ -142,7 +142,8 @@ class BriefETest extends TestCase
         $this->assertStringContainsString('--tk-accent-soft: #ECFEFF;', $css);
         // Every themed page links the new version: home, the login pages, admin, organizer, customer, scanner.
         $this->app['auth']->forgetGuards();
-        foreach (['/', '/login', '/admin/login', '/admin', '/organizer', '/account', '/scanner', '/events', '/organizers'] as $page) {
+        // /admin/login redirects to /login (Brief K), so it is not a themed page any more.
+        foreach (['/', '/login', '/admin', '/organizer', '/account', '/scanner', '/events', '/organizers'] as $page) {
             $this->assertStringContainsString('/theme.css?v='.BrandTheme::version(), $this->get($page)->getContent(), $page);
         }
         // The stylesheets read the brand colour from the variable (the purple is only the fallback).

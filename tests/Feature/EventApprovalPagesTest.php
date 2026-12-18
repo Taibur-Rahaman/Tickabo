@@ -62,7 +62,7 @@ class EventApprovalPagesTest extends TestCase
         // whole script before the sign-in form is wired or the stored admin sign-in mounts, so the
         // page stays on its sign-in card despite a valid admin session elsewhere).
         $this->assertStringContainsString('mountFallback', $js);
-        $this->assertStringContainsString('if (window.TickaboSession) TickaboSession.start(enter, signedOut);', $js);
+        $this->assertStringContainsString("if (typeof TickaboSession !== 'undefined') TickaboSession.start(enter, signedOut);", $js);
         $this->assertStringContainsString('if (window.TickaboSession) {', $js);
         $this->assertStringNotContainsString("\n    TickaboSession.onMount(", $js);
         $this->assertStringNotContainsString("portal: (window.TickaboSession && TickaboSession.portal ? TickaboSession.portal() : 'customer')", $js);

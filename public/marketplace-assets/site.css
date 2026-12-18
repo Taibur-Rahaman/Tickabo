@@ -103,7 +103,8 @@ a { color: inherit; }
 .btn--primary { background: var(--cta); color: var(--on-cta); }
 .btn--primary:hover { background: var(--tk-accent-dark, #53389E); }
 .btn--black:hover, .btn--buy:hover { background: var(--tk-accent-dark, #53389E); }
-.btn--black:disabled { background: var(--c-hair); color: var(--text-muted); cursor: not-allowed; }
+.btn--black:disabled, .btn--primary:disabled, .btn--buy:disabled { background: var(--c-hair); color: var(--text-muted); cursor: not-allowed; }
+.btn--primary:disabled:hover, .btn--buy:disabled:hover { background: var(--c-hair); }
 .btn--buy[aria-disabled="true"] { background: var(--wash); color: var(--text-muted); cursor: not-allowed; }
 .btn--line { background: var(--surface); color: var(--text); border-color: var(--line); }
 .btn--line:hover { border-color: var(--line-hover); }
@@ -165,7 +166,7 @@ a { color: inherit; }
 
 /* ---- Event grid ---- */
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: var(--s-4); }
-.card { display: grid; grid-template-rows: auto 1fr; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card);
+.card { position: relative; display: grid; grid-template-rows: auto 1fr; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card);
     padding: 6px; scroll-margin-top: 80px;
     transition: transform var(--hover-duration) var(--hover-ease), border-color var(--hover-duration) var(--hover-ease); }
 .card:hover { transform: translateY(-2px); border-color: var(--line-hover); }
@@ -427,3 +428,24 @@ a { color: inherit; }
     .ev { padding-top: var(--s-8); }
     .ev-grid { grid-template-columns: minmax(0, 1.25fr) minmax(320px, 420px); gap: var(--s-8); }
 }
+
+/* Brief K lane 5: whole-card click on the /events list cards (title link stretched over the
+   card); the buy button and add-to-calendar control stay above it. */
+.card .card-link { color: inherit; text-decoration: none; }
+.card .card-link::after { content: ""; position: absolute; inset: 0; }
+.card .card-actions { z-index: 1; }
+.card .card-link:hover { text-decoration: underline; }
+
+/* Brief K lane 5 (UI analysis): event hero fills its box (no empty right half), ticket panel
+   sticks instead of floating mid-column, layout footer matches the home footer system. */
+.ev-hero img { height: 100%; }
+@media (min-width: 880px) { .ev-panel { position: sticky; top: 88px; } }
+.ev-about-empty { color: var(--text-muted); }
+.foot { margin-top: auto; }
+body.page-home, body.page-event, body.page-checkout { display: flex; flex-direction: column; min-height: 100vh; }
+/* One footer system: the layout footer uses the home page footer's dark surface. */
+.foot { background: #101828; border-top: 0; color: #D0D5DD; }
+.foot-brand { color: #fff; }
+.foot-links a { color: #D0D5DD; }
+.foot-links a:hover { color: #fff; }
+.foot-small { color: #98A2B3; }

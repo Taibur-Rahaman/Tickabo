@@ -187,7 +187,7 @@ class BalanceTest extends TestCase
         $this->assertStringContainsString('id="fBalanceOrganizer"', $html);
         $js = (string) file_get_contents(public_path('admin-assets/admin-dashboard.js'));
         $this->assertStringContainsString('fillBalanceOrganizerFilter', $js);
-        $this->assertStringContainsString("fBalanceOrganizer').addEventListener('change'", $js);
+        $this->assertStringContainsString("on('fBalanceOrganizer', 'change'", $js);
         $this->assertStringContainsString("S.balanceOrganizer = $('fBalanceOrganizer').value || null", $js);
     }
 
