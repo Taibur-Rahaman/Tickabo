@@ -103,23 +103,28 @@ class PostPaymentRedirectTest extends TestCase
         $this->assertSame($location, (string) $res->headers->get('Location'));
     }
 
-    public function test_guest_success_callback_redirects_to_the_ticket_lookup_page(): void
+    public function test_guest_success_callback_redirects_to_the_post_purchase_page(): void
     {
         [, , $type] = $this->publishedEvent(capacity: 10); // ৳500
         [$order, $res] = $this->buyGuest($type, 2);
         $back = $this->choose($res->json('data.payment.redirect_url'), 'pay');
 
+        // Brief J: straight to the post-purchase page (direct PDF downloads), not the code + email lookup.
         $this->assertRedirectTo(
             $this->browserReturn($back),
-            self::ORIGIN.'/tickets/lookup?code='.$order->public_code.'&payment=paid',
+            self::ORIGIN.'/orders/'.$order->public_code.'/complete?payment=paid',
         );
         $this->assertSame(Order::STATUS_PAID, $order->fresh()->status);
         $this->assertSame(2, Ticket::query()->where('order_id', $order->id)->count());
 
-        // The landing page is the ticket page itself: the code is pre-filled and the payment is confirmed.
-        $this->get('/tickets/lookup?code='.$order->public_code.'&payment=paid')->assertOk()
-            ->assertSee('পেমেন্ট সম্পন্ন হয়েছে')
-            ->assertSee('value="'.$order->public_code.'"', false);
+        // The landing page is the ticket page itself, for this order, with no email check on it.
+        $this->get('/orders/'.$order->public_code.'/complete?payment=paid')->assertOk()
+            ->assertSee('data-code="'.$order->public_code.'"', false)
+            ->assertSee('data-payment="paid"', false)
+            ->assertDontSee('lk-form');
+        // The browser that placed the order gets its tickets' PDFs with its checkout token.
+        $this->postJson('/api/checkout/orders/'.$order->public_code.'/tickets', ['token' => $res->json('data.checkout_token')])
+            ->assertOk()->assertJsonPath('data.status', Order::STATUS_PAID)->assertJsonCount(2, 'data.tickets');
     }
 
     public function test_account_success_callback_redirects_to_the_accounts_order_tickets_view(): void
@@ -142,7 +147,7 @@ class PostPaymentRedirectTest extends TestCase
         [$order, $res] = $this->buyGuest($type, 2);
         $back = $this->choose($res->json('data.payment.redirect_url'), 'pay');
 
-        $target = self::ORIGIN.'/tickets/lookup?code='.$order->public_code.'&payment=paid';
+        $target = self::ORIGIN.'/orders/'.$order->public_code.'/complete?payment=paid';
         $this->assertRedirectTo($this->browserReturn($back), $target);
         // Re-visiting the same callback URL (the OR-P4PC5XKUPK case: {"outcome":"duplicate"} on raw JSON)
         // redirects to the same ticket page instead of showing raw JSON — and issues nothing twice.
@@ -193,15 +198,15 @@ class PostPaymentRedirectTest extends TestCase
 
         $this->assertRedirectTo(
             $this->browserReturn($back),
-            self::ORIGIN.'/tickets/lookup?code='.$order->public_code.'&payment=review',
+            self::ORIGIN.'/orders/'.$order->public_code.'/complete?payment=review',
         );
         // The payment is not applied to the cancelled order: no tickets, and the order itself is
         // left as it was — 'review' only records that staff need to look at it.
         $this->assertSame(Order::STATUS_CANCELLED, $order->fresh()->status);
         $this->assertSame(0, Ticket::query()->count());
 
-        $this->get('/tickets/lookup?code='.$order->public_code.'&payment=review')->assertOk()
-            ->assertSee('পেমেন্ট যাচাই করা হচ্ছে');
+        $this->get('/orders/'.$order->public_code.'/complete?payment=review')->assertOk()
+            ->assertSee('data-payment="review"', false);
     }
 
     /**

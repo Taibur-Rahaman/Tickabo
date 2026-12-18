@@ -1104,6 +1104,19 @@
         cell(tr, o.tickets, 'num');
         cell(tr, money(o.total_minor), 'num');
         statusCell(tr, o.status);
+        // Brief J: every paid order's tickets can be viewed and downloaded as PDFs from here.
+        if (full) {
+            const td = document.createElement('td');
+            if (o.status === 'paid' && o.code) {
+                const b = document.createElement('button');
+                b.type = 'button';
+                b.className = 'btn';
+                b.textContent = 'View / PDF';
+                b.dataset.order = o.code;
+                td.appendChild(b);
+            }
+            tr.appendChild(td);
+        }
     }
 
     // Brief E follow-up item 1: the organizer dropdown is filled from the per-organizer totals the orders
@@ -1216,7 +1229,7 @@
         $('ordersInfo').textContent = total ? ('Page ' + S.ordersPage + ' of ' + S.ordersLast + ' · ' + total + ' orders, newest first') : 'No orders match.';
         $('ordersPrevBtn').disabled = S.ordersPage <= 1;
         $('ordersNextBtn').disabled = S.ordersPage >= S.ordersLast;
-        if (!rows.length) emptyRow(body, 8, 'No orders match.');
+        if (!rows.length) emptyRow(body, 9, 'No orders match.');
         rows.forEach((o) => orderRow(body, o, true));
     }
 
@@ -1439,8 +1452,57 @@
         $('ctType').disabled = false;
     }
 
-    async function generateCustomTicket(ev) {
-        ev.preventDefault();
+    // Brief J (item 1 + addendum): a row per ticket with View (the PDF in a new tab) and Download PDF, both
+    // signed short-lived links from the server, and one ZIP for the whole batch. The bearer token never goes
+    // into a link: the server signs each URL, so a plain <a> downloads.
+    function ticketFileRows(tb, files) {
+        tb.textContent = '';
+        const tickets = (files && files.tickets) || [];
+        if (!tickets.length) { emptyRow(tb, 4, 'No tickets.'); return; }
+        tickets.forEach((t) => {
+            const tr = tb.insertRow();
+            cell(tr, t.public_code, 'mono');
+            cell(tr, t.ticket_type);
+            statusCell(tr, t.status);
+            const td = document.createElement('td');
+            if (t.view_url && t.pdf_url) {
+                const view = document.createElement('a');
+                view.className = 'btn'; view.href = t.view_url; view.target = '_blank'; view.rel = 'noopener'; view.textContent = 'View';
+                const dl = document.createElement('a');
+                dl.className = 'btn primary'; dl.href = t.pdf_url; dl.rel = 'noopener'; dl.setAttribute('download', ''); dl.textContent = 'Download PDF';
+                td.append(view, ' ', dl);
+            } else {
+                td.textContent = 'No PDF (ticket not usable)';
+                td.className = 'muted';
+            }
+            tr.appendChild(td);
+        });
+    }
+
+    function zipButton(a, files) {
+        if (files && files.zip_url) { a.href = files.zip_url; a.setAttribute('download', ''); a.hidden = false; }
+        else { a.removeAttribute('href'); a.hidden = true; }
+    }
+
+    function linksNote(files) {
+        return files && files.links_expire_at ? ' Download links work until ' + localTime(files.links_expire_at) + '; reopen for fresh ones.' : '';
+    }
+
+    function clearCustomTicketResult() {
+        $('section-custom-ticket').hidden = true;
+        $('ctResultBody').textContent = '';
+        $('ctOrderInfo').textContent = '';
+        zipButton($('ctZipBtn'), null);
+    }
+
+    // Brief J addendum: generation runs ONLY from a click on the Generate button (type="button"). The form
+    // itself never generates: its submit event (Enter in a field, any browser auto-submit) is swallowed.
+    async function generateCustomTicket() {
+        if (S.ctBusy) return;
+        if (!$('ctOrganizer').value || !$('ctEvent').value || !$('ctType').value) {
+            banner('Pick the organizer, the event and the ticket category, then press Generate tickets.', 'warn');
+            return;
+        }
         const body = {
             organizer_id: $('ctOrganizer').value,
             event_id: $('ctEvent').value,
@@ -1450,7 +1512,18 @@
         if ($('ctName').value.trim()) body.name = $('ctName').value.trim();
         if ($('ctPhone').value.trim()) body.phone = $('ctPhone').value.trim();
         if ($('ctEmail').value.trim()) body.email = $('ctEmail').value.trim();
-        const r = await api('/admin/complimentary-tickets', { method: 'POST', body });
+        S.ctBusy = true;
+        const btn = $('ctGenerateBtn');
+        btn.disabled = true;
+        btn.textContent = 'Generating…';
+        let r;
+        try {
+            r = await api('/admin/complimentary-tickets', { method: 'POST', body });
+        } finally {
+            S.ctBusy = false;
+            btn.disabled = false;
+            btn.textContent = 'Generate tickets';
+        }
         if (r.status === 422) {
             const errs = (r.data && r.data.errors) || {};
             const first = Object.keys(errs).map((k) => errs[k][0])[0];
@@ -1460,15 +1533,23 @@
         if (handleError(r)) return;
         const d = r.data.data || {};
         $('section-custom-ticket').hidden = false;
-        const tb = $('ctResultBody');
-        tb.textContent = '';
-        (d.tickets || []).forEach((t) => {
-            const tr = tb.insertRow();
-            cell(tr, t.code, 'mono');
-            cell(tr, t.status);
-        });
-        $('ctOrderInfo').textContent = 'Order ' + (d.order_code || '') + ' · ' + (d.quantity || 0) + ' ticket(s) · ' + (d.ticket_type ? d.ticket_type.name : '') + ' · ৳0 · no payment. The tickets are fully valid at the gate.';
+        ticketFileRows($('ctResultBody'), d.files);
+        zipButton($('ctZipBtn'), d.files);
+        $('ctOrderInfo').textContent = 'Order ' + (d.order_code || '') + ' · ' + (d.quantity || 0) + ' ticket(s) · ' + (d.ticket_type ? d.ticket_type.name : '') + ' · ৳0 · no payment. The tickets are fully valid at the gate. The order is also on the Orders page.' + linksNote(d.files);
         banner((d.quantity || 0) + ' ticket(s) generated for ' + (d.event ? d.event.title : '') + '.', 'ok');
+    }
+
+    // Brief J addendum: any paid order's tickets (an admin-generated one included) open from the Orders page.
+    async function openOrderTickets(code) {
+        const r = await api('/admin/orders/' + encodeURIComponent(code) + '/tickets');
+        if (handleError(r)) return;
+        const d = r.data.data || {};
+        $('otTitle').textContent = 'Order ' + (d.public_code || code) + (d.event ? ' · ' + d.event.title : '');
+        ticketFileRows($('otBody'), d);
+        zipButton($('otZipBtn'), d);
+        $('otInfo').textContent = ((d.tickets || []).length) + ' ticket(s).' + linksNote(d);
+        $('section-order-tickets').hidden = false;
+        $('section-order-tickets').scrollIntoView({ block: 'nearest' });
     }
 
     // ---- analytics (Brief E follow-up items 3-4: event view + organizer view, same page, real numbers only)
@@ -1699,6 +1780,8 @@
             a.className = 'btn small';
             a.href = '/admin/events/' + e.id + '/theme';
             a.textContent = 'Studio';
+            // Brief J (addendum): same hand-over rule as the Studio page's Open button.
+            a.addEventListener('click', (ev) => { if (ev.button === 0 && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey) { ev.preventDefault(); openStudioUrl(a.href); } });
             td.appendChild(a);
             tr.appendChild(td);
         }
@@ -1759,7 +1842,17 @@
         ev.preventDefault();
         const id = $('studioEvent').value;
         if (!id) { banner('Choose an event first.', 'warn'); return; }
-        location.href = '/admin/events/' + encodeURIComponent(id) + '/theme';
+        openStudioUrl('/admin/events/' + encodeURIComponent(id) + '/theme');
+    }
+
+    // Brief J (addendum): the Studio opens on THIS admin sign-in, never a second one. The sign-in is normally in the
+    // browser's panel store, so the Studio opens in this tab and picks it up. When this browser could not store it
+    // (memory only), the Studio opens in a new tab instead and this console hands the sign-in over (session.js).
+    function openStudioUrl(url) {
+        const keeps = window.TickaboSession && TickaboSession.persistent ? TickaboSession.persistent() : true;
+        if (keeps) { location.href = url; return; }
+        const w = window.open(url, '_blank');
+        if (!w) location.href = url;
     }
 
     // ---- payment gateways summary (Super Admin only; the full panel is /admin/payment-gateways)
@@ -1967,9 +2060,17 @@
         // the Orders page's event filter; "All" (empty value) restores the full view.
         $('fBalanceOrganizer').addEventListener('change', () => { S.balanceOrganizer = $('fBalanceOrganizer').value || null; S.balanceEvent = null; loadBalance(); });
         $('balanceReset').addEventListener('click', () => { S.balanceOrganizer = null; S.balanceEvent = null; $('fBalanceOrganizer').value = ''; loadBalance(); });
-        $('customTicketForm').addEventListener('submit', generateCustomTicket);
-        $('ctOrganizer').addEventListener('change', loadCustomTicketEvents);
-        $('ctEvent').addEventListener('change', loadCustomTicketTypes);
+        $('customTicketForm').addEventListener('submit', (ev) => { ev.preventDefault(); });
+        $('ctGenerateBtn').addEventListener('click', generateCustomTicket);
+        // Picking a value only refills the next list and clears the last result; it never generates.
+        $('ctOrganizer').addEventListener('change', () => { clearCustomTicketResult(); loadCustomTicketEvents(); });
+        $('ctEvent').addEventListener('change', () => { clearCustomTicketResult(); loadCustomTicketTypes(); });
+        $('ctType').addEventListener('change', clearCustomTicketResult);
+        $('ordersBody').addEventListener('click', (ev) => {
+            const b = ev.target.closest('button[data-order]');
+            if (b) openOrderTickets(b.dataset.order);
+        });
+        $('otCloseBtn').addEventListener('click', () => { $('section-order-tickets').hidden = true; });
         $('ordersPrevBtn').addEventListener('click', () => { if (S.ordersPage > 1) { S.ordersPage--; loadOrders(); } });
         $('ordersNextBtn').addEventListener('click', () => { if (S.ordersPage < S.ordersLast) { S.ordersPage++; loadOrders(); } });
         $('analyticsDayBtn').addEventListener('click', () => { S.analyticsView = 'day'; loadAnalytics(); });

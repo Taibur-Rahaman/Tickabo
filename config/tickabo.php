@@ -280,17 +280,27 @@ return [
     'tickets' => [
         // HMAC key for QR credentials (OD-014/A6). Generate per environment: `openssl rand -hex 32`. Never commit a real value.
         'qr_secret' => env('TICKET_QR_SECRET'),
-        // Task 10 (OD-004 / A2): the ticket email links each ticket to this authenticated account page, as
-        // <account_url>/<TK-code>. The page must require sign-in; the code alone grants nothing.
+        // Task 10 (OD-004 / A2): the authenticated account ticket page, <account_url>/<TK-code>. Brief J: the ticket
+        // email no longer links to it (the tickets are attached PDFs); kept for deployments that set it.
         // Empty = APP_URL + /account/tickets.
         'account_url' => env('TICKET_ACCOUNT_URL'),
         // Operator resends (tickabo:resend-ticket-email) allowed per order per hour, so it cannot spam an address.
         'email_resend_per_hour' => (int) env('TICKET_EMAIL_RESEND_PER_HOUR', 3),
-        // Task 28 (OD-035): a guest's ticket email links here as <guest_lookup_url>?code=<OR-code>. Only the public
-        // order code is in the link; the buyer types their email on the page. Empty = APP_URL + /tickets/lookup.
+        // Task 28 (OD-035): the guest lookup page, <guest_lookup_url>?code=<OR-code>. Brief J: the ticket email no
+        // longer links to it (the tickets are attached PDFs); kept for deployments that set it.
+        // Empty = APP_URL + /tickets/lookup.
         'guest_lookup_url' => env('TICKET_GUEST_LOOKUP_URL'),
         // How long a guest ticket's signed PDF link works. A new link is issued on every successful lookup.
         'guest_pdf_link_ttl_hours' => (int) env('TICKET_GUEST_PDF_LINK_TTL_HOURS', 24),
+        // Brief J: how long a signed per-ticket PDF / order ZIP link (post-purchase page, admin Custom Ticket)
+        // works. A fresh link is handed out every time the page asks for the order's tickets.
+        'file_link_ttl_minutes' => (int) env('TICKET_FILE_LINK_TTL_MINUTES', 60),
+        // Brief J: how long after the order was created the buyer's browser may use its checkout token to
+        // reach the post-purchase download page. After that, the attached PDFs in the email remain.
+        'checkout_token_ttl_hours' => (int) env('TICKET_CHECKOUT_TOKEN_TTL_HOURS', 72),
+        // Brief J: the ticket email attaches one PDF per ticket up to this many tickets; a bigger order gets
+        // one ZIP holding every ticket's PDF instead (mail servers refuse very many attachments).
+        'email_pdf_attachment_cap' => (int) env('TICKET_EMAIL_PDF_ATTACHMENT_CAP', 10),
     ],
 
     'auth' => [

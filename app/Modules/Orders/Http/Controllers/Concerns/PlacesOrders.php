@@ -90,6 +90,13 @@ trait PlacesOrders
             // OD-026: redirect gateways (EPS, SSLCommerz, ...) send the browser here. Null for simulated.
             $data['payment']['redirect_url'] = $order->paymentRedirectUrl;
         }
+        // Brief J: a guest order's browser gets the order's checkout token, its only way to the post-purchase
+        // page's direct PDF downloads (POST /api/checkout/orders/{code}/tickets). Derived, so a replay gets the
+        // same one. Account orders do not get one: their tickets are in My tickets.
+        if ($order->user_id === null) {
+            $data['checkout_token'] = \App\Modules\Orders\Services\CheckoutToken::for($order);
+            $data['complete_url'] = url('/orders/'.$order->public_code.'/complete');
+        }
         // Task 18: a replay gets the original order with the original status code, flagged by a header.
         $headers = $order->idempotentReplay ? ['Idempotent-Replayed' => 'true'] : [];
 

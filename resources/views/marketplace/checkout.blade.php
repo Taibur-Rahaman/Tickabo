@@ -151,7 +151,6 @@
                     <p class="co-lede" id="co-done-text"></p>
                     <p class="co-code">অর্ডার কোড <strong id="co-done-code"></strong></p>
                     <p class="co-note">এই কোডটা লিখে রাখুন। ইমেইল না পেলে কোড আর ইমেইল ঠিকানা দিয়ে টিকিট আবার বের করা যাবে।</p>
-                    <ul class="co-tickets" id="co-done-tickets" hidden></ul>
                     <p class="co-actions">
                         <a class="btn btn--primary" id="co-done-pay" href="#" hidden>এখনই পেমেন্টে যান</a>
                         <a class="btn btn--quiet" id="co-done-lookup" href="{{ $lookupUrl }}">টিকিট খুঁজুন</a>

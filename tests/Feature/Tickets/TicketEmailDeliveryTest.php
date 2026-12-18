@@ -14,6 +14,7 @@ use App\Modules\Orders\Services\PaymentService;
 use App\Modules\Tickets\Mail\TicketsIssuedMail;
 use App\Modules\Tickets\Models\Ticket;
 use App\Modules\Tickets\Services\TicketEmailDelivery;
+use App\Modules\Tickets\Services\TicketPdfFiles;
 use App\Support\Qr\QrPng;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
@@ -27,6 +28,7 @@ use Symfony\Component\Mailer\Exception\TransportException;
 use Symfony\Component\Mailer\SentMessage;
 use Symfony\Component\Mailer\Transport\AbstractTransport;
 use Symfony\Component\Mime\Part\DataPart;
+use Tests\Support\PdfReader;
 use Tests\Support\QrImageReader;
 use Tests\TestCase;
 
@@ -86,10 +88,12 @@ final class TicketEmailDeliveryTest extends TestCase
         $this->assertStringContainsString('General', $html);
         $this->assertStringContainsString('VIP', $html);
 
-        // No URL in the email carries a credential or an internal ticket id.
+        // Brief J: no URL at all in the email (no verify-to-download link), so none can carry a credential or an
+        // internal ticket id. The tickets are the attached PDFs.
         preg_match_all('/(?:href|src)\s*=\s*"([^"]*)"/i', $html, $m);
         $urls = array_filter($m[1], fn ($u) => ! str_starts_with($u, 'data:') && ! str_starts_with($u, 'cid:'));
-        $this->assertNotEmpty($urls);
+        $this->assertSame([], array_values($urls));
+        $this->assertCount(3, $mail->ticketPdfs);
         foreach ($urls as $url) {
             foreach ($credentials as $c) {
                 $this->assertStringNotContainsString($c, $url);
@@ -105,7 +109,8 @@ final class TicketEmailDeliveryTest extends TestCase
         $this->assertNoCredentialLeak($credentials);
     }
 
-    public function test_the_sent_mime_message_embeds_one_inline_qr_per_ticket(): void
+    /** Brief J: the real message attaches one PDF per ticket; each one's QR is that ticket's account credential. */
+    public function test_the_sent_mime_message_attaches_one_pdf_per_ticket(): void
     {
         config(['mail.default' => 'array']);
         config(['mail.from.address' => 'noreply@tickabo.test']);
@@ -118,16 +123,19 @@ final class TicketEmailDeliveryTest extends TestCase
         $email = $messages->first()->getOriginalMessage();
         $this->assertSame(['mime@example.test'], array_map(fn ($a) => $a->getAddress(), $email->getTo()));
 
-        $inline = array_values(array_filter($email->getAttachments(), fn (DataPart $p) => $p->getDisposition() === 'inline'));
-        $this->assertCount(2, $inline);
+        $this->assertSame([], array_values(array_filter($email->getAttachments(), fn (DataPart $p) => $p->getDisposition() === 'inline')), 'no inline QR: the PDFs carry it');
+        $pdfs = array_values(array_filter($email->getAttachments(), fn (DataPart $p) => $p->getMediaSubtype() === 'pdf'));
+        $this->assertCount(2, $pdfs);
+        $tickets = Ticket::query()->where('order_id', $order->id)->orderBy('order_item_id')->orderBy('sequence')->get();
         $decoded = [];
-        foreach ($inline as $part) {
-            $this->assertSame('image/png', $part->getMediaType().'/'.$part->getMediaSubtype());
-            $this->assertStringContainsString('cid:'.$part->getContentId(), (string) $email->getHtmlBody());
-            $decoded[] = QrImageReader::decode($part->getBody());
+        foreach ($pdfs as $i => $part) {
+            $this->assertSame('attachment', $part->getDisposition());
+            $this->assertSame(TicketPdfFiles::filename($tickets[$i]->public_code), $part->getFilename());
+            $pages = (new PdfReader($part->getBody()))->pages();
+            $this->assertCount(1, $pages);
+            $decoded[] = QrImageReader::decode(PdfReader::imageAsPng($pages[0]['images'][0]));
         }
-        $expected = Ticket::query()->where('order_id', $order->id)->orderBy('order_item_id')->orderBy('sequence')->get()
-            ->map(fn (Ticket $t) => $this->accountPageCredential($owner, $t->public_code))->all();
+        $expected = $tickets->map(fn (Ticket $t) => $this->accountPageCredential($owner, $t->public_code))->all();
         $this->assertSame($expected, $decoded);
         $this->assertNoCredentialLeak($expected);
     }
@@ -157,27 +165,22 @@ final class TicketEmailDeliveryTest extends TestCase
         $intro = 'Your tickets for <strong>Delivery Test Night</strong> are confirmed. Order '.$order->public_code.'.</p>';
         $this->assertStringContainsString($intro, $html);
         $this->assertLessThan(strpos($html, $intro), $header[0][1], 'header comes before the content');
-        $this->assertGreaterThan(strpos($html, 'your tickets are always there.</p>'), strpos($html, 'Tickabo — tickabo.replypilotai.shop'), 'footer comes after the content');
+        $this->assertGreaterThan(strpos($html, 'Your tickets are also under My tickets in your Tickabo account.</p>'), strpos($html, 'Tickabo — tickabo.replypilotai.shop'), 'footer comes after the content');
 
-        // Content unchanged: same wording, same per-ticket lines, same QR embed, same link.
+        // Brief J content: a short confirmation, the event once, one summary line per ticket, the PDFs attached.
+        // No QR image and no link: nothing has to be opened or verified to get the tickets.
         $this->assertStringContainsString('<title>Your tickets</title>', $html);
         $this->assertStringContainsString('<meta name="referrer" content="no-referrer">', $html);
-        $this->assertStringContainsString("<p>Show the QR code at the gate. Each QR admits one person, once. Don't share it: whoever scans first gets in.</p>", $html);
-        $this->assertStringContainsString("If this email doesn't arrive or the QR won't show, sign in to your Tickabo account: your tickets are always there.</p>", $html);
-        $this->assertSame(2, substr_count($html, '<p style="margin:0 0 4px 0;font-size:17px;"><strong>Delivery Test Night</strong></p>'));
-        $this->assertSame(2, substr_count($html, '<p style="margin:0;">Bashundhara Hall</p>'));
-        $this->assertSame(2, substr_count($html, '<p style="margin:8px 0 0 0;">General</p>'));
-        $this->assertSame(2, substr_count($html, '<img '));
-        $this->assertSame(2, substr_count($html, 'View this ticket in your account'));
+        $this->assertStringContainsString('<p>Each ticket is attached as its own PDF. Print it or keep it on your phone, and show the QR code at the gate.</p>', $html);
+        $this->assertStringContainsString("<p>Each QR admits one person, once. Don't share it: whoever scans first gets in.</p>", $html);
+        $this->assertSame(1, substr_count($html, '<p style="margin:0 0 4px 0;font-size:17px;"><strong>Delivery Test Night</strong></p>'));
+        $this->assertSame(1, substr_count($html, '<p style="margin:0;">Bashundhara Hall</p>'));
+        $this->assertSame(0, substr_count($html, '<img '));
+        $this->assertSame(0, substr_count($html, '<a '));
+        $this->assertStringNotContainsString('View this ticket in your account', $html);
         $urls = [];
         foreach ($codes as $code) {
-            $urls[] = 'https://tickabo.test/account/tickets/'.$code;
-            $this->assertStringContainsString('<p style="margin:0;">Ticket '.$code.'</p>', $html);
-            $this->assertMatchesRegularExpression(
-                '#<img src="cid:[^"]+" alt="QR code for ticket '.preg_quote($code, '#').'" width="264" height="264" style="display:inline-block;width:264px;height:264px;">#',
-                $html,
-            );
-            $this->assertStringContainsString('<a href="https://tickabo.test/account/tickets/'.$code.'" rel="noreferrer">View this ticket in your account</a>', $html);
+            $this->assertStringContainsString('<p style="margin:8px 0 0 0;">Ticket '.$code.' · General</p>', $html);
         }
 
         $this->assertNoRemoteContent($html, $urls);
@@ -343,7 +346,7 @@ final class TicketEmailDeliveryTest extends TestCase
         }
         preg_match_all('#https?://[^\s"\'<>]+#i', $html, $found);
         $allowed = array_map(fn (string $u) => e($u), $allowedUrls);
-        $this->assertNotEmpty($found[0]);
+        // Brief J: the ticket email has no link at all any more, so an empty list is the expected case.
         foreach ($found[0] as $url) {
             $this->assertContains($url, $allowed, 'only the links the email already had');
         }

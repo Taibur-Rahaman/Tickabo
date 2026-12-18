@@ -70,6 +70,10 @@ Route::get('/events/{code}/checkout', [GuestCheckoutPageController::class, 'chec
     ->middleware('throttle:public-read')->name('guest.checkout.page');
 Route::get('/tickets/lookup', [GuestCheckoutPageController::class, 'lookup'])->withoutMiddleware('web')
     ->middleware('throttle:public-read')->name('guest.lookup.page');
+// Brief J: the post-purchase page. The browser that placed the guest order shows its tickets with a direct PDF
+// download each (and one ZIP for several), using the checkout token it holds; no code entry, no email check.
+Route::get('/orders/{code}/complete', [GuestCheckoutPageController::class, 'complete'])->withoutMiddleware('web')
+    ->middleware('throttle:public-read')->name('guest.complete.page');
 
 // Task 25 (OD-039): public organizer landing page with sign-up. A static shell like the home page: no session, cookie
 // or CSRF. Its form posts name/email/password plus the organizer-signup flag to the existing POST /api/auth/register,

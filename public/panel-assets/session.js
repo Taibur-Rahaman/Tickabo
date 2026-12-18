@@ -86,16 +86,31 @@
     }
     const keyFor = (portal) => 'token:' + portal;
 
+    // Brief J (addendum, Studio sign-in): Web Crypto exists only in a secure context (HTTPS or localhost). Where it
+    // is missing, the sign-in used to fall back to memory only, so the admin console worked but every navigation
+    // (Open the Studio) asked for a separate sign-in. The token is then kept in the same IndexedDB store without the
+    // AES layer: still IndexedDB only (never Web Storage or a cookie), still this origin only.
+    const hasCrypto = () => typeof crypto !== 'undefined' && !!crypto.subtle && typeof crypto.getRandomValues === 'function';
+    let persisted = false; // true once this page's sign-in is in IndexedDB (it survives a navigation)
+    let adoptions = 0;     // sign-ins made on this page (start() must not show the shell over one)
+
     async function store(token, expiresAt, portal) {
+        if (!hasCrypto()) {
+            await kvSet(keyFor(portal), { plain: token, exp: expiresAt || null });
+            persisted = true;
+            return;
+        }
         const iv = crypto.getRandomValues(new Uint8Array(12));
         const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await cryptoKey(), new TextEncoder().encode(token));
         await kvSet(keyFor(portal), { iv, ct, exp: expiresAt || null });
+        persisted = true;
     }
 
     async function storedFor(portal) {
         const box = await kvGet(keyFor(portal));
         if (!box) return null;
         if (box.exp && !(Date.parse(box.exp) > Date.now())) { await kvDel(keyFor(portal)); return null; }
+        if (typeof box.plain === 'string') return box.plain;
         try {
             return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: box.iv }, await cryptoKey(), box.ct));
         } catch (e) {
@@ -129,6 +144,10 @@
                 if (pagePortals().indexOf(d.portal) === -1) return; // another portal's sign-in: not ours
                 if (d.what === 'signed-out') {
                     if (current && currentPortal === d.portal) location.reload();
+                } else if (d.what === 'need-token') {
+                    // Brief J: another page of this portal opened with nothing stored (IndexedDB unavailable, e.g.
+                    // some private modes): hand it this page's live sign-in, same origin only.
+                    if (current && currentPortal === d.portal) tell({ what: 'token', id: d.id, portal: currentPortal, token: current });
                 } else if (d.what === 'signed-in') {
                     const s = await safe(stored(), null);
                     if (s && s.token !== current) location.reload();
@@ -136,6 +155,30 @@
             };
         }
     } catch (e) { channel = null; }
+
+    /**
+     * Brief J: nothing stored for this panel page. If another open tab of the same portal holds a live sign-in in
+     * memory (its IndexedDB write failed), ask it over the same-origin BroadcastChannel. Panels only (admin,
+     * organizer): a customer page never waits for this. Resolves { token, portal } or null within 400 ms.
+     */
+    function handoff() {
+        const list = pagePortals().filter((p) => p === 'admin' || p === 'organizer');
+        if (!channel || !list.length) return Promise.resolve(null);
+        const id = Math.random().toString(36).slice(2) + Date.now().toString(36);
+        return new Promise((resolve) => {
+            let done = false;
+            const listener = (m) => {
+                const d = m.data || {};
+                if (done || d.what !== 'token' || d.id !== id || list.indexOf(d.portal) === -1 || typeof d.token !== 'string') return;
+                done = true;
+                channel.removeEventListener('message', listener);
+                resolve({ token: d.token, portal: d.portal });
+            };
+            channel.addEventListener('message', listener);
+            list.forEach((portal) => tell({ what: 'need-token', id, portal }));
+            setTimeout(() => { if (!done) { done = true; channel.removeEventListener('message', listener); resolve(null); } }, 400);
+        });
+    }
 
     // ------------------------------------------------------------------ mount
     const parts = () => Array.from(document.querySelectorAll('[data-panel-part]'));
@@ -196,6 +239,9 @@
 
         isMounted() { return mounted; },
 
+        /** Brief J: false when this page's sign-in lives in memory only (a navigation would lose it). */
+        persistent() { return persisted; },
+
         /**
          * Page load: picks up the stored sign-in, if any.
          * { token: null } — nobody is signed in on this browser: show the login shell.
@@ -204,7 +250,9 @@
          * { token, status: 403|404|0 } — signed in, but this page refused this account (or the network is down).
          */
         async resume() {
-            const s = await safe(stored(), null);
+            let s = await safe(stored(), null);
+            if (s) persisted = true;
+            if (!s) s = await handoff();
             if (!s) return { token: null };
             const token = s.token;
             current = token;
@@ -225,6 +273,7 @@
         async adopt(data) {
             const token = data && data.token;
             if (!token) return { token: null, status: 401 };
+            adoptions++;
             // The login answer says which portal the token is for; the page's own portal otherwise.
             const portal = PORTALS.indexOf(data.portal) !== -1 ? data.portal : pagePortals()[0];
             const previous = (currentPortal === portal ? current : null) || await safe(storedFor(portal), null);
@@ -269,8 +318,12 @@
          * page's sign-in form (message is '' for a first visit).
          */
         async start(enter, shell) {
+            const before = adoptions;
             const s = await this.resume();
             if (s.token && s.status === 200) return enter(s.token);
+            // A sign-in was made on this page while resume() was still looking (Brief J hand-over wait): that
+            // sign-in's own handler enters the panel; showing the shell now would undo it.
+            if (adoptions !== before) return undefined;
             return shell(s.token || s.status === 401 ? this.refusal(s.status) : '');
         },
 
