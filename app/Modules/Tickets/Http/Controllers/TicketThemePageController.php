@@ -2,6 +2,8 @@
 
 namespace App\Modules\Tickets\Http\Controllers;
 
+use App\Support\AssetVersion;
+
 use App\Modules\Events\Models\Event;
 use App\Modules\Events\Services\OrganizerEventAccess;
 use App\Modules\Identity\Http\Middleware\PanelShell;
@@ -87,10 +89,7 @@ final class TicketThemePageController
     /** Cache-busting stamp for event-theme.css / event-theme.js (mirrors OrganizerDashboardController). */
     private static function assetVersion(): string
     {
-        $mtimes = array_map(fn ($f) => is_file($p = public_path('organizer-assets/'.$f)) ? filemtime($p) : 0,
-            ['event-theme.css', 'event-theme.js', '../panel-assets/console.css', '../panel-assets/nav.css', '../panel-assets/nav.js', '../panel-assets/session.js', '../history-assets/history.css']);
-
-        return (string) max($mtimes);
+        return AssetVersion::forPaths(array_map(fn ($f) => public_path('organizer-assets/'.$f), ['event-theme.css', 'event-theme.js', '../panel-assets/console.css', '../panel-assets/nav.css', '../panel-assets/nav.js', '../panel-assets/session.js', '../history-assets/history.css']));
     }
 
     /**

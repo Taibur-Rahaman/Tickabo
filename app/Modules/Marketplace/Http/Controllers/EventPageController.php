@@ -2,6 +2,8 @@
 
 namespace App\Modules\Marketplace\Http\Controllers;
 
+use App\Support\AssetVersion;
+
 use App\Modules\Events\Models\Event;
 use App\Modules\Inventory\Models\TicketType;
 use App\Modules\Marketplace\Services\EventPage;
@@ -42,8 +44,6 @@ final class EventPageController
     /** Cache-busting stamp for site.css / site.js, the same value the home page uses. */
     private static function assetVersion(): string
     {
-        $mtimes = array_map(fn ($f) => is_file($p = public_path('marketplace-assets/'.$f)) ? filemtime($p) : 0, ['site.css', 'site.js']);
-
-        return (string) max($mtimes);
+        return AssetVersion::forPaths(array_map(fn ($f) => public_path('marketplace-assets/'.$f), ['site.css', 'site.js']));
     }
 }

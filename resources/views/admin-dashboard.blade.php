@@ -45,7 +45,7 @@
 <div id="banner" class="banner" role="status" aria-live="polite" hidden></div>
 
 <main class="shell-main">
-    <section id="view-login">
+    <section id="view-login" hidden>
         <h2>Admin sign-in</h2>
         <p class="muted">Sign in with your Super Admin or admin account. Other accounts cannot see this dashboard.</p>
         <form id="loginForm" class="stack" autocomplete="on">

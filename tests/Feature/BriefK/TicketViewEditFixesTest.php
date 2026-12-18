@@ -90,16 +90,16 @@ class TicketViewEditFixesTest extends TestCase
     {
         foreach (['/account', '/account/tickets/'.$this->ticket->public_code, '/admin', '/organizer'] as $url) {
             $html = $this->get($url)->assertOk()->getContent();
-            $this->assertMatchesRegularExpression('#/panel-assets/session\.js\?v=\d+#', $html, "{$url}: session.js versioned");
+            $this->assertMatchesRegularExpression('#/panel-assets/session\.js\?v=[0-9a-f]{16}#', $html, "{$url}: session.js versioned");
             $this->assertDoesNotMatchRegularExpression('#src="/panel-assets/(session|nav)\.js"#', $html, "{$url}: no unversioned panel script");
         }
         $account = $this->get('/account')->assertOk()->getContent();
-        $this->assertMatchesRegularExpression('#/account-assets/account\.js\?v=\d+#', $account);
+        $this->assertMatchesRegularExpression('#/account-assets/account\.js\?v=[0-9a-f]{16}#', $account);
         $admin = $this->get('/admin')->assertOk()->getContent();
-        $this->assertMatchesRegularExpression('#/panel-assets/console\.css\?v=\d+#', $admin, 'admin CSS versioned');
-        $this->assertMatchesRegularExpression('#/admin-assets/admin-dashboard\.css\?v=\d+#', $admin);
+        $this->assertMatchesRegularExpression('#/panel-assets/console\.css\?v=[0-9a-f]{16}#', $admin, 'admin CSS versioned');
+        $this->assertMatchesRegularExpression('#/admin-assets/admin-dashboard\.css\?v=[0-9a-f]{16}#', $admin);
         $org = $this->get('/organizer')->assertOk()->getContent();
-        $this->assertMatchesRegularExpression('#/organizer-assets/dashboard\.css\?v=\d+#', $org, 'organizer CSS versioned');
+        $this->assertMatchesRegularExpression('#/organizer-assets/dashboard\.css\?v=[0-9a-f]{16}#', $org, 'organizer CSS versioned');
     }
 
     public function test_event_edit_persists_title_venue_and_dates(): void

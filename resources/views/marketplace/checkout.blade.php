@@ -16,7 +16,7 @@
     <meta name="tickabo-api" content="{{ $apiBase }}">
     <meta name="tickabo-portal" content="customer">
     <meta name="tickabo-session" content="shell">
-    <script src="/panel-assets/session.js?v={{ is_file(public_path('panel-assets/session.js')) ? filemtime(public_path('panel-assets/session.js')) : 0 }}" defer></script>
+    <script src="/panel-assets/session.js?v={{ \App\Support\AssetVersion::for('panel-assets/session.js') }}" defer></script>
     <script src="/marketplace-assets/guest.js?v={{ $assetVersion }}" defer></script>
 @endpush
 

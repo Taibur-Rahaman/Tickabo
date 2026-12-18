@@ -2,6 +2,8 @@
 
 namespace App\Modules\Marketplace\Http\Controllers\Admin;
 
+use App\Support\AssetVersion;
+
 use App\Modules\Audit\Services\AuditLogger;
 use App\Modules\Events\Models\Event;
 use App\Modules\Identity\Services\AccessControl;
@@ -65,9 +67,7 @@ final class HomepageAdminController
     /** Cache-busting stamp for console.css / homepage.css / homepage.js (item 34: the page's links were unversioned, so a cached older homepage.js kept the squeezed shell in the browser). */
     private static function assetVersion(): string
     {
-        $mtimes = array_map(fn ($f) => is_file($p = public_path($f)) ? filemtime($p) : 0, ['panel-assets/console.css', 'admin-assets/homepage.css', 'admin-assets/homepage.js']);
-
-        return (string) max($mtimes);
+        return AssetVersion::forPaths(array_map(fn ($f) => public_path($f), ['panel-assets/console.css', 'admin-assets/homepage.css', 'admin-assets/homepage.js']));
     }
 
     public function show(Request $request): JsonResponse

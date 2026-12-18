@@ -97,8 +97,8 @@ final class ThemePageFixTest extends TestCase
     {
         $html = $this->panelPage('/organizer/events/'.$this->event->id.'/theme', $this->host)->assertOk()->getContent();
 
-        $this->assertMatchesRegularExpression('/event-theme\.js\?v=\d+/', $html);
-        $this->assertMatchesRegularExpression('/event-theme\.css\?v=\d+/', $html);
+        $this->assertMatchesRegularExpression('/event-theme\.js\?v=[0-9a-f]{16}/', $html);
+        $this->assertMatchesRegularExpression('/event-theme\.css\?v=[0-9a-f]{16}/', $html);
         $this->assertStringNotContainsString('/organizer-assets/event-theme.js" defer', $html);
         $this->assertStringNotContainsString('/organizer-assets/event-theme.css"', $html);
     }

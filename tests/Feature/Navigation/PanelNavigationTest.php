@@ -422,8 +422,8 @@ class PanelNavigationTest extends TestCase
             // Phase 5 / Brief C (owner correction 2026-11-29): the home page loads the shared panel session script, to
             // show a signed-in customer's profile menu (mounted from GET /account/menu), and nothing else from
             // /panel-assets/ — no panel nav script or style. Every other public page loads nothing from there.
-            // Brief K: session.js is versioned (?v=filemtime) so the immutable cache cannot pin an old copy.
-            $assets = $url === '/' ? preg_replace('#<script src="/panel-assets/session\.js(\?v=\d+)?" defer></script>#', '', $html) : $html;
+            // Brief K: session.js is versioned (?v=content-hash) so the immutable cache cannot pin an old copy.
+            $assets = $url === '/' ? preg_replace('#<script src="/panel-assets/session\.js(\?v=[0-9a-f]{16})?" defer></script>#', '', $html) : $html;
             $this->assertStringNotContainsString('/panel-assets/', $assets, $name);
         }
         $this->assertStringContainsString('Dhaka Live', $this->page('/')->getContent(), 'the home page really listed an event');
@@ -505,7 +505,7 @@ class PanelNavigationTest extends TestCase
             // P4-4 note: admin-dashboard.js stops its 30 s sync poll first (stopSyncPoll();) before
             // clearing the token — the token-clear / show-login / nav-hide sequence is unchanged.
             $this->assertMatchesRegularExpression(
-                '/function '.$backToSignIn.'\(\w*\) \{\s*(?:stopSyncPoll\(\);\s*)?S\.token = null;[^}]*view-login\'\)\.hidden = false;[^}]*TickaboPanelNav\.hide\(\);/s', $js, $file
+                '/function '.$backToSignIn.'\(\w*\) \{\s*(?:if \(!msg[^\n]*\n\s*)?(?:stopSyncPoll\(\);\s*)?S\.token = null;[^}]*view-login\'\)\.hidden = false;[^}]*TickaboPanelNav\.hide\(\);/s', $js, $file
             );
             // logout() revokes the token on the server (best effort) and then goes back to the sign-in form.
             // PATCH-13: the revoke is the shared session's signOut(), which POSTs /auth/logout (checked below).

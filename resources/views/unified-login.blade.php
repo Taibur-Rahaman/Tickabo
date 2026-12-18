@@ -14,7 +14,7 @@
     <meta name="tickabo-api" content="{{ $apiBase }}">
     @include('panel.session', ['portal' => 'admin organizer customer'])
     {{-- Versioned — .htaccess caches .js immutable for a year, so a login fix needs a new URL. --}}
-    <script src="/panel-assets/unified-login.js?v={{ is_file(public_path('panel-assets/unified-login.js')) ? filemtime(public_path('panel-assets/unified-login.js')) : 0 }}" defer></script>
+    <script src="/panel-assets/unified-login.js?v={{ \App\Support\AssetVersion::for('panel-assets/unified-login.js') }}" defer></script>
     @include('partials.theme')
 </head>
 <body class="tk-page tk-login-page">

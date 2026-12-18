@@ -2,6 +2,8 @@
 
 namespace App\Modules\Events\Http\Controllers;
 
+use App\Support\AssetVersion;
+
 use App\Modules\Audit\Services\AuditLogger;
 use App\Modules\Events\Models\Event;
 use App\Modules\Identity\Models\Role;
@@ -113,8 +115,6 @@ final class OrganizerDashboardController
     /** Cache-busting stamp for dashboard.css / dashboard.js. */
     private static function assetVersion(): string
     {
-        $mtimes = array_map(fn ($f) => is_file($p = public_path('organizer-assets/'.$f)) ? filemtime($p) : 0, ['dashboard.css', 'dashboard.js', '../panel-assets/console.css', '../panel-assets/nav.css', '../panel-assets/nav.js', '../panel-assets/session.js']);
-
-        return (string) max($mtimes);
+        return AssetVersion::forPaths(array_map(fn ($f) => public_path('organizer-assets/'.$f), ['dashboard.css', 'dashboard.js', '../panel-assets/console.css', '../panel-assets/nav.css', '../panel-assets/nav.js', '../panel-assets/session.js']));
     }
 }

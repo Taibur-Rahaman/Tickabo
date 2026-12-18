@@ -59,7 +59,7 @@
 
 <main class="shell-main">
     {{-- ---------------------------------------------------------------- sign-in --}}
-    <section id="view-login" class="narrow">
+    <section id="view-login" class="narrow" hidden>
         <h1>Run your events from one place.</h1>
         <p class="lead muted">Sign in with your organizer account.</p>
         <form id="loginForm" class="stack" autocomplete="on">

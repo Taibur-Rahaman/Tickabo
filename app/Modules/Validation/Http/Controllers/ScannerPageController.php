@@ -85,11 +85,11 @@ final class ScannerPageController
         $hash = hash_init('sha256');
         foreach (self::ASSETS as $file) {
             $path = public_path('scanner-assets/'.$file);
-            hash_update($hash, is_file($path) ? (string) filemtime($path).':'.filesize($path) : $file);
+            hash_update($hash, is_file($path) ? (string) hash_file('sha256', $path) : $file);
         }
-        hash_update($hash, (string) filemtime(resource_path('views/scanner.blade.php')));
-        hash_update($hash, (string) filemtime(resource_path('views/scanner-app.blade.php')));
-        hash_update($hash, (string) filemtime(resource_path('pwa/sw.js')));
+        hash_update($hash, (string) hash_file('sha256', resource_path('views/scanner.blade.php')));
+        hash_update($hash, (string) hash_file('sha256', resource_path('views/scanner-app.blade.php')));
+        hash_update($hash, (string) hash_file('sha256', resource_path('pwa/sw.js')));
 
         return substr(hash_final($hash), 0, 12);
     }
