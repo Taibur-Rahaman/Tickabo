@@ -182,7 +182,7 @@ class HomepageAdminTest extends TestCase
         $this->assertStringNotContainsString('class="float-card"', $html);
         $this->assertStringNotContainsString('class="f-badge"', $html);
         // FAQ: question 2 is gone (a slot needs both halves), question 5 is new, with its line break kept.
-        $this->assertSame(4, substr_count($html, 'class="faq-q"'));
+        $this->assertSame(5, substr_count($html, 'class="faq-q"')); // six defaults (Brief L), question 2 emptied
         $this->assertStringNotContainsString('টিকিটের পেমেন্ট কীভাবে করা হয়?', $html);
         $this->assertStringContainsString('নতুন প্রশ্ন?', $html);
         $this->assertStringContainsString('প্রথম লাইন<br>'."\n".'দ্বিতীয় লাইন', $html);

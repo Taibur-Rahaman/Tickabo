@@ -45,10 +45,10 @@
             <input id="loginPassword" class="input" type="password" placeholder="Password" aria-label="Password" required>
             <button class="btn primary" type="submit">Sign in</button>
         </form>
-        {{-- Portal QA #14: the sign-in shell had no way back for a forgotten password and no way in
-             for a new customer. /organizers carries the only working sign-up form (it creates a
-             Customer account); there is no dedicated customer sign-up page yet. --}}
-        <p class="muted small"><a href="/reset-password">Forgot your password?</a> · <a href="/organizers">Create an account</a></p>
+        {{-- Portal QA #14 + Brief L Lane A (AC-01): the sign-in shell links a forgotten password
+             and a new customer to the plain customer sign-up at /signup (not /organizers, whose
+             form files an organizer application). --}}
+        <p class="muted small"><a href="/reset-password">Forgot your password?</a> · <a href="/signup">Create an account</a></p>
     </section>
     <section id="view-account" data-panel-part hidden>@if($account !== null)
         @php
@@ -84,7 +84,7 @@
                                 <span class="tag tag--warn" data-email-verified="no">Not verified</span>
                             @endif
                         </dd></div>
-                        <div><dt>Phone</dt><dd>@if($profile['phone'] !== null){{ $profile['phone'] }} <span class="muted small">(from your latest checkout)</span>@else<span class="muted">None yet. A phone number is asked for at checkout.</span>@endif</dd></div>
+                        <div><dt>Phone</dt><dd>@if($profile['phone'] !== null){{ $profile['phone'] }}@if($profile['phone_from_checkout'] ?? false) <span class="muted small">(from your latest checkout)</span>@endif @else<span class="muted">None yet. A phone number is asked for at checkout.</span>@endif</dd></div>
                         <div><dt>Member since</dt><dd>{{ $profile['member_since'] ?? '—' }}</dd></div>
                     </dl>
                     {{-- MISMATCH-013: tell an unverified buyer that verification unlocks the guest orders
@@ -121,10 +121,11 @@
                                     <div><dt>Payment</dt><dd>{{ $order['payment_method'] ?? '—' }}</dd></div>
                                     <div><dt>Total</dt><dd>{{ $order['total'] }}</dd></div>
                                 </dl>
-                                @if(!empty($order['pdf_url']) || $order['issued'] > 0)
+                                @if(!empty($order['pdf_url']) || $order['issued'] > 0 || $order['status'] === 'paid')
                                 <p class="order-actions">
                                     @if(!empty($order['pdf_url']))<a href="{{ $order['pdf_url'] }}">Download tickets (PDF)</a>@endif
                                     @if($order['issued'] > 0)<a href="#tickets/{{ $order['public_code'] }}" data-view-tickets>View tickets</a>@endif
+                                    @if($order['status'] === 'paid')<a href="/refund-request?order={{ $order['public_code'] }}">Request a refund</a>@endif
                                 </p>
                                 @endif
                             </article>

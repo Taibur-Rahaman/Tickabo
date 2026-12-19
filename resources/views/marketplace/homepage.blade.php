@@ -20,16 +20,18 @@
     // With the Upcoming section switched off there is no #events on the page: the menu goes to the list page instead.
     $eventsHref = $show_grid ? '/#events' : '/events';
     $allHref = $show_grid ? $filter_url(null) : '/events';
-    $status = fn (array $c): array => match ($c['state']) {
-        'on_sale' => [$x('card.status_on_sale'), 'ok'],
-        'sold_out' => [$x('card.status_sold_out'), 'out'],
-        'opens_later' => [$x('card.status_soon'), 'soon'],
-        'closed' => [$x('card.status_closed'), 'out'],
+    // Brief L HP-16: low stock gets the amber badge (avail--soon), not green availability.
+    $status = fn (array $c): array => match (true) {
+        $c['state'] === 'on_sale' && ! empty($c['few_left']) => [$x('card.status_few_left') ?: __('public.few_left'), 'soon'],
+        $c['state'] === 'on_sale' => [$x('card.status_on_sale'), 'ok'],
+        $c['state'] === 'sold_out' => [$x('card.status_sold_out'), 'out'],
+        $c['state'] === 'opens_later' => [$x('card.status_soon'), 'soon'],
+        $c['state'] === 'closed' => [$x('card.status_closed'), 'out'],
         default => [$x('card.status_no_tickets'), 'soon'],
     };
     $cta = fn (array $c): string => ! $c['buyable'] ? $x('card.details') : ($c['is_free'] ? $x('card.register') : $x('card.buy'));
     $faq = [];
-    foreach ([1, 3, 2, 4, 5, 6, 7, 8] as $n) { // Brief K: logical order (what, buy, pay, organize)
+    foreach ([1, 3, 2, 5, 6, 4, 7, 8] as $n) { // Brief L (HP-11): what, buy, pay, where's my ticket, refund, organize
         if ($has('faq.q'.$n) && $has('faq.a'.$n)) {
             $faq[] = $n;
         }
@@ -119,7 +121,7 @@
             <span class="auth-out" data-auth-out>
                 {{-- Brief K unified login: one Log in for every role; no staff-login link on customer pages. --}}
                 <a class="btn btn-ghost hide-sm" href="/login">{{ $x('nav.login') }}</a>
-                <a class="btn btn-purple" href="/organizers">{{ $x('nav.signup') }}</a>
+                <a class="btn btn-purple" href="/signup">{{ $x('nav.signup') }}</a>
             </span>
             <div id="accountMenu" data-panel-part class="account-slot" hidden></div>
             {{-- A real menu: a native disclosure, so it opens with or without JavaScript. --}}
@@ -140,7 +142,7 @@
                         @endif
                         <span class="auth-out" data-auth-out>
                             <a class="btn btn-ghost" href="/login">{{ $x('nav.login') }}</a>
-                            <a class="btn btn-purple" href="/organizers">{{ $x('nav.signup') }}</a>
+                            <a class="btn btn-purple" href="/signup">{{ $x('nav.signup') }}</a>
                         </span>
                     </div>
                 </nav>
@@ -277,7 +279,7 @@
             @if ($q !== ''){{ $x('events.summary_search') }} “{{ $q }}” · @endif
             @if ($city !== ''){{ $x('events.summary_city') }} {{ $x('city.'.$city) }} · @endif
             @if ($active_category){{ $x('events.summary_category') }} {{ $catLabel($active_category) }} · @endif
-            {{ Display::count(count($grid)) }} {{ $x('events.summary_count') }}
+            {{ Display::countEvents(count($grid)) }}
             <a href="/#events">{{ $x('events.clear_filters') }}</a>
         </p>
     @endif
@@ -394,10 +396,12 @@
                     @endforeach
                 </div>
             @endforeach
-            <div class="cal-day" data-panel-empty @if (in_array($calendar['selected'], array_column($calendar['panels'], 'key'), true)) hidden @endif>
+            <div class="cal-day" data-panel-empty data-next-prefix="{{ __('public.calendar_next') }}" @if (in_array($calendar['selected'], array_column($calendar['panels'], 'key'), true)) hidden @endif>
                 @php($selDay = \Carbon\CarbonImmutable::parse($calendar['selected'], \App\Modules\Marketplace\Services\HomePage::DISPLAY_TZ))
+                @php($nextPanel = collect($calendar['panels'])->first(fn ($p) => $p['key'] > $calendar['selected']))
                 <h3 data-empty-title>{{ Display::dayMonth($selDay) }}, {{ Display::weekday($selDay) }}</h3>
                 <div class="cal-empty">{{ $x('calendar.empty') }}</div>
+                <p class="cal-next" data-empty-next @if (! $nextPanel) hidden @endif>@if ($nextPanel){{ __('public.calendar_next') }} {{ $nextPanel['label'] }} — <a href="{{ $nextPanel['events'][0]['url'] }}">{{ $nextPanel['events'][0]['title'] }}</a>@endif</p>
             </div>
         </div>
     </div>

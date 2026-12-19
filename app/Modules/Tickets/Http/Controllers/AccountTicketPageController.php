@@ -37,6 +37,7 @@ final class AccountTicketPageController
     public function page(Request $request, string $code): Response
     {
         $pdfUrl = null;
+        $refundOrderCode = null;
         $user = $request->user('sanctum');
         if ($user !== null && $user->isActive() && PublicCode::isValid('TK', 10, $code)) {
             $ticket = Ticket::query()->where('public_code', $code)->where('holder_user_id', $user->id)->first();
@@ -44,6 +45,12 @@ final class AccountTicketPageController
                 // Brief K: the on-screen ticket carries its own Download PDF button (Brief J signed
                 // ticket-files link) while the ticket is usable; the anonymous shell never sees it.
                 $order = Order::query()->find($ticket->order_id);
+                // Brief L (TE-03): the ticket page links to the refund request, prefilled with
+                // this order's code. Only the signed-in holder of a paid order ever sees it;
+                // the anonymous shell carries no order code.
+                if ($order !== null && $order->status === Order::STATUS_PAID) {
+                    $refundOrderCode = $order->public_code;
+                }
                 if ($ticket->status === Ticket::STATUS_ISSUED && $order !== null
                     && $order->status === Order::STATUS_PAID && ! EntryPassBuilder::validationClosed($order)) {
                     $pdfUrl = url(URL::temporarySignedRoute('ticket-files.ticket', now()->addHours(2), ['code' => $ticket->public_code], absolute: false));
@@ -62,6 +69,7 @@ final class AccountTicketPageController
             'apiBase' => rtrim(url('/api'), '/'),
             'code' => $code,
             'pdfUrl' => $pdfUrl,
+            'refundOrderCode' => $refundOrderCode,
         ])->withHeaders([
             'Content-Security-Policy' => self::CSP,
             'X-Content-Type-Options' => 'nosniff',

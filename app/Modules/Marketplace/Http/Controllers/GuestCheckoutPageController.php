@@ -81,19 +81,9 @@ final class GuestCheckoutPageController
                     default => ['closed', __('public.state_closed')],
                 };
 
-                // Brief F point 22(c): the per-category max IS the category's own max_per_order,
-                // capped by what is left and by the platform per-order cap — and the page says
-                // which of the three is binding, so the limits are no longer unexplained.
-                $max = 0;
-                $maxReason = null;
-                if ($state === 'on-sale') {
-                    $max = max(0, min($t->max_per_order, $available, $cap));
-                    $maxReason = match (true) {
-                        $available <= $t->max_per_order && $available <= $cap => 'stock',
-                        $cap <= $t->max_per_order => 'order',
-                        default => 'category',
-                    };
-                }
+                // The per-category max is the category's own max_per_order, capped by what
+                // is left and by the platform per-order cap (explained once on the page).
+                $max = $state === 'on-sale' ? max(0, min($t->max_per_order, $available, $cap)) : 0;
 
                 return [
                     'id' => $t->id,
@@ -104,10 +94,10 @@ final class GuestCheckoutPageController
                     'state_label' => $label,
                     'buyable' => $state === 'on-sale',
                     'max' => $max,
-                    'max_reason' => $maxReason,
                     'max_per_order' => (int) $t->max_per_order,
-                    'sold' => (int) $t->sold_quantity,
+                    // Brief L EV-05/CO-08: exact remaining only when low; never a sold count.
                     'remaining' => $available,
+                    'few_left' => $state === 'on-sale' && Display::fewLeft($available, (int) $t->total_quantity),
                 ];
             })->filter(fn (array $t) => $over || in_array($t['state'], ['on-sale', 'sold-out'], true))->values()->all();
 
@@ -118,6 +108,31 @@ final class GuestCheckoutPageController
         $types = array_map(fn (array $t) => $t + ['pickable' => $t['buyable'] && ($t['price_minor'] === 0 || $canPay)], $types);
         $buyable = array_values(array_filter($types, fn (array $t) => $t['buyable']));
         $pickable = array_values(array_filter($types, fn (array $t) => $t['pickable']));
+
+        // Brief L CO-04: the Payment row is always rendered before the submit button, even
+        // with a single gateway (previously only a hidden input). Gateway facts are
+        // truthful only: bKash/Nagad/card wording and the customer-paid gateway charge
+        // are claimed only for a real PayStation offering, and a rate only when
+        // config/tickabo.php carries one. The platform share is never named here.
+        $paystation = null;
+        foreach ($offered as $gateway) {
+            if ($gateway['key'] === 'paystation') {
+                $paystation = $gateway;
+            }
+        }
+        $psConfig = config('tickabo.payments.drivers.paystation');
+        $chargePercent = is_array($psConfig) && is_numeric($psConfig['charge_percent'] ?? null)
+            ? (float) $psConfig['charge_percent'] : null;
+        $paymentInfo = [
+            'gateways' => $offered,
+            'paystation' => $paystation,
+            'customer_pays_charge' => $paystation !== null
+                && (bool) (is_array($psConfig) ? ($psConfig['customer_pays_charge'] ?? true) : true),
+            'charge_rate_text' => $paystation !== null && $chargePercent !== null && $chargePercent > 0
+                ? Display::digits(rtrim(rtrim(number_format($chargePercent, 2, '.', ''), '0'), '.')) : null,
+            'has_paid' => array_filter($pickable, fn (array $t) => $t['price_minor'] > 0) !== [],
+            'all_free' => $pickable !== [] && array_filter($pickable, fn (array $t) => $t['price_minor'] > 0) === [],
+        ];
 
         return $this->page('marketplace.checkout', [
             'title' => __('public.co_title', ['event' => $event->title]),
@@ -143,6 +158,8 @@ final class GuestCheckoutPageController
             // On sale, but this event has no way to take the money: say so instead of "sold out".
             'no_payment' => ! $over && $buyable !== [] && $pickable === [],
             'gateways' => $offered,
+            'payment_info' => $paymentInfo,
+            'order_cap' => $cap,
             'can_pay' => $canPay,
             // §P: a failed payment returns the customer here; only these exact values ever show a notice.
             // H-C1: 'unverified' is a return whose payment could NOT be verified (status re-query

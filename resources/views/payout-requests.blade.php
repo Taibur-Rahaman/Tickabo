@@ -47,7 +47,7 @@
 @endif
 
 <main class="{{ ($console ?? false) ? 'shell-main' : '' }}">
-    <section id="view-login">
+    <section id="view-login" hidden>
         <h2>Sign-in</h2>
         <p class="muted">Sign in with your admin account to see payout requests and record their status.</p>
         <form id="loginForm" class="stack" autocomplete="on">

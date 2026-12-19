@@ -61,8 +61,9 @@ final class CustomerAccount
 
     /**
      * The read-only profile. Name, email, verification state and member-since are exactly what GET /api/auth/me
-     * returns (the same ProfilePresenter). An account has no phone of its own: OD-043 puts the phone on each order
-     * (orders.contact_phone), so the phone shown is the one given at the customer's newest checkout that has one.
+     * returns (the same ProfilePresenter). OD-043 puts a phone on each order (orders.contact_phone),
+     * so the phone shown is the one given at the customer's newest checkout that has one, falling
+     * back to the account's own number from customer sign-up (Brief L Lane A, users.phone).
      *
      * @return array{name: string, email: string, initial: string, verified: bool, member_since: ?string, phone: ?string, orders_count: int, tickets_count: int, payments_failed: int, payments_succeeded: int}
      */
@@ -79,7 +80,8 @@ final class CustomerAccount
             'initial' => self::initial($name !== '' ? $name : (string) $me['email']),
             'verified' => ($me['email_verified_at'] ?? null) !== null,
             'member_since' => ! empty($me['created_at']) ? Carbon::parse($me['created_at'])->setTimezone(self::DISPLAY_TZ)->format('j M Y') : null,
-            'phone' => is_string($phone) && $phone !== '' ? $phone : null,
+            'phone' => is_string($phone) && $phone !== '' ? $phone : (is_string($me['phone'] ?? null) && $me['phone'] !== '' ? $me['phone'] : null),
+            'phone_from_checkout' => is_string($phone) && $phone !== '',
             'orders_count' => Order::query()->where('user_id', $user->id)->count(),
             'tickets_count' => Ticket::query()->where('holder_user_id', $user->id)->count(),
             // Brief F point 21: the customer's own failed/succeeded payment counts (from /api/auth/me's profile).

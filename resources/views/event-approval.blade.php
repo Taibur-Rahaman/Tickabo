@@ -25,7 +25,7 @@
 <div id="banner" class="banner" hidden></div>
 
 <main>
-    <section id="view-login">
+    <section id="view-login" hidden>
         <h2>Sign-in</h2>
         <p class="muted">Sign in with your organizer account to request approval for this event and see its status.</p>
         <form id="loginForm" class="stack" autocomplete="on">

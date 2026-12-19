@@ -89,8 +89,10 @@
                                 <span class="badge badge--{{ $type['badge_class'] }}">{{ $type['badge'] }}</span>
                             @endif
                             <span class="ev-type-price">{{ $type['price_text'] }}</span>
-                            {{-- Brief F point 22(c): sold / remaining counts per category. --}}
-                            <span class="ev-type-counts">{{ __('public.sold_left', ['sold' => \App\Modules\Marketplace\Support\Display::count($type['sold']), 'left' => \App\Modules\Marketplace\Support\Display::count($type['remaining'])]) }}</span>
+                            {{-- Brief L EV-05: no exact sold count in public; remaining only when low. --}}
+                            @if ($type['few_left'])
+                                <span class="ev-type-counts ev-type-counts--few" data-few-left>{{ __('public.only_left', ['left' => \App\Modules\Marketplace\Support\Display::count($type['remaining'])]) }}</span>
+                            @endif
                         </li>
                     @endforeach
                 </ul>

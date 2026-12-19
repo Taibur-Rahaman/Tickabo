@@ -190,33 +190,38 @@ final class BriefFGroupBTest extends TestCase
         $this->assertStringContainsString('<body class="page-checkout">', $checkout);
     }
 
-    public function test_event_page_and_checkout_show_sold_and_remaining_counts(): void
+    public function test_event_page_and_checkout_hide_sold_counts_and_show_remaining_only_when_low(): void
     {
+        // Brief L EV-05 supersedes Brief F point 22(c): no exact sold counts in public,
+        // and an exact remaining count only when stock is low.
         $event = $this->publicEvent([
             ['name' => 'General', 'price_minor' => 50000, 'total' => 100],
             ['name' => 'VIP', 'price_minor' => 250000, 'total' => 50],
         ]);
         TicketType::query()->where('event_id', $event->id)->where('name', 'General')
             ->update(['sold_quantity' => 7]);
+        TicketType::query()->where('event_id', $event->id)->where('name', 'VIP')
+            ->update(['sold_quantity' => 42]);
 
-        $this->get('/events/'.$event->public_code)->assertOk()
-            ->assertSee('7 sold · 93 left')
-            ->assertSee('0 sold · 50 left');
-        $this->get('/events/'.$event->public_code.'/checkout')->assertOk()
-            ->assertSee('7 sold · 93 left')
-            ->assertSee('0 sold · 50 left'); // Brief K: English default
+        foreach (['/events/'.$event->public_code, '/events/'.$event->public_code.'/checkout'] as $url) {
+            $html = $this->get($url)->assertOk()->getContent();
+            $this->assertStringNotContainsString('7 sold', $html, $url);
+            $this->assertStringNotContainsString('93 left', $html, $url);
+            $this->assertStringContainsString('Only 8 left', $html, $url);
+        }
     }
 
-    public function test_checkout_max_limit_names_the_binding_reason(): void
+    public function test_checkout_cap_is_explained_once_and_low_stock_shows_only_left(): void
     {
-        // Category limit binds: max_per_order 4, plenty left, platform cap 10.
+        // Brief L CO-08 supersedes the per-type cap hints: one cap line for the page,
+        // and a per-type line only for low stock. The stepper max still binds.
         $byCategory = $this->publicEvent([['name' => 'General', 'price_minor' => 50000, 'max_per_order' => 4]]);
-        $this->get('/events/'.$byCategory->public_code.'/checkout')->assertOk()
-            ->assertSee('At most 4 per order (this category’s limit)');
-        // Stock binds: only 3 left, category limit 10.
+        $html = $this->get('/events/'.$byCategory->public_code.'/checkout')->assertOk()->getContent();
+        $this->assertSame(1, substr_count($html, 'One order can hold up to 10 tickets'));
+        $this->assertStringContainsString('data-max="4"', $html);
         $byStock = $this->publicEvent([['name' => 'General', 'price_minor' => 50000, 'total' => 3, 'max_per_order' => 10]]);
         $this->get('/events/'.$byStock->public_code.'/checkout')->assertOk()
-            ->assertSee('Only 3 left, so at most 3 per order');
+            ->assertSee('Only 3 left');
     }
 
     public function test_checkout_shows_a_per_line_breakdown_not_just_a_total(): void
@@ -226,7 +231,7 @@ final class BriefFGroupBTest extends TestCase
         $this->assertStringContainsString('id="co-breakdown"', $html);
         $this->assertStringContainsString('id="co-lines"', $html);
         $this->assertStringContainsString('id="co-subtotal"', $html);
-        $this->assertStringContainsString('Nothing extra to pay beyond this.', $html);
+        $this->assertStringContainsString('No tickets picked yet', $html); // Brief L CO-09 server-rendered empty state
         $this->assertStringContainsString('id="co-total"', $html);
 
         $js = file_get_contents(public_path('marketplace-assets/guest.js'));

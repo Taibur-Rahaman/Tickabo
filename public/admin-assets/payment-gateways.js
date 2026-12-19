@@ -248,7 +248,15 @@
         signedOut(TickaboSession.refusal(401));
     }
 
+    // Brief L (AD-02): no valid token (first visit, logout, expired) goes to the unified
+    // /login instead of the embedded form; a wrong-role refusal message keeps the
+    // shell so the account sees why. next= returns here after sign-in.
+    function redirectToLogin() {
+        location.replace('/login?next=' + encodeURIComponent(location.pathname));
+    }
+
     function signedOut(msg) {
+        if (!msg || (typeof TickaboSession !== 'undefined' && msg === TickaboSession.refusal(401))) return redirectToLogin();
         S.token = null;
         S.current = null;
         $('view-login').hidden = false;

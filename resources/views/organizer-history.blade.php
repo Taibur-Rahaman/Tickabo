@@ -29,7 +29,7 @@
 <div id="banner" class="banner" role="status" aria-live="polite" hidden></div>
 
 <main class="shell-main">
-    <section id="view-login">
+    <section id="view-login" hidden>
         <h2>Organizer sign-in</h2>
         <p class="muted">Sign in with your organizer account to see what happened on your events.</p>
         <form id="loginForm" class="stack" autocomplete="on">

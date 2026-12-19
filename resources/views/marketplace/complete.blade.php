@@ -30,6 +30,7 @@
             <p class="co-note" id="oc-note" hidden></p>
             <p class="co-alert" id="oc-alert" role="alert" hidden></p>
             <noscript><p class="co-alert">This page needs JavaScript to show your tickets. Your ticket email has the PDFs attached.</p></noscript>
+            <p class="co-note"><a href="/account#tickets">{{ __('public.oc_account') }}</a> · <a href="/tickets/lookup">{{ __('public.oc_lookup') }}</a></p>
         </section>
     </div>
 </main>

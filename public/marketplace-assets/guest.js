@@ -127,6 +127,13 @@
                 li.appendChild(label); li.appendChild(amount);
                 linesEl.appendChild(li);
             });
+            if (!linesEl.children.length) {
+                // Brief L CO-09: keep the server-rendered empty state when nothing is picked.
+                var empty = document.createElement('li');
+                empty.className = 'co-line co-line--empty'; empty.id = 'co-empty';
+                empty.textContent = t('No tickets picked yet', 'এখনো কোনো টিকিট বাছা হয়নি');
+                linesEl.appendChild(empty);
+            }
             if (subtotalEl) subtotalEl.textContent = taka(total);
             return total;
         }
@@ -146,6 +153,15 @@
             renderBreakdown();
             totalEl.textContent = taka(total);
             submit.disabled = busy || !any;
+            // Brief L FB-03/FB-04: a free picked order gets tickets; anything paid
+            // continues to payment. Labels come from the server-rendered button.
+            if (!busy) {
+                var paidPicked = rows.some(function (row) { return count(row) > 0 && (parseInt(row.getAttribute('data-price'), 10) || 0) > 0; });
+                var anyPaidType = rows.some(function (row) { return (parseInt(row.getAttribute('data-price'), 10) || 0) > 0; });
+                submit.textContent = (paidPicked || (!any && anyPaidType))
+                    ? (submit.getAttribute('data-label-pay') || t('Continue to payment', 'পেমেন্টে যান'))
+                    : (submit.getAttribute('data-label-free') || t('Get tickets', 'টিকিট নিন'));
+            }
         }
 
         rows.forEach(function (row) {
@@ -242,7 +258,7 @@
             }).catch(function () {
                 show(alertBox, t('No connection. Check your internet and press again: the same order will not be created twice.', 'সংযোগ পাওয়া যায়নি। ইন্টারনেট দেখে আবার চাপ দিন: একই অর্ডার দুবার হবে না।'));
             }).then(function () {
-                busy = false; submit.textContent = t('Book tickets', 'টিকিট কিনুন'); refresh();
+                busy = false; refresh(); // refresh() restores the Continue/Get label
             });
         });
     }

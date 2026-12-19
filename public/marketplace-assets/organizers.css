@@ -212,3 +212,14 @@
     .demo-ticket, .demo-ticket.is-used { transform: none; }
     .demo-ticket.is-used .demo-stamp { transform: translate(-50%, -50%); }
 }
+
+/* ==== Brief L Lane B ==== */
+/* OL-06: every anchored section clears the sticky header. */
+section[id] { scroll-margin-top: 88px; }
+/* OL-07: the tilted/stamped demo ticket must not push the page sideways on phones. */
+@media (max-width: 719px) {
+    .ohero, .demo { overflow-x: clip; }
+    .demo, .demo-ticket { min-width: 0; max-width: 100%; }
+}
+/* G-10: unified input style. */
+.join-form input { background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; }

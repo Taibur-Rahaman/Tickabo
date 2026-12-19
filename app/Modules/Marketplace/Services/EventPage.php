@@ -54,9 +54,14 @@ final class EventPage
         // A started event with a known end still ahead is running, not over; say so instead of "ended".
         $running = $ended && $ends !== null && $ends->gt($now);
 
+        // Brief L EV-05/HP-16: low buyable stock reads "Few left", not green availability.
+        $fewLeft = $state === HomeEventCards::STATE_ON_SALE && Display::fewLeft(
+            (int) $rows->where('state', HomeEventCards::STATE_ON_SALE)->sum('remaining'),
+            (int) $rows->where('state', HomeEventCards::STATE_ON_SALE)->sum('total'),
+        );
         [$stateLabel, $stateClass, $note] = match ($state) {
             self::STATE_ENDED => [$running ? __('public.state_started') : __('public.state_ended'), 'ended', __('public.note_ended')],
-            HomeEventCards::STATE_ON_SALE => [__('public.state_on_sale'), 'on-sale', null],
+            HomeEventCards::STATE_ON_SALE => $fewLeft ? [__('public.few_left'), 'few-left', null] : [__('public.state_on_sale'), 'on-sale', null],
             HomeEventCards::STATE_SOLD_OUT => [__('public.state_sold_out'), 'sold-out', __('public.note_sold_out')],
             HomeEventCards::STATE_OPENS_LATER => [__('public.state_opens', ['date' => Display::dayMonth($opensAt)]), 'later',
                 __('public.note_opens', ['date' => Display::dayMonth($opensAt), 'time' => Display::time($opensAt)])],
@@ -89,7 +94,7 @@ final class EventPage
             'state_label' => $stateLabel,
             'state_class' => $stateClass,
             'note' => $note,
-            'types' => $visible->map(fn (array $r) => array_diff_key($r, ['opens_at' => null]))->all(),
+            'types' => $visible->map(fn (array $r) => array_diff_key($r, ['opens_at' => null, 'total' => null]))->all(),
             'buyable' => $state === HomeEventCards::STATE_ON_SALE,
             // The checkout page is Task 28's (GET /events/{public_code}/checkout). This page only links to it.
             'checkout_url' => url('/events/'.$event->public_code.'/checkout'),
@@ -128,9 +133,10 @@ final class EventPage
             'badge' => $badge,
             'badge_class' => $badgeClass,
             'muted' => ! $ended && $state !== HomeEventCards::STATE_ON_SALE,
-            // Brief F point 22(c): sold / remaining counts, read fresh from the counters.
-            'sold' => (int) $t->sold_quantity,
+            // Brief L EV-05: no exact sold count is public. Remaining is shown only when low.
             'remaining' => $t->available(),
+            'total' => (int) $t->total_quantity,
+            'few_left' => $state === HomeEventCards::STATE_ON_SALE && Display::fewLeft($t->available(), (int) $t->total_quantity),
         ];
     }
 

@@ -497,3 +497,11 @@ html[data-auth-ready] .header-actions [data-auth-out] > a { opacity: 1; animatio
 .cal-right { display: flex; flex-direction: column; }
 .cal-empty { margin: auto 0; padding: 28px 18px; }
 .news-form .btn { gap: 7px; padding: 8px 16px; font-size: 14px; }
+
+/* ==== Brief L Lane B ==== */
+/* G-13: home logo tagline on one line, hidden below 1024px. */
+.logo small { white-space: nowrap; }
+@media (max-width: 1023px) { .logo small { display: none; } }
+/* G-10: unified input style for the account forms. */
+.up-login input, .up-pick input, .up-pick select { background: var(--surface);
+    border: 1px solid var(--line-2); border-radius: 8px; min-height: 44px; }

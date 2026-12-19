@@ -231,3 +231,17 @@ code.mono { display: block; word-break: break-all; font-size: .78rem; line-heigh
     .flash-word span, .flash-sub { opacity: 1; transform: none; }
     .btn { transition: none; }
 }
+
+/* ==== Brief L Lane B ==== */
+/* G-10: unified input style (was pale --fill, transparent border, 12px). */
+.input { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; min-height: 48px; }
+/* SC-03: desktop shows a centred card instead of a 520px column lost in empty
+   space. (The side note/QR needs markup — not in this CSS-only lane.) */
+@media (min-width: 768px) {
+    main { max-width: 560px; margin: 24px auto; padding: 24px;
+        background: var(--surface); border: 1px solid var(--line);
+        border-radius: 20px; box-shadow: var(--shadow); }
+    .bar { max-width: 560px; margin: 16px auto 0; top: 16px;
+        border-width: 1px; border-radius: 16px; }
+    .banner { max-width: 560px; }
+}

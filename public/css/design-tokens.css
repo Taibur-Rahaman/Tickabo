@@ -16,6 +16,13 @@
   --color-background: var(--tk-bg, #F8FAFC);
   --color-surface: var(--tk-surface, #FFFFFF);
   --color-border: #E4E7EC;
+  /* Brief L G-02 aliases (same values as site.css :root) */
+  --rule: #E4E7EC;
+  --danger: #D92D20;
+  --c-teal-tint: var(--tk-accent-soft, #F4F3FF);
+  --lift: 0 1px 2px rgba(16, 24, 40, .06), 0 4px 12px rgba(16, 24, 40, .06);
+  --t-lg: 1.1875rem;
+  --t-xl: 1.5rem;
   --color-text-muted: #667085;
 
   /* Semantic (tokens.md §1) — unchanged, never re-tinted purple */

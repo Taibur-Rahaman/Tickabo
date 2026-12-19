@@ -117,17 +117,25 @@ final class Display
         return ($minor < 0 ? '-' : '').'৳'.self::digits($s);
     }
 
+    /**
+     * Brief L (EV-05/HP-16): stock is "low" only when a small absolute number remains or
+     * only a small share of the original quantity is left. Public pages show an exact
+     * remaining count only in this state, and never a sold count.
+     */
+    public static function fewLeft(int $remaining, int $total): bool
+    {
+        return $remaining > 0 && ($remaining <= 20 || ($total > 0 && $remaining * 10 <= $total));
+    }
+
     /** "৩টি" / "3" — the bare count; the word after it comes from the caller (or use countEvents). */
     public static function count(int $n): string
     {
         return self::isBengali() ? self::digits($n).'টি' : (string) $n;
     }
 
-    /** "৩টি ইভেন্ট" / "3 events" (singular "1 event" in English). */
+    /** "৩টি ইভেন্ট" / "1 event" / "3 events" — plural form from lang (public.events_count). */
     public static function countEvents(int $n): string
     {
-        return self::isBengali()
-            ? self::count($n).' ইভেন্ট'
-            : $n.' '.($n === 1 ? 'event' : 'events');
+        return trans_choice('public.events_count', $n, ['count' => self::digits($n)]);
     }
 }

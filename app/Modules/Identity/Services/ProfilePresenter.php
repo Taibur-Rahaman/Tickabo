@@ -44,6 +44,9 @@ final class ProfilePresenter
             // email_verified_at above: a model that was never re-read from the database does not
             // carry the key, and strict mode throws on $user->locale for it.
             'locale' => $user->getAttributes()['locale'] ?? 'en',
+            // Brief L Lane A: the account's own phone from customer sign-up (null for
+            // older/organizer accounts). Raw attributes, like locale above.
+            'phone' => ($phone = $user->getAttributes()['phone'] ?? null) !== '' ? $phone : null,
             'roles' => $assignments->map(fn (UserRoleAssignment $a) => [
                 'role' => $a->role->key,
                 'scope_type' => $a->scope_type,

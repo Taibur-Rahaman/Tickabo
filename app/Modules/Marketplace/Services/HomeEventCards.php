@@ -5,6 +5,7 @@ namespace App\Modules\Marketplace\Services;
 use App\Modules\Events\Models\Event;
 use App\Modules\Inventory\Models\TicketType;
 use App\Modules\Marketplace\Artwork\ArtworkStore;
+use App\Modules\Marketplace\Support\Display;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 
@@ -96,6 +97,12 @@ final class HomeEventCards
             'starts' => $starts,
             'ends' => $event->ends_at ? CarbonImmutable::instance($event->ends_at)->setTimezone($tz) : null,
             'state' => $state,
+            // Brief L HP-16: amber "Few left" instead of green "Tickets available" when the
+            // buyable stock is low. Only the flag leaves here, never an exact public count.
+            'few_left' => $state === self::STATE_ON_SALE && Display::fewLeft(
+                (int) $buyableNow->sum(fn (TicketType $t) => $t->available()),
+                (int) $buyableNow->sum('total_quantity'),
+            ),
             'opens_at' => $opensAt,
             'price_from' => $priceFrom === null ? null : (int) $priceFrom,
             'sample' => false,

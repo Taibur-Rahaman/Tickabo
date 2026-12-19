@@ -67,7 +67,7 @@
 
             <p class="tk-login-foot">
                 {{ $bn ? 'Tickabo-তে নতুন?' : 'New to Tickabo?' }}
-                <a href="/account">{{ $bn ? 'অ্যাকাউন্ট খুলুন' : 'Create an account' }}</a>
+                <a href="/signup">{{ $bn ? 'অ্যাকাউন্ট খুলুন' : 'Create an account' }}</a>
             </p>
             <p class="tk-login-foot tk-login-foot--sub">
                 {{ $bn ? 'আয়োজক?' : 'Organizer?' }}

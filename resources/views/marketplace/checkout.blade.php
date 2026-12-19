@@ -86,6 +86,8 @@
                     @if (($checkout_error ?? null) !== null)
                         <p class="co-alert" role="alert">{{ $checkout_error }}</p>
                     @endif
+                    {{-- Brief L FB-03: the buyer sees there is a payment step after details. --}}
+                    <p class="co-hint co-steps" aria-label="{{ __('public.co_steps_label') }}"><span>{{ __('public.co_step_tickets') }}</span> → <span>{{ __('public.co_step_details') }}</span> → <span>{{ __('public.co_step_payment') }}</span></p>
                     <h2>{{ __('public.co_pick') }}</h2>
                     <ul class="co-types">
                         @foreach ($types as $type)
@@ -94,18 +96,14 @@
                                 <div class="co-type-info">
                                     <p class="co-type-name">{{ $type['name'] }}</p>
                                     <p class="price">{{ $type['price_text'] }}</p>
-                                    {{-- Brief F point 22(c): sold / remaining counts per category. --}}
-                                    <p class="co-hint">{{ __('public.sold_left', ['sold' => \App\Modules\Marketplace\Support\Display::count($type['sold']), 'left' => \App\Modules\Marketplace\Support\Display::count($type['remaining'])]) }}</p>
+                                    {{-- Brief L CO-08/EV-05: one hint line per type, and an exact
+                                         remaining count only when stock is low. No sold counts. --}}
                                     @if (! $type['buyable'])
                                         <p class="badge badge--{{ $type['state'] }}">{{ $type['state_label'] }}</p>
                                     @elseif (! $type['pickable'])
                                         <p class="co-hint">{{ __('public.co_no_online_payment') }}</p>
-                                    @elseif ($type['max_reason'] === 'stock')
-                                        <p class="co-hint">{{ __('public.co_max_stock', ['left' => \App\Modules\Marketplace\Support\Display::count($type['remaining']), 'max' => \App\Modules\Marketplace\Support\Display::count($type['max'])]) }}</p>
-                                    @elseif ($type['max_reason'] === 'order')
-                                        <p class="co-hint">{{ __('public.co_max_order', ['max' => \App\Modules\Marketplace\Support\Display::count($type['max'])]) }}</p>
-                                    @else
-                                        <p class="co-hint">{{ __('public.co_max_category', ['max' => \App\Modules\Marketplace\Support\Display::count($type['max'])]) }}</p>
+                                    @elseif ($type['few_left'])
+                                        <p class="co-hint co-hint--few" data-few-left>{{ __('public.only_left', ['left' => \App\Modules\Marketplace\Support\Display::count($type['remaining'])]) }}</p>
                                     @endif
                                 </div>
                                 @if ($type['pickable'])
@@ -119,30 +117,17 @@
                             </li>
                         @endforeach
                     </ul>
+                    {{-- Brief L CO-08: the per-order cap is explained once, not per type. --}}
+                    <p class="co-hint">{{ __('public.co_cap_once', ['max' => \App\Modules\Marketplace\Support\Display::count($order_cap)]) }}</p>
 
-                    {{-- Brief F point 22(c): a breakdown, not just a total — one line per picked
-                         category, then the total. The total is the ticket total: nothing is added
-                         on top of it here. --}}
+                    {{-- A breakdown, not just a total: one line per picked category, then the
+                         ticket total. Brief L CO-09: the empty state is server-rendered, so it
+                         shows even before (or without) guest.js. --}}
                     <div class="co-breakdown" id="co-breakdown" aria-live="polite">
-                        <ul class="co-lines" id="co-lines"></ul>
+                        <ul class="co-lines" id="co-lines"><li class="co-line co-line--empty" id="co-empty">{{ __('public.co_no_tickets_picked') }}</li></ul>
                         <p class="co-subtotal">{{ __('public.co_ticket_price') }} <strong id="co-subtotal">৳{{ \App\Modules\Marketplace\Support\Display::digits(0) }}</strong></p>
-                        <p class="co-hint">{{ __('public.co_nothing_extra') }}</p>
                     </div>
                     <p class="co-total">{{ __('public.co_total') }} <strong id="co-total" aria-live="polite">৳{{ \App\Modules\Marketplace\Support\Display::digits(0) }}</strong></p>
-
-                    @if (count($gateways) > 1)
-                        <fieldset class="co-pay" id="co-gateways">
-                            <legend>{{ __('public.co_gateway') }}</legend>
-                            @foreach ($gateways as $gi => $gateway)
-                                <label class="co-choice">
-                                    <input type="radio" name="gateway" value="{{ $gateway['key'] }}" @checked($gi === 0)>
-                                    <span>{{ $gateway['name'] }}</span>
-                                </label>
-                            @endforeach
-                        </fieldset>
-                    @elseif (count($gateways) === 1)
-                        <input type="hidden" name="gateway" value="{{ $gateways[0]['key'] }}">
-                    @endif
 
                     <h2>{{ __('public.co_your_details') }}</h2>
                     <p class="co-lede">{{ __('public.co_details_lede') }}</p>
@@ -159,10 +144,47 @@
                         <span class="co-error" data-error="buyer.email" hidden></span>
                     </label>
 
+                    {{-- Brief L CO-04: a Payment row always shows before the submit button,
+                         even with one gateway. Method/charge wording is claimed only for a
+                         real PayStation offering (see the controller); a free-only order
+                         says so by having no payment row content beyond the refund line. --}}
+                    @if ($payment_info['has_paid'])
+                        <section class="co-pay" id="co-payment" aria-labelledby="co-payment-title">
+                            <h2 id="co-payment-title">{{ __('public.co_payment') }}</h2>
+                            @if (count($gateways) > 1)
+                                <fieldset class="co-pay" id="co-gateways">
+                                    <legend>{{ __('public.co_gateway') }}</legend>
+                                    @foreach ($gateways as $gi => $gateway)
+                                        <label class="co-choice">
+                                            <input type="radio" name="gateway" value="{{ $gateway['key'] }}" @checked($gi === 0)>
+                                            <span>{{ $gateway['name'] }}</span>
+                                        </label>
+                                    @endforeach
+                                </fieldset>
+                            @elseif (count($gateways) === 1)
+                                <input type="hidden" name="gateway" value="{{ $gateways[0]['key'] }}">
+                            @endif
+                            @if ($payment_info['paystation'])
+                                <p class="co-hint">{{ __('public.co_payment_methods', ['gateway' => $payment_info['paystation']['name']]) }}</p>
+                                <p class="co-hint">{{ __('public.co_payment_secure', ['gateway' => $payment_info['paystation']['name']]) }}</p>
+                                @if ($payment_info['customer_pays_charge'])
+                                    <p class="co-hint">{{ __('public.co_payment_charge', ['gateway' => $payment_info['paystation']['name']]) }}@if ($payment_info['charge_rate_text']) {{ __('public.co_payment_charge_rate', ['rate' => $payment_info['charge_rate_text']]) }}@endif</p>
+                                @endif
+                            @elseif (count($gateways) === 1)
+                                <p class="co-hint">{{ __('public.co_payment_gateway', ['gateway' => $gateways[0]['name']]) }}</p>
+                            @else
+                                <p class="co-hint">{{ __('public.co_payment_generic') }}</p>
+                            @endif
+                        </section>
+                    @endif
+                    <p class="co-note">{{ __('public.co_refund_line') }} <a href="/refund-request">{{ __('public.co_refund_link') }}</a></p>
+
                     <p class="co-alert" id="co-alert" role="alert" hidden></p>
                     {{-- Not disabled in the HTML: guest.js disables it until a quantity is picked, but a
                          buyer whose script never loaded must still be able to submit (server validates). --}}
-                    <button class="btn btn--primary co-submit" id="co-submit" type="submit">{{ __('public.buy') }}</button>
+                    <button class="btn btn--primary co-submit" id="co-submit" type="submit"
+                            data-label-pay="{{ __('public.co_continue_payment') }}"
+                            data-label-free="{{ __('public.co_get_tickets') }}">{{ $payment_info['all_free'] ? __('public.co_get_tickets') : __('public.co_continue_payment') }}</button>
                     <noscript><p class="co-note">{{ __('public.co_noscript') }}</p></noscript>
                     <p class="co-note">{{ __('public.co_bought_before') }} <a href="{{ $lookupUrl }}">{{ __('public.co_find_tickets') }}</a></p>
                 </form>

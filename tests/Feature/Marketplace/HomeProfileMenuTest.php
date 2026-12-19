@@ -76,7 +76,7 @@ class HomeProfileMenuTest extends TestCase
         $this->assertDoesNotMatchRegularExpression('#href="/(organizer|scanner|refund-requests|payout-requests)(?:/|")#', $html, 'no panel URL');
         // The signed-out header is what it was: log in + create account (in a layout-neutral wrapper).
         $this->assertStringContainsString('<a class="btn btn-ghost hide-sm" href="/login">লগইন</a>', $html); // Brief K unified login
-        $this->assertStringContainsString('<a class="btn btn-purple" href="/organizers">অ্যাকাউন্ট তৈরি</a>', $html);
+        $this->assertStringContainsString('<a class="btn btn-purple" href="/signup">অ্যাকাউন্ট তৈরি</a>', $html);
         $this->assertSame(2, substr_count($html, 'data-auth-out'), 'header + phone menu');
 
         // Wiring: the shared session script runs first, the menu comes from /account/menu in the page language.
