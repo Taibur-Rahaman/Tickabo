@@ -50,6 +50,15 @@
     --cta: var(--tk-accent, #6941C6);
     --on-cta: var(--tk-on-accent, #FFFFFF);
     --focus: var(--tk-accent, #6941C6);
+    /* Brief L G-02: tokens guest.css/site.css use on checkout/lookup/complete/event/list.
+       They previously existed only under .page-event or in organizers.css, so on
+       body.page-checkout every border/shadow/colour using them was dropped. */
+    --brand: var(--tk-primary, #101828);
+    --rule: #E4E7EC;
+    --danger: #D92D20;
+    --c-teal-tint: var(--tk-accent-soft, #F4F3FF);
+    --lift: 0 1px 2px rgba(16, 24, 40, .06), 0 4px 12px rgba(16, 24, 40, .06);
+    --ease-spring: cubic-bezier(.34, 1.56, .64, 1);
 
     --f-text: "Hind Siliguri", system-ui, sans-serif;
     --f-display: "Hind Siliguri", system-ui, sans-serif; /* Brief E §2: the home page heading font */
@@ -57,6 +66,8 @@
     --t-xs: .8125rem;
     --t-sm: .9375rem;
     --t-md: 1.0625rem;
+    --t-lg: 1.1875rem;
+    --t-xl: 1.5rem;
     --t-h2: clamp(1.75rem, 4vw, 2.5rem);
     --t-hero: clamp(2.75rem, 9vw, 5.5rem);
 
@@ -449,3 +460,33 @@ body.page-home, body.page-event, body.page-checkout { display: flex; flex-direct
 .foot-links a { color: #D0D5DD; }
 .foot-links a:hover { color: #fff; }
 .foot-small { color: #98A2B3; }
+
+/* ==== Brief L Lane B (CSS/global UI) ==== */
+/* G-05 safety net only (the header rules below are the actual fix). */
+html, body { overflow-x: clip; }
+/* G-08: sticky footer on every layout page (lookup/complete/organizers/list included,
+   not just home/event/checkout as in Brief K). */
+body { min-height: 100dvh; display: flex; flex-direction: column; }
+body > main { flex: 1 0 auto; width: 100%; }
+.foot { margin-top: auto; }
+/* G-05: phone header. Brand + view-tickets + language + log in measured 474px at 390px.
+   Below 720px the view-tickets pill (a plain /#events anchor, also in the footer) is
+   hidden; language switch and Log in stay. Wrap is the fallback, never sideways scroll. */
+.nav-in { flex-wrap: wrap; }
+@media (max-width: 719px) {
+    .nav-in { gap: var(--s-2); padding-inline: var(--s-3); }
+    .nav-in > .btn--black { display: none; }
+    .nav-in > .btn { padding-inline: 10px; }
+    .nav-in .brand { min-width: 0; }
+}
+/* EV-02: hero aligned with the .wrap.ev-grid content box (1200px, s-4 gutters). */
+.ev-hero { width: calc(100% - 2 * var(--s-4)); max-width: calc(1200px - 2 * var(--s-4));
+    margin: 0 auto var(--s-6); }
+/* OL-06 safety: anchored sections clear the sticky header (organizers already 84px). */
+section[id] { scroll-margin-top: 88px; }
+/* G-10: one input style — white, 1px border, 8px radius, 44-48px. */
+.find input, .org-signup input { background: var(--surface); border: 1px solid var(--rule);
+    border-radius: 8px; min-height: 48px; }
+/* Brief L HP-16/EV-05 few-left amber hooks */
+.badge--few-left,.pill--few-left{background:#FFFAEB;color:#B54708}
+.co-hint--few,.ev-type-counts--few{color:#B54708;font-weight:600}

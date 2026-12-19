@@ -1,0 +1,18 @@
+/* Brief L Lane A: customer sign-up page only. The unified-login card caps its height
+   for a two-field form; the four-field sign-up form needs the cap lifted and tighter
+   spacing so nothing is clipped. Loaded after tickabo-ui.css on /signup only. */
+.tk-signup-card { max-height: none; }
+.tk-signup-formcol { padding: 48px 64px; }
+.tk-signup-title { font-size: 44px; }
+.tk-signup-form { margin-top: 32px; gap: 18px; }
+.tk-signup-hint { margin: 0; font-size: 13px; color: #52525B; }
+.tk-signup-error { margin: 0; font-size: 14px; color: #D92D20; }
+.tk-signup-error[hidden] { display: none; }
+@media (max-width: 1024px) {
+    .tk-signup-formcol { padding: 36px 40px; }
+    .tk-signup-title { font-size: 36px; }
+}
+@media (max-width: 720px) {
+    .tk-signup-formcol { padding: 24px; }
+    .tk-signup-title { font-size: 32px; }
+}

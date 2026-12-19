@@ -483,7 +483,7 @@ class PanelNavigationTest extends TestCase
 
         $html = $this->page(self::HISTORY, null, $token)->assertOk()->getContent();
         $this->assertNoNav($html, 'after sign-out');
-        $this->assertMatchesRegularExpression('#<section id="view-login">#', $html, 'back at the panel sign-in form');
+        $this->assertMatchesRegularExpression('#<section id="view-login" hidden>#', $html, 'back at the panel sign-in form');
         $this->assertStringContainsString('id="loginForm"', $html);
         $this->app['auth']->forgetGuards();
         $this->withToken($token)->getJson('/api/auth/me')->assertUnauthorized();

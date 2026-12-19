@@ -42,7 +42,7 @@
         <p class="muted small"><a href="/reset-password">Forgot your password?</a></p>
     </section>
     <section id="view-ticket" data-panel-part hidden>@if($signedIn)
-        <p class="order-actions"><a href="/account#tickets">← My tickets</a>@if(!empty($pdfUrl)) <a id="ticketPdfBtn" class="btn primary" href="{{ $pdfUrl }}" download>Download PDF</a>@endif</p>
+        <p class="order-actions"><a href="/account#tickets">← My tickets</a>@if(!empty($pdfUrl)) <a id="ticketPdfBtn" class="btn primary" href="{{ $pdfUrl }}" download>Download PDF</a>@endif @if(!empty($refundOrderCode))<a href="/refund-request?order={{ $refundOrderCode }}">Request a refund</a>@endif</p>
         <iframe id="ticketFrame" sandbox="" title="Your ticket" style="width:100%;min-height:680px;border:0;"></iframe>
     @endif
     </section>

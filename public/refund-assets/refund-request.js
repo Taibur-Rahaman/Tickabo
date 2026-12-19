@@ -25,6 +25,10 @@
 
     const form = $('refundForm');
     if (!form) return;
+    // Brief L (TE-03): account/ticket refund links arrive as /refund-request?order=OR-…;
+    // prefill only a well-shaped order code, never arbitrary query text.
+    const prefill = new URLSearchParams(location.search).get('order') || '';
+    if (/^OR-[A-Z0-9]{10}$/.test(prefill)) $('fOrder').value = prefill;
     form.addEventListener('submit', async (e) => {
         e.preventDefault();
         banner('');

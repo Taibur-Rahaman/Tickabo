@@ -101,6 +101,24 @@
                     empty.hidden = found;
                     if (!found) {
                         $('[data-empty-title]', empty).textContent = (b.getAttribute('data-day-label') || '').split(':')[0];
+                        /* Brief L (HP-08): name the next day that has an event, instead of a blank panel. */
+                        var nextLine = $('[data-empty-next]', empty);
+                        if (nextLine) {
+                            var nextPanel = $$('[data-panel]', cal).find(function (p) { return p.getAttribute('data-panel') > key; });
+                            var link = nextPanel ? $('.card-link', nextPanel) : null;
+                            var head = nextPanel ? $('h3', nextPanel) : null;
+                            nextLine.textContent = '';
+                            if (nextPanel && link) {
+                                nextLine.appendChild(document.createTextNode((empty.getAttribute('data-next-prefix') || 'Next:') + ' ' + (head ? head.textContent.trim() : '') + ' — '));
+                                var a = document.createElement('a');
+                                a.href = link.getAttribute('href');
+                                a.textContent = link.textContent;
+                                nextLine.appendChild(a);
+                                nextLine.hidden = false;
+                            } else {
+                                nextLine.hidden = true;
+                            }
+                        }
                     }
                 }
             });

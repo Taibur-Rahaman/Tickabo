@@ -69,7 +69,7 @@ class CustomerAccountPageTest extends TestCase
         $this->assertStringContainsString('Sign in to see your orders', $html);
         // Portal QA #14: the shell links out to password reset and to account creation.
         $this->assertStringContainsString('href="/reset-password"', $html);
-        $this->assertStringContainsString('href="/organizers"', $html);
+        $this->assertStringContainsString('href="/signup"', $html);
         $this->assertStringNotContainsString($this->orderOld->public_code, $html);
         $this->assertStringNotContainsString($this->orderNew->public_code, $html);
         $this->assertStringNotContainsString($this->ticketOld->public_code, $html);

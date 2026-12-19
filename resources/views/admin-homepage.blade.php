@@ -29,7 +29,7 @@
 <div id="banner" class="banner" role="status" aria-live="polite" hidden></div>
 
 <main class="shell-main">
-    <section id="view-login">
+    <section id="view-login" hidden>
         <h2>Admin sign-in</h2>
         <p class="muted">Sign in with a Super Admin account, or an admin account that has the home page grant.</p>
         <form id="loginForm" class="stack" autocomplete="on">

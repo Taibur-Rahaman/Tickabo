@@ -89,7 +89,10 @@ final class HomePage
         // Phase 4 language: the state labels are prose, so they follow the locale. The production
         // home page picks its badges from the admin-editable texts instead; these labels serve the
         // demo view and /events, which both force the Bengali locale until they are translated.
-        [$stateLabel, $stateClass] = app()->getLocale() === 'bn' ? match ($card['state']) {
+        $fewLeft = $card['state'] === HomeEventCards::STATE_ON_SALE && ! empty($card['few_left']);
+        [$stateLabel, $stateClass] = $fewLeft
+            ? [__('public.few_left'), 'few-left']
+            : (app()->getLocale() === 'bn' ? match ($card['state']) {
             HomeEventCards::STATE_ON_SALE => ['টিকিট পাওয়া যাচ্ছে', 'on-sale'],
             HomeEventCards::STATE_SOLD_OUT => ['সব টিকিট শেষ', 'sold-out'],
             HomeEventCards::STATE_OPENS_LATER => ['বিক্রি শুরু '.Display::dayMonth($card['opens_at']), 'later'],
@@ -101,7 +104,7 @@ final class HomePage
             HomeEventCards::STATE_OPENS_LATER => ['Sale starts '.Display::dayMonth($card['opens_at']), 'later'],
             HomeEventCards::STATE_CLOSED => ['Sale closed', 'closed'],
             default => ['Tickets coming soon', 'closed'],
-        };
+        });
 
         // The link a buyer comes back to from their calendar. Samples point back at the preview itself.
         // Real events point at guest checkout (Task 28 route): a calendar return goes straight to purchase.
@@ -131,6 +134,7 @@ final class HomePage
                 default => app()->getLocale() === 'bn' ? 'শুরু '.Display::taka($price).' থেকে' : 'From '.Display::taka($price),
             },
             'state' => $card['state'],
+            'few_left' => $fewLeft,
             'state_label' => $stateLabel,
             'state_class' => $stateClass,
             'buyable' => $card['state'] === HomeEventCards::STATE_ON_SALE,

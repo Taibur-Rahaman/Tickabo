@@ -33,7 +33,7 @@
 <div id="banner" class="banner" hidden></div>
 
 <main>
-    <section id="view-login">
+    <section id="view-login" hidden>
         <h2>Super Admin sign-in</h2>
         <p class="muted">Only a Super Admin can see or change payment gateways.</p>
         <form id="loginForm" class="stack" autocomplete="on">

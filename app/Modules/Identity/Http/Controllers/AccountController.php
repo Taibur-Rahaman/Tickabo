@@ -14,7 +14,9 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
+use App\Support\BdMobile;
 use Illuminate\Validation\Rules\Password;
+use Illuminate\Validation\ValidationException;
 use Laravel\Sanctum\PersonalAccessToken;
 use Throwable;
 
@@ -27,11 +29,14 @@ final class AccountController
     public function __construct(private readonly AuditLogger $audit, private readonly ProfilePresenter $profiles) {}
 
     /**
-     * Customer self-registration. Only name/email/password are read, plus one optional flag:
-     * `organizer_signup` (sent by the public organizer landing page only) files a pending
-     * organizer application for the new account, so the admin queue sees the request (OD-037).
-     * Any role, organizer or status field in the body is ignored. Every account created here
-     * is a Customer — the flag grants no role; approval in the admin queue does that.
+     * Customer self-registration. Only name/email/phone/password are read, plus two optional
+     * flags: `organizer_signup` (sent by the public organizer landing page only) files a pending
+     * organizer application for the new account, so the admin queue sees the request (OD-037);
+     * `customer_signup` (sent by the plain customer sign-up page, GET /signup, Brief L Lane A)
+     * makes the phone number mandatory (owner rule) and never files an application. A phone
+     * sent by any caller is normalized (BdMobile) and stored on the account; an invalid one
+     * is refused. Any role, organizer or status field in the body is ignored. Every account
+     * created here is a Customer — neither flag grants a role; approval in the admin queue does.
      */
     public function register(Request $request): JsonResponse
     {
@@ -39,9 +44,23 @@ final class AccountController
             'name' => ['required', 'string', 'min:2', 'max:100'],
             'email' => ['required', 'string', 'email:rfc', 'max:255'],
             'password' => ['required', 'string', Password::defaults()],
+            'phone' => ['nullable', 'string', 'max:20'],
             'organizer_signup' => ['nullable', 'boolean'],
+            'customer_signup' => ['nullable', 'boolean'],
         ]);
         $email = strtolower(trim($data['email']));
+        // Brief L Lane A: the customer sign-up page must collect a phone (owner rule).
+        // The organizer form does not ask for one, so it stays optional there; a phone
+        // that is sent at all must be a valid Bangladeshi mobile, stored normalized.
+        $phone = null;
+        if (! empty($data['phone'])) {
+            $phone = BdMobile::normalize($data['phone']);
+            if ($phone === null) {
+                throw ValidationException::withMessages(['phone' => 'Enter a valid Bangladeshi mobile number, e.g. 01712345678.']);
+            }
+        } elseif (! empty($data['customer_signup'])) {
+            throw ValidationException::withMessages(['phone' => 'A mobile number is required to create an account.']);
+        }
 
         // H-I2: the duplicate email is named (see DUPLICATE_EMAIL_ERROR). The unique index is the final guard.
         if (User::query()->where('email', $email)->exists()) {
@@ -52,8 +71,8 @@ final class AccountController
         }
 
         try {
-            $user = DB::transaction(function () use ($data, $email) {
-                $user = new User(['name' => $data['name'], 'email' => $email, 'password' => $data['password']]);
+            $user = DB::transaction(function () use ($data, $email, $phone) {
+                $user = new User(['name' => $data['name'], 'email' => $email, 'phone' => $phone, 'password' => $data['password']]);
                 $user->save();
                 UserRoleAssignment::create(['user_id' => $user->id, 'role_id' => Role::idFor(Role::CUSTOMER)]);
                 // Organizer signup (GET /organizers): file the pending application in the same

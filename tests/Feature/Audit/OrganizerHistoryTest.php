@@ -387,7 +387,7 @@ class OrganizerHistoryTest extends TestCase
     public function test_the_sign_in_form_links_to_the_password_reset_page(): void
     {
         $html = $this->get('/organizer/history')->assertOk()->getContent();
-        $this->assertSame(1, preg_match('#<section id="view-login">(.*?)</section>#s', $html, $signIn), 'the shell has one sign-in block');
+        $this->assertSame(1, preg_match('#<section id="view-login" hidden>(.*?)</section>#s', $html, $signIn), 'the shell has one sign-in block');
         $this->assertMatchesRegularExpression(
             '#<form id="loginForm".*?</form>\s*<p[^>]*>\s*<a href="/reset-password">Forgot your password\?</a>\s*</p>\s*$#s',
             $signIn[1],

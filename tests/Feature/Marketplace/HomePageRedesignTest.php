@@ -510,7 +510,7 @@ class HomePageRedesignTest extends TestCase
         $this->assertStringContainsString('<summary class="icon-btn hamburger"', $m[0]);
         $this->assertStringContainsString('<a class="logo" href="/"', $html);
         $this->assertStringContainsString('<a class="btn btn-ghost hide-sm" href="/login">লগইন</a>', $html); // Brief K unified login
-        $this->assertStringContainsString('<a class="btn btn-purple" href="/organizers">অ্যাকাউন্ট তৈরি</a>', $html);
+        $this->assertStringContainsString('<a class="btn btn-purple" href="/signup">অ্যাকাউন্ট তৈরি</a>', $html);
         $this->assertStringContainsString('<button class="icon-btn" type="button" data-focus-search', $html);
 
         $this->assertSame(1, preg_match('#<nav class="mobile-nav".*?</nav>#s', $html, $nav));
@@ -542,16 +542,24 @@ class HomePageRedesignTest extends TestCase
         $this->assertMatchesRegularExpression('/@media \(max-width: 820px\)\s*\{.*\.card\s*\{\s*flex-direction:\s*row/s', $css, 'cards become rows on phones');
     }
 
-    public function test_faq_has_the_four_answers_and_accordion_state(): void
+    public function test_faq_has_the_six_answers_and_accordion_state(): void
     {
         $html = $this->get('/')->assertOk()->getContent();
 
-        $this->assertSame(4, substr_count($html, 'class="faq-q"'));
-        $this->assertSame(4, substr_count($html, 'aria-expanded="true" aria-controls="faq-a-'));
-        foreach (['Tickabo কী?', 'টিকিটের পেমেন্ট কীভাবে করা হয়?', 'কীভাবে টিকিট কিনব?', 'ইভেন্ট আয়োজন করতে কী করতে হবে?'] as $question) {
-            $this->assertStringContainsString($question, $html);
+        // Brief L (HP-10/HP-11): six questions in logical order — what, buy, pay,
+        // where's my ticket, refund, organize — with truthful PayStation wording.
+        $this->assertSame(6, substr_count($html, 'class="faq-q"'));
+        $this->assertSame(6, substr_count($html, 'aria-expanded="true" aria-controls="faq-a-'));
+        $questions = ['Tickabo কী?', 'কীভাবে টিকিট কিনব?', 'টিকিটের পেমেন্ট কীভাবে করা হয়?', 'আমার টিকিট কোথায় পাব?', 'রিফান্ড পাওয়া যাবে কি?', 'ইভেন্ট আয়োজন করতে কী করতে হবে?'];
+        $pos = -1;
+        foreach ($questions as $question) {
+            $found = strpos($html, $question);
+            $this->assertNotFalse($found, $question);
+            $this->assertGreaterThan($pos, $found, $question.' out of order');
+            $pos = $found;
         }
-        $this->assertStringContainsString('বিকাশ, নগদসহ জনপ্রিয় পেমেন্ট মাধ্যম ও কার্ডে পেমেন্ট করা যায়।', $html);
+        $this->assertStringContainsString('পেমেন্ট হয় PayStation দিয়ে', $html);
+        $this->assertStringNotContainsString('আসন ও টিকিটের সংখ্যা', $html);
         $js = (string) file_get_contents(public_path('marketplace-assets/home.js'));
         $this->assertStringContainsString("q.setAttribute('aria-expanded', open ? 'true' : 'false')", $js);
     }

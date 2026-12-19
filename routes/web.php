@@ -10,6 +10,7 @@ use App\Modules\Identity\Http\Controllers\Admin\OrganizerApplicationQueueControl
 use App\Modules\Identity\Http\Controllers\OrganizerApplicationController;
 use App\Modules\Identity\Http\Controllers\Admin\AdminDashboardController;
 use App\Modules\Identity\Http\Controllers\AdminLoginController;
+use App\Modules\Identity\Http\Controllers\CustomerSignupController;
 use App\Modules\Identity\Http\Controllers\EmailVerificationController;
 use App\Modules\Identity\Http\Controllers\LocaleController;
 use App\Modules\Identity\Http\Controllers\ResetPasswordPageController;
@@ -83,6 +84,12 @@ Route::get('/orders/{code}/complete', [GuestCheckoutPageController::class, 'comp
 // or CSRF. Its form posts name/email/password plus the organizer-signup flag to the existing POST /api/auth/register,
 // which creates a Customer and files a pending organizer application for the admin queue; the organizer role stays admin-granted.
 Route::get('/organizers', OrganizerLandingController::class)->withoutMiddleware('web')->name('organizers.landing');
+
+// Brief L Lane A (HP-01/AC-01/OL-01): plain customer sign-up. "Create account" used to land on
+// /organizers and file an organizer application; this page creates a Customer only (name, email,
+// mandatory phone, password) through POST /api/auth/register with the customer_signup flag, then
+// signs the new customer in and lands on /account. Organizer applications stay at /organizers.
+Route::get('/signup', [CustomerSignupController::class, 'page'])->withoutMiddleware('web')->name('customer.signup.page');
 
 // Task 23: the page the password-reset email links to (GET /reset-password?token=…&email=…).
 // Public shell; the reset itself is POST /api/auth/password/reset. No session/cookie/CSRF middleware.

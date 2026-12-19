@@ -46,7 +46,7 @@
 </div>
 
 <main class="shell-main">
-    <section id="view-login">
+    <section id="view-login" hidden>
         <h2>Sign-in</h2>
         <p class="muted">@if($isOrganizer)Sign in to preview this event's ticket design. Organizers preview the design here — the Tickabo team sets the ticket designs.@else Admin Ticket Design Studio. Sign in with a Super Admin account, or an admin account holding the ticket-theme grant.@endif</p>
         <form id="loginForm" class="stack" autocomplete="on">

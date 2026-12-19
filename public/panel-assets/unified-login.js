@@ -34,7 +34,7 @@
         const next = new URLSearchParams(location.search).get('next') || '';
         const seg = next.split('/')[1] || '';
         if (!next.startsWith('/') || next.startsWith('//') || next.includes('..') || next.includes('\\')) return null;
-        return ['admin', 'organizer', 'account'].includes(seg) && /^\/[A-Za-z0-9/_.\-]+$/.test(next) ? next : null;
+        return ['admin', 'organizer', 'account', 'refund-requests', 'payout-requests'].includes(seg) && /^\/[A-Za-z0-9/_.\-]+$/.test(next) ? next : null;
     }
 
     /** Where an already-stored sign-in continues (built from the portal name; no address in this file). */

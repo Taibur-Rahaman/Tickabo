@@ -97,3 +97,13 @@
 .co-field input::placeholder { color: var(--text-muted); opacity: .55; font-style: italic; }
 .co-step { font-size: 1.65rem; line-height: 1; padding-bottom: 3px; }
 @media (min-width: 900px) { .co-event { top: 88px; } }
+
+/* ==== Brief L Lane B ==== */
+/* G-08: footer placement is the flex column in site.css now; the Brief K
+   min-height hack would force a scrollbar on short pages. */
+.co { min-height: 0; }
+/* G-10: one input style — white, 1px border, 8px radius, 48px (was grey --bg,
+   1.5px, 10px; borders only render at all now that G-02 defines --rule). */
+.co-field input, .co-count { background: var(--surface); border: 1px solid var(--rule);
+    border-radius: 8px; min-height: 48px; }
+.co-choice { border-width: 1px; border-radius: 8px; }

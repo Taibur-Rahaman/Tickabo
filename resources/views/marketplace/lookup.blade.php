@@ -31,7 +31,7 @@
             <label class="co-field">{{ __('public.lk_code') }}
                 <input id="lk-code" name="public_code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false"
                        maxlength="20" placeholder="OR-XXXXXXXXXX" value="{{ $code }}" required aria-describedby="lk-code-help">
-                <span class="co-help" id="lk-code-help">{{ $bn ? 'কোডটা OR- দিয়ে শুরু, তারপর ১০টি অক্ষর/সংখ্যা — টিকিটের ইমেইলে পাবেন, যেমন OR-AB12CD34EF।' : 'The code starts with OR- followed by 10 letters/numbers — it is in your ticket email, e.g. OR-AB12CD34EF.' }}</span>
+                <span class="co-help" id="lk-code-help">{{ __('public.lk_code_help') }}<a href="/login">{{ __('public.lk_code_help_login') }}</a>{{ __('public.lk_code_help_after') }}</span>
                 <span class="co-error" data-error="public_code" hidden></span>
             </label>
             <label class="co-field">{{ __('public.lk_email') }}

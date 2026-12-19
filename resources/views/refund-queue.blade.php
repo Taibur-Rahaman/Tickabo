@@ -50,7 +50,7 @@
 <div id="banner" class="banner" hidden></div>
 
 <main class="{{ ($console ?? false) ? 'shell-main' : '' }}">
-    <section id="view-login">
+    <section id="view-login" hidden>
         <h2>Sign-in</h2>
         <p class="muted">Sign in with your organizer or admin account to see and decide refund requests.</p>
         <form id="loginForm" class="stack" autocomplete="on">

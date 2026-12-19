@@ -18,7 +18,7 @@ class User extends Authenticatable implements MustVerifyEmail
     public const STATUS_ACTIVE = 'active';
     public const STATUS_SUSPENDED = 'suspended';
 
-    protected $fillable = ['name', 'email', 'password', 'locale'];
+    protected $fillable = ['name', 'email', 'phone', 'password', 'locale'];
 
     protected $attributes = ['status' => self::STATUS_ACTIVE, 'locale' => 'en'];
 
