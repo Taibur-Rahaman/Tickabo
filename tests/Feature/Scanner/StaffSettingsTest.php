@@ -67,7 +67,7 @@ class StaffSettingsTest extends TestCase
         $this->assertSame(5, substr_count($html, 'data-step="'));
 
         // OD-050: the anonymous sign-in shell has none of the settings surface.
-        $shell = $this->get('/scanner')->assertOk()->getContent();
+        $shell = $this->withUnencryptedCookie('tickabo_staff_shell', '1')->get('/scanner')->assertOk()->getContent();
         foreach (['deviceInfo', 'assignmentSummary', 'joinForm', 'assignmentSelect', 'snapBox', 'logoutBtn'] as $id) {
             $this->assertStringNotContainsString('id="'.$id.'"', $shell, "anonymous shell must not contain {$id}");
         }

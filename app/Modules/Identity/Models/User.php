@@ -52,6 +52,6 @@ class User extends Authenticatable implements MustVerifyEmail
     /** Brief M: frozen staff keep every record, but cannot sign in to Staff/scanner until unfrozen. */
     public function isStaffFrozen(): bool
     {
-        return $this->staff_frozen_at !== null;
+        return ($this->getAttributes()['staff_frozen_at'] ?? null) !== null;
     }
 }

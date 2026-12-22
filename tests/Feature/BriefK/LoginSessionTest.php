@@ -163,7 +163,7 @@ class LoginSessionTest extends TestCase
 
     public function test_scanner_splash_legend_formal_wording_and_en_default_shell(): void
     {
-        $html = $this->get('/scanner')->assertOk()->getContent();
+        $html = $this->withUnencryptedCookie('tickabo_staff_shell', '1')->get('/scanner')->assertOk()->getContent();
 
         // TICKABO, not TICKABOO; a loading bar so the splash never looks stuck.
         $this->assertStringNotContainsString('<span>O</span><span>O</span>', $html);

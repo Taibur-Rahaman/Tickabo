@@ -143,8 +143,12 @@ class BriefETest extends TestCase
         // Every themed page links the new version: home, the login pages, admin, organizer, customer, scanner.
         $this->app['auth']->forgetGuards();
         // /admin/login redirects to /login (Brief K), so it is not a themed page any more.
-        foreach (['/', '/login', '/admin', '/organizer', '/account', '/scanner', '/events', '/organizers'] as $page) {
+        foreach (['/', '/login', '/admin', '/organizer', '/account', '/events', '/organizers'] as $page) {
             $this->assertStringContainsString('/theme.css?v='.BrandTheme::version(), $this->get($page)->getContent(), $page);
+        }
+        // Brief M2: scanner shell only after staff sign-in (flag cookie).
+        $this->assertStringContainsString('/theme.css?v='.BrandTheme::version(), $this->withUnencryptedCookie('tickabo_staff_shell', '1')->get('/scanner')->getContent(), '/scanner');
+        foreach ([] as $page) {
         }
         // The stylesheets read the brand colour from the variable (the purple is only the fallback).
         foreach (['panel-assets/console.css', 'marketplace-assets/home.css', 'scanner-assets/app.css', 'css/tickabo-ui.css'] as $file) {

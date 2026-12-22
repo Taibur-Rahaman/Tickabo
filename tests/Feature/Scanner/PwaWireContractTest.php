@@ -56,7 +56,7 @@ class PwaWireContractTest extends TestCase
 
         // 1. Snapshot: verify against the key PINNED in the page, and require the returned key to match it.
         $pinned = null;
-        preg_match('#name="tickabo-snapshot-key" content="([^"]+)"#', $this->get('/scanner')->getContent(), $m);
+        preg_match('#name="tickabo-snapshot-key" content="([^"]+)"#', $this->withUnencryptedCookie('tickabo_staff_shell', '1')->get('/scanner')->getContent(), $m);
         $pinned = $m[1];
         $snap = $this->actingAs($staff, 'sanctum')->getJson("/api/scanner/snapshot?event_id={$event->id}&gate_id={$gate->id}", $headers)->assertOk()->json();
         $this->assertSame($pinned, $snap['public_key']);

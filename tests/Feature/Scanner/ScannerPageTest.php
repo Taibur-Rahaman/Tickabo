@@ -28,7 +28,7 @@ class ScannerPageTest extends TestCase
 
     public function test_scanner_page_is_served_with_strict_headers_and_no_session(): void
     {
-        $res = $this->get('/scanner')->assertOk()->assertHeader('Content-Type', 'text/html; charset=utf-8');
+        $res = $this->withUnencryptedCookie('tickabo_staff_shell', '1')->get('/scanner')->assertOk()->assertHeader('Content-Type', 'text/html; charset=utf-8');
 
         $csp = $res->headers->get('Content-Security-Policy');
         $this->assertStringContainsString("script-src 'self'", $csp);
@@ -54,7 +54,7 @@ class ScannerPageTest extends TestCase
      */
     public function test_anonymous_scanner_page_is_login_only(): void
     {
-        $html = $this->withUnencryptedCookie('tickabo_locale', 'en')->get('/scanner')->assertOk()->getContent();
+        $html = $this->withUnencryptedCookie('tickabo_locale', 'en')->withUnencryptedCookie('tickabo_staff_shell', '1')->get('/scanner')->assertOk()->getContent();
         $this->assertStringContainsString('<html lang="en">', $html); // Brief K: EN default shell, বাংলা toggle
 
         // The login shell: status light + words, the staff sign-in form, the reset link, nothing else.
@@ -104,7 +104,7 @@ class ScannerPageTest extends TestCase
         $this->assertStringContainsString('গেট কোড', $text);
         $this->assertStringContainsString('কানেক্ট রিকোয়েস্ট', $text);
 
-        $anon = $this->get('/scanner')->assertOk()->getContent();
+        $anon = $this->withUnencryptedCookie('tickabo_staff_shell', '1')->get('/scanner')->assertOk()->getContent();
         $this->assertStringNotContainsString('id="noStaffAccountNote"', $anon);
         $this->assertStringNotContainsString('No separate staff account', $anon);
     }
@@ -176,7 +176,7 @@ class ScannerPageTest extends TestCase
 
         // The redirect carries no scanner content: following it lands on the sign-in
         // shell only, with no scan view in it.
-        $html = $this->get('/scanner')->assertOk()->getContent();
+        $html = $this->withUnencryptedCookie('tickabo_staff_shell', '1')->get('/scanner')->assertOk()->getContent();
         $this->assertStringContainsString('id="loginForm"', $html);
         $this->assertStringNotContainsString('id="view-scan"', $html);
 
@@ -192,7 +192,7 @@ class ScannerPageTest extends TestCase
         $bearer = $staff->createToken('scanner')->plainTextToken;
         $device = $this->device();
 
-        foreach (['/scanner' => $this->get('/scanner')->assertOk()->getContent(), '/scanner/app' => $this->appShell($staff)] as $page => $html) {
+        foreach (['/scanner' => $this->withUnencryptedCookie('tickabo_staff_shell', '1')->get('/scanner')->assertOk()->getContent(), '/scanner/app' => $this->appShell($staff)] as $page => $html) {
             $secrets = [
                 'APP_KEY' => config('app.key'),
                 'snapshot secret key' => config('tickabo.offline.snapshot_signing_secret_key'),
@@ -211,7 +211,7 @@ class ScannerPageTest extends TestCase
         // The pinned snapshot key is the PUBLIC half, derived server-side.
         $public = app(SnapshotService::class)->publicKey();
         $this->assertNotNull($public);
-        $html = $this->get('/scanner')->assertOk()->getContent();
+        $html = $this->withUnencryptedCookie('tickabo_staff_shell', '1')->get('/scanner')->assertOk()->getContent();
         $this->assertStringContainsString('name="tickabo-snapshot-key" content="'.$public.'"', $html);
         $this->assertStringContainsString('name="tickabo-api" content="'.url('/api').'"', $html); // from APP_URL, not hard-coded
     }
@@ -288,7 +288,7 @@ class ScannerPageTest extends TestCase
      */
     public function test_the_sign_in_form_links_to_the_password_reset_page(): void
     {
-        $html = $this->withUnencryptedCookie('tickabo_locale', 'en')->get('/scanner')->assertOk()->getContent();
+        $html = $this->withUnencryptedCookie('tickabo_locale', 'en')->withUnencryptedCookie('tickabo_staff_shell', '1')->get('/scanner')->assertOk()->getContent();
         $this->assertSame(1, preg_match('#<form id="loginForm"[^>]*>(.*?)</form>#s', $html, $signIn), 'the shell has one staff sign-in form');
         // Brief K: EN-default shell (বাংলা toggle); the structure is unchanged.
         $this->assertMatchesRegularExpression(
@@ -403,7 +403,7 @@ class ScannerPageTest extends TestCase
 
     public function test_the_opening_card_spells_tickabo_staff_and_removes_itself_without_script(): void
     {
-        $html = $this->get('/scanner')->assertOk()->getContent();
+        $html = $this->withUnencryptedCookie('tickabo_staff_shell', '1')->get('/scanner')->assertOk()->getContent();
         // Brief K: TICKABO (one O — the splash used to spell TICKABOO) with a visible loading bar.
         $this->assertMatchesRegularExpression('#<div class="flash-word"><span>T</span><span>I</span><span>C</span><span>K</span><span>A</span><span>B</span><span>O</span></div>\s*<div class="flash-sub">STAFF</div>\s*<div class="flash-progress"#', $html);
         $css = file_get_contents(public_path('scanner-assets/app.css'));

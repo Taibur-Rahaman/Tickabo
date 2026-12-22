@@ -58,13 +58,17 @@ class BriefKLane5Test extends TestCase
     public function test_event_checkout_events_lookup_scanner_default_english_with_visible_switch(): void
     {
         $event = $this->event();
+        // Brief M2: signed-out /scanner redirects; with staff flag the shell is EN default.
+        $this->get('/scanner')->assertRedirect('/login?tab=staff&next=/scanner');
+        $scannerHtml = $this->withUnencryptedCookie('tickabo_staff_shell', '1')->get('/scanner')->assertOk()->getContent();
+        $this->assertStringContainsString('<html lang="en">', $scannerHtml);
+        $this->assertStringContainsString('Sign in', $scannerHtml);
         foreach ([
             '/events/'.$event->public_code => 'Book tickets',
             '/events/'.$event->public_code.'/checkout' => 'Choose tickets',
             '/events' => 'All events',
             '/tickets/lookup' => 'Find your tickets',
             '/organizers' => 'Why Tickabo',
-            '/scanner' => 'Sign in',
         ] as $url => $english) {
             $html = $this->get($url)->assertOk()->getContent();
             $this->assertStringContainsString('<html lang="en">', $html, $url);
