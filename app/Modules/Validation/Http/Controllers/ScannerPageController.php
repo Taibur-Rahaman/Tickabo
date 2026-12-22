@@ -2,7 +2,11 @@
 
 namespace App\Modules\Validation\Http\Controllers;
 
+use App\Modules\Identity\Models\Role;
+use App\Modules\Identity\Services\AccessControl;
 use App\Modules\Validation\Services\SnapshotService;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 
 /**
@@ -30,8 +34,23 @@ final class ScannerPageController
         ."media-src 'self' blob: mediastream:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; "
         ."object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
-    public function page(SnapshotService $snapshots): Response
+    public function page(Request $request, SnapshotService $snapshots, AccessControl $access): Response|RedirectResponse
     {
+        // Brief M2 (owner order): the scanner must not open before staff login.
+        // A signed-out plain GET /scanner gets a server-side 302 to the Staff
+        // tab and NO scanner HTML shell. The shell is served only when this
+        // browser has completed a staff sign-in (non-sensitive flag cookie set
+        // by the login page / scanner after staff auth — the shell holds no
+        // data and /scanner/app still requires a staff bearer <redacted>), when a
+        // valid staff bearer <redacted> is presented, or on an organizer connect
+        // link (?event=) which keeps its onboarding shell.
+        $user = $request->user('sanctum');
+        $staffBearer = $user !== null && $access->hasRole($user, Role::STAFF) && ! $user->isStaffFrozen();
+        if (! $staffBearer && ! $request->filled('event') && $request->cookie('tickabo_staff_shell') !== '1') {
+            return redirect('/login?tab=staff&next=/scanner', 302)
+                ->withHeaders(['Cache-Control' => 'no-store, private']);
+        }
+
         return response()->view('scanner', $this->shellData($snapshots))
             ->withHeaders($this->securityHeaders() + ['Cache-Control' => 'no-cache']);
     }

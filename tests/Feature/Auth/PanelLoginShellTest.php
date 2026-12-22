@@ -444,7 +444,7 @@ class PanelLoginShellTest extends TestCase
         foreach (['scanner.page', 'scanner.manifest', 'scanner.sw', 'organizer.history.csv'] as $name) {
             $this->assertNotContains('panel.shell', Route::getRoutes()->getByName($name)->gatherMiddleware(), $name);
         }
-        $scanner = $this->get('/scanner')->assertOk();
+        $scanner = $this->withUnencryptedCookie('tickabo_staff_shell', '1')->get('/scanner')->assertOk();
         $this->assertStringNotContainsString('session.js', $scanner->getContent(), 'the scanner keeps its own bearer + device flow');
         $this->assertStringNotContainsString('tickabo-session', $scanner->getContent());
         $this->assertEmpty($scanner->headers->getCookies());

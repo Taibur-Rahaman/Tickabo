@@ -159,8 +159,9 @@ Route::get('/admin/organizer-applications', [OrganizerApplicationQueueController
 Route::get('/admin/homepage', [\App\Modules\Marketplace\Http\Controllers\Admin\HomepageAdminController::class, 'page'])->withoutMiddleware('web')->middleware(['panel.shell', 'portal:admin'])->name('admin.homepage.page');
 Route::get('/organizer-application', [OrganizerApplicationController::class, 'page'])->withoutMiddleware('web')->middleware('panel.shell')->name('organizer-application.page');
 
-// Task 6: PWA gate scanner. The page itself is a sign-in-only shell (OD-050): an anonymous visitor sees
-// the sign-in form and nothing else — no scan view, tabs, setup steps, connect button or gate-code form.
+// Task 6: PWA gate scanner. Brief M2: a signed-out plain GET /scanner is a server-side 302 to
+// /login?tab=staff&next=/scanner with no shell at all; the shell serves only after staff sign-in
+// (flag cookie / staff bearer) or on an organizer connect link (?event=).
 // The full app shell comes from GET /scanner/app, which needs a bearer token (auth:sanctum + active),
 // so only a signed-in staff member ever receives it. The token travels in a header, never in a URL.
 // No session/cookie/CSRF middleware: the scanner talks to the API with bearer + device tokens only, and

@@ -92,6 +92,12 @@ class PanelNavigationTest extends TestCase
             $this->withHeader('X-Tickabo-Panel', 'mount');
         }
 
+        // Brief M2: the scanner shell serves only after staff sign-in; these
+        // navigation sweeps inspect that shell, so carry the flag cookie.
+        if ($path === '/scanner') {
+            $this->withUnencryptedCookie('tickabo_staff_shell', '1');
+        }
+
         return $this->get($path);
     }
 

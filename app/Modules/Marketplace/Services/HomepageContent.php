@@ -72,6 +72,10 @@ final class HomepageContent
         foreach (self::definitions() as $key => $def) {
             $out[$key] = array_key_exists('text:'.$key, $rows) ? (string) $rows['text:'.$key] : (string) $def['default'];
         }
+        // Brief M2: an English override must not leak onto the বাংলা header.
+        if (($out['nav.organizer_login'] ?? '') === 'Organizer Login') {
+            $out['nav.organizer_login'] = 'অর্গানাইজার লগইন';
+        }
 
         return $out;
     }

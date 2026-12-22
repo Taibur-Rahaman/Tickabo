@@ -904,7 +904,8 @@
         await del('kv', 'appShell'); // a signed-out phone keeps no app shell
         await setConnect(null);
         S.connectProblem = null;
-        location.reload(); // signed out: the sign-in-only shell, no scan UI (the offline queue stays in IndexedDB)
+        document.cookie = 'tickabo_staff_shell=; Path=/scanner; Max-Age=0; SameSite=Lax';
+        location.replace('/login?tab=staff&next=/scanner'); // signed out: back to Staff login, no scanner shell
     }
     async function saveDevice(ev) {
         ev.preventDefault();
@@ -1386,6 +1387,7 @@
         // Brief M: no completed staff sign-in -> the login page Staff tab. No scanner UI
         // or data before staff auth (an organizer staff link with ?event= keeps the
         // connect-request onboarding shell instead).
+        if (S.token) document.cookie = 'tickabo_staff_shell=1; Path=/scanner; Max-Age=2592000; SameSite=Lax';
         if (!S.token && navigator.onLine && !S.pendingEventId) {
             location.replace('/login?tab=staff&next=/scanner');
             return;

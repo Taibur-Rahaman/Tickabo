@@ -117,6 +117,10 @@
         if (res.status === 403 && data.message) return say(data.message, 'bad');
         if (res.status !== 200 || !data.token) return say('Wrong email or password.', 'bad');
         await window.TickaboSession.adopt(data, { mount: false });
+        // Brief M2: non-sensitive flag so the server serves the scanner shell
+        // only after a completed staff sign-in (shell holds no data; the app
+        // itself still needs the staff bearer <redacted>).
+        if (activeTab === 'staff') document.cookie = 'tickabo_staff_shell=1; Path=/scanner; Max-Age=2592000; SameSite=Lax';
         await seedOtherPortals(data);
         say('Signed in. Opening your panel…', 'good');
         const next = safeNext();
@@ -161,7 +165,10 @@
             $('signedInText').textContent = 'You are already signed in on this browser.';
             $('signedInBox').hidden = false;
             $('loginForm').hidden = true;
-            $('continueBtn').addEventListener('click', () => location.assign(safeNext() || homeFor(stored.portal)));
+            $('continueBtn').addEventListener('click', () => {
+                if (stored.portal === 'staff' || safeNext() === '/scanner') document.cookie = 'tickabo_staff_shell=1; Path=/scanner; Max-Age=2592000; SameSite=Lax';
+                location.assign(safeNext() || homeFor(stored.portal));
+            });
             $('switchAccountBtn').addEventListener('click', () => {
                 $('signedInBox').hidden = true;
                 $('loginForm').hidden = false;
