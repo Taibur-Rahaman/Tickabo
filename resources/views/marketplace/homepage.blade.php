@@ -121,6 +121,8 @@
             <span class="auth-out" data-auth-out>
                 {{-- Brief K unified login: one Log in for every role; no staff-login link on customer pages. --}}
                 <a class="btn btn-ghost hide-sm" href="/login">{{ $x('nav.login') }}</a>
+                {{-- Brief M: Organizer Login opens the one login page on its Organizer tab. No admin button here. --}}
+                <a class="btn btn-ghost hide-sm" href="/login?tab=organizer">{{ $x('nav.organizer_login') ?: 'Organizer Login' }}</a>
                 <a class="btn btn-purple" href="/signup">{{ $x('nav.signup') }}</a>
             </span>
             <div id="accountMenu" data-panel-part class="account-slot" hidden></div>
@@ -142,6 +144,7 @@
                         @endif
                         <span class="auth-out" data-auth-out>
                             <a class="btn btn-ghost" href="/login">{{ $x('nav.login') }}</a>
+                            <a class="btn btn-ghost" href="/login?tab=organizer">{{ $x('nav.organizer_login') ?: 'Organizer Login' }}</a>
                             <a class="btn btn-purple" href="/signup">{{ $x('nav.signup') }}</a>
                         </span>
                     </div>

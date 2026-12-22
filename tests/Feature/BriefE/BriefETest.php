@@ -53,9 +53,9 @@ class BriefETest extends TestCase
 
         // Wrong side: refused, plain words, no token issued, audited.
         $this->login($admin, 'organizer')->assertForbidden()->assertJsonMissingPath('token')
-            ->assertJsonPath('message', 'This is not an organizer account. Admins sign in on the Admin side.');
+            ->assertJsonPath('message', 'This is not an organizer account. Switch to the correct tab above and sign in again.');
         $this->login($organizer, 'admin')->assertForbidden()->assertJsonMissingPath('token')
-            ->assertJsonPath('message', 'This is not an admin account. Organizers sign in on the Organizer side.');
+            ->assertJsonPath('message', 'This is not an admin account. Switch to the correct tab above and sign in again.');
         $this->assertSame(0, DB::table('personal_access_tokens')->count());
         $this->assertDatabaseHas('audit_logs', ['action' => 'auth.login', 'result' => 'failure', 'actor_user_id' => $admin->id]);
 

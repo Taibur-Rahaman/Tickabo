@@ -43,6 +43,10 @@ return [
         'join_per_ip_per_minute' => (int) env('RATE_LIMIT_GATE_CODE_JOIN_PER_IP_PER_MINUTE', 30),
     ],
 
+    // Brief M: staff auto-freeze grace — days after their last event ends before the staff
+    // account freezes itself (per-assignment auto_freeze_days overrides; admin/organizer set it).
+    'staff_auto_freeze_days' => (int) env('TICKABO_STAFF_AUTO_FREEZE_DAYS', 1),
+
     // OD-047: staff connect requests from the scanner app ("connect me as staff"). Asking grants nothing; an organizer
     // (own event) or an admin answers with an event + gate, and the phone that asked finishes its own setup.
     'staff_connect' => [

@@ -6,6 +6,8 @@ use App\Modules\Audit\Services\AuditLogger;
 use App\Modules\Events\Models\StaffAssignment;
 use App\Modules\Events\Services\OrganizerEventAccess;
 use App\Modules\Events\Services\StaffAssignmentService;
+use App\Modules\Events\Services\StaffFreezeService;
+use App\Modules\Identity\Models\User;
 use App\Modules\Identity\Services\AccessControl;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -21,6 +23,7 @@ final class StaffAssignmentController
         private readonly StaffAssignmentService $assignments,
         private readonly AccessControl $access,
         private readonly AuditLogger $audit,
+        private readonly StaffFreezeService $freeze,
     ) {}
 
     public function index(Request $request, string $event): JsonResponse
@@ -89,6 +92,64 @@ final class StaffAssignmentController
         $this->assignments->revoke($target, $request->user(), $data['reason']);
 
         return response()->json(['data' => $this->row($this->query()->where('a.id', $target->id)->first())]);
+    }
+
+    /** Brief M: organizer freezes/unfreezes staff of their OWN event only. Nothing is deleted. */
+    public function freeze(Request $request, string $event, string $assignment): JsonResponse
+    {
+        return $this->setFrozen($request, $event, $assignment, true);
+    }
+
+    public function unfreeze(Request $request, string $event, string $assignment): JsonResponse
+    {
+        return $this->setFrozen($request, $event, $assignment, false);
+    }
+
+    private function setFrozen(Request $request, string $event, string $assignment, bool $freeze): JsonResponse
+    {
+        $model = $this->events->event($request->user(), $event, 'staff.manage', $freeze ? 'staff.freeze' : 'staff.unfreeze');
+        $data = $request->validate([
+            'reason' => ['nullable', 'string', 'max:500'],
+            'auto_freeze_days' => ['nullable', 'integer', 'min:0', 'max:365'],
+        ]);
+        abort_unless(Str::isUuid($assignment), 404);
+        $target = StaffAssignment::query()->where('event_id', $model->id)->findOrFail($assignment);
+        if (array_key_exists('auto_freeze_days', $data)) {
+            $target->forceFill(['auto_freeze_days' => $data['auto_freeze_days']])->save();
+        }
+        $staff = User::query()->findOrFail($target->user_id);
+        $freeze
+            ? $this->freeze->freeze($staff, $request->user(), $data['reason'] ?? 'Frozen by the organizer.')
+            : $this->freeze->unfreeze($staff, $request->user());
+
+        return response()->json(['data' => ['user_id' => $staff->id, 'staff_frozen' => $staff->refresh()->isStaffFrozen(),
+            'auto_freeze_days' => $target->auto_freeze_days]]);
+    }
+
+    /** Brief M: admin freezes/unfreezes any staff account (platform staff.manage grant). */
+    public function adminFreeze(Request $request, string $user): JsonResponse
+    {
+        return $this->adminSetFrozen($request, $user, true);
+    }
+
+    public function adminUnfreeze(Request $request, string $user): JsonResponse
+    {
+        return $this->adminSetFrozen($request, $user, false);
+    }
+
+    private function adminSetFrozen(Request $request, string $user, bool $freeze): JsonResponse
+    {
+        abort_unless(Str::isUuid($user), 404);
+        if ($denied = $this->requirePlatformGrant($request, $freeze ? 'staff.freeze' : 'staff.unfreeze', $user)) {
+            return $denied;
+        }
+        $data = $request->validate(['reason' => ['nullable', 'string', 'max:500']]);
+        $staff = User::query()->findOrFail($user);
+        $freeze
+            ? $this->freeze->freeze($staff, $request->user(), $data['reason'] ?? 'Frozen by Tickabo admin.')
+            : $this->freeze->unfreeze($staff, $request->user());
+
+        return response()->json(['data' => ['user_id' => $staff->id, 'staff_frozen' => $staff->refresh()->isStaffFrozen()]]);
     }
 
     /** Admin routes need Super Admin or a PLATFORM-WIDE staff.manage grant; organizer-scoped grants don't count. */

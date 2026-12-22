@@ -3,6 +3,7 @@
 namespace App\Modules\Identity\Http\Controllers;
 
 use App\Modules\Audit\Services\AuditLogger;
+use App\Modules\Events\Services\StaffFreezeService;
 use App\Modules\Identity\Models\OrganizerApplication;
 use App\Modules\Identity\Models\Role;
 use App\Modules\Identity\Models\User;
@@ -14,7 +15,7 @@ use Illuminate\Support\Facades\Hash;
 
 final class AuthController
 {
-    public function __construct(private readonly AuditLogger $audit, private readonly AccessControl $access) {}
+    public function __construct(private readonly AuditLogger $audit, private readonly AccessControl $access, private readonly StaffFreezeService $staffFreeze) {}
 
     /**
      * Rate limited by the 'login' limiter (per email + IP). Issues an expiring Sanctum token.
@@ -33,7 +34,7 @@ final class AuthController
             'email' => ['required', 'string', 'email', 'max:255'],
             'password' => ['required', 'string', 'max:255'],
             'token_name' => ['nullable', 'string', 'max:100'],
-            'portal' => ['nullable', 'string', 'in:'.implode(',', [...Portal::ALL, Portal::UNIFIED])],
+            'portal' => ['nullable', 'string', 'in:'.implode(',', [...Portal::ALL, Portal::UNIFIED, Portal::USER])],
         ]);
         $portal = $data['portal'] ?? Portal::CUSTOMER;
 
@@ -52,6 +53,30 @@ final class AuthController
         if ($portal === Portal::UNIFIED) {
             $eligible = Portal::eligible($user, $this->access);
             $portal = $eligible[0] ?? Portal::CUSTOMER;
+        }
+
+        // Brief M login switch: the selected tab must match the account. User tab is
+        // customer-only; Organizer/Admin/Staff tabs need that role (accountMayEnter below).
+        if ($portal === Portal::USER) {
+            $portal = Portal::CUSTOMER;
+            if ($this->access->isSuperAdmin($user) || $this->access->hasRole($user, Role::ADMIN)
+                || $this->access->hasRole($user, Role::ORGANIZER) || $this->access->hasRole($user, Role::STAFF)) {
+                $this->audit->record('auth.login', 'failure', $user->id, 'user', $user->id, ['reason' => 'wrong_portal', 'portal' => Portal::USER]);
+
+                return response()->json(['message' => Portal::refusal(Portal::USER), 'portal' => Portal::USER], 403)
+                    ->header('Cache-Control', 'no-store, private');
+            }
+        }
+        // Brief M: frozen staff (manual or auto-freeze past event-end + grace) cannot
+        // sign in to Staff/scanner. Records are kept; only the sign-in is blocked.
+        if (in_array($portal, [Portal::STAFF, Portal::SCANNER], true) && $this->access->hasRole($user, Role::STAFF)) {
+            $this->staffFreeze->autoFreezeIfDue($user);
+            if ($user->refresh()->isStaffFrozen()) {
+                $this->audit->record('auth.login', 'failure', $user->id, 'user', $user->id, ['reason' => 'staff_frozen', 'portal' => $portal]);
+
+                return response()->json(['message' => 'Your staff account is frozen. Please contact the organizer or Tickabo admin to unfreeze it.', 'portal' => $portal, 'staff_frozen' => true], 403)
+                    ->header('Cache-Control', 'no-store, private');
+            }
         }
 
         if (! Portal::accountMayEnter($user, $portal, $this->access)) {
@@ -80,7 +105,7 @@ final class AuthController
             'home' => match ($portal) {
                 Portal::ADMIN => '/admin',
                 Portal::ORGANIZER => '/organizer',
-                Portal::SCANNER => '/scanner',
+                Portal::SCANNER, Portal::STAFF => '/scanner',
                 default => '/account',
             },
         ])->header('Cache-Control', 'no-store, private');
@@ -134,7 +159,7 @@ final class AuthController
             'home' => match ($portal) {
                 Portal::ADMIN => '/admin',
                 Portal::ORGANIZER => '/organizer',
-                Portal::SCANNER => '/scanner',
+                Portal::SCANNER, Portal::STAFF => '/scanner',
                 default => '/account',
             },
         ])->header('Cache-Control', 'no-store, private');

@@ -451,7 +451,12 @@ class PanelLoginShellTest extends TestCase
         foreach (['scanner-assets/app.js', 'scanner-assets/core.js'] as $file) {
             $js = (string) file_get_contents(public_path($file));
             $this->assertStringNotContainsString('TickaboSession', $js, "{$file} is untouched");
-            $this->assertStringNotContainsString("'tickabo-session'", $js, "{$file}: its own IndexedDB, not the panels'");
+            // Brief M supersedes this point for app.js only: a Staff-tab sign-in on /login is
+            // adopted once from tickabo-session so staff land straight in the scanner. Still no
+            // session.js / TickaboSession on the scanner (asserted above).
+            if ($file !== 'scanner-assets/app.js') {
+                $this->assertStringNotContainsString("'tickabo-session'", $js, "{$file}: its own IndexedDB, not the panels'");
+            }
         }
         $this->get('/scanner/manifest.webmanifest')->assertOk();
         $this->get('/scanner/sw.js')->assertOk();

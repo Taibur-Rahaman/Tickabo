@@ -1360,6 +1360,36 @@
         if (UUID.test(q.get('event') || '')) await kvSet('connectHint', { event: q.get('event'), at: Date.now() });
         if (q.has('event') || q.has('gate')) history.replaceState(null, '', '/scanner');
 
+        // Brief M: a Staff-tab sign-in on /login lands here directly — adopt that stored
+        // staff sign-in (tickabo-session, same origin) as the scanner token, once.
+        if (!S.token) {
+            try {
+                const staffToken = await new Promise((resolve) => {
+                    const r = indexedDB.open('tickabo-session', 1);
+                    r.onerror = () => resolve(null);
+                    r.onsuccess = () => {
+                        const d = r.result;
+                        if (!d.objectStoreNames.contains('kv')) return resolve(null);
+                        const store = d.transaction(['kv'], 'readonly').objectStore('kv');
+                        const get = (k) => new Promise((res) => { const q = store.get(k); q.onsuccess = () => res((q.result || {}).v); q.onerror = () => res(null); });
+                        Promise.all([get('token:staff'), get('key')]).then(async ([box, key]) => {
+                            if (!box || (box.exp && !(Date.parse(box.exp) > Date.now()))) return resolve(null);
+                            if (typeof box.plain === 'string') return resolve(box.plain);
+                            try { resolve(new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: box.iv }, key, box.ct))); }
+                            catch (e) { resolve(null); }
+                        });
+                    };
+                });
+                if (staffToken) { S.token = staffToken; await saveSecret('token', staffToken); }
+            } catch (e) { /* fall through to the Staff-tab redirect below */ }
+        }
+        // Brief M: no completed staff sign-in -> the login page Staff tab. No scanner UI
+        // or data before staff auth (an organizer staff link with ?event= keeps the
+        // connect-request onboarding shell instead).
+        if (!S.token && navigator.onLine && !S.pendingEventId) {
+            location.replace('/login?tab=staff&next=/scanner');
+            return;
+        }
         bindLogin();
         if ('serviceWorker' in navigator) navigator.serviceWorker.register('/scanner/sw.js', { scope: '/scanner' }).catch(() => {});
 

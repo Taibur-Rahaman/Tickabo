@@ -144,6 +144,7 @@ return [
         'nav.organizers' => $t('Menu: become an organizer', 'আয়োজক হোন', ['max' => 40]),
         'nav.faq' => $t('Menu: FAQ', 'প্রশ্ন (FAQ)', ['max' => 40]),
         'nav.login' => $t('Button: log in', 'লগইন', ['max' => 40]),
+        'nav.organizer_login' => $t('Button: organizer login', 'আয়োজক লগইন', ['max' => 40]),
         'nav.signup' => $t('Button: create account', 'অ্যাকাউন্ট তৈরি', ['max' => 40]),
         'nav.search_label' => $t('Search icon, read aloud', 'খুঁজুন', ['max' => 60]),
         'nav.menu_label' => $t('Menu button, read aloud', 'মেনু', ['max' => 60]),
