@@ -160,7 +160,7 @@
     // several roles signs in to each portal separately and an admin sign-in never opens the organizer panel.
     // A page names its portal(s) in <meta name="tickabo-portal" content="admin"> (a shared page lists several,
     // first match wins); a page without one is a customer page.
-    const PORTALS = ['admin', 'organizer', 'customer', 'scanner'];
+    const PORTALS = ['admin', 'organizer', 'customer', 'scanner', 'staff']; // Brief M staff tab
     function pagePortals() {
         const list = meta('tickabo-portal').split(/\s+/).filter((p) => PORTALS.indexOf(p) !== -1);
         return list.length ? list : ['customer'];

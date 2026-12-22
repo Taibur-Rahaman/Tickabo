@@ -184,6 +184,9 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::post('payout-requests/{payoutRequest}/sent', [PayoutRequestController::class, 'adminSent'])->name('admin.payout-requests.sent');
         Route::get('staff-assignments', [StaffAssignmentController::class, 'adminIndex'])->name('admin.staff.index');
         Route::post('staff-assignments/{assignment}/revoke', [StaffAssignmentController::class, 'adminRevoke'])->name('admin.staff.revoke');
+        // Brief M: admin freeze/unfreeze of a staff account (records retained, sign-in blocked).
+        Route::post('staff/{user}/freeze', [StaffAssignmentController::class, 'adminFreeze'])->name('admin.staff.freeze');
+        Route::post('staff/{user}/unfreeze', [StaffAssignmentController::class, 'adminUnfreeze'])->name('admin.staff.unfreeze');
         // OD-047: staff connect requests from the scanner app, platform-wide. Super Admin, or Admin with a platform-wide
         // staff.manage grant (403 + audit otherwise). Approving names the event (EV code or id) and one of its gates.
         Route::get('staff-connect-requests', [StaffConnectRequestController::class, 'adminIndex'])->name('admin.connect-requests.index');
@@ -349,6 +352,9 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::get('events/{event}/staff', [StaffAssignmentController::class, 'index'])->name('organizer.staff.index');
         Route::post('events/{event}/staff', [StaffAssignmentController::class, 'store'])->name('organizer.staff.store');
         Route::post('events/{event}/staff/{assignment}/revoke', [StaffAssignmentController::class, 'revoke'])->name('organizer.staff.revoke');
+        // Brief M: organizer freeze/unfreeze, own-event staff only; auto_freeze_days sets the grace.
+        Route::post('events/{event}/staff/{assignment}/freeze', [StaffAssignmentController::class, 'freeze'])->name('organizer.staff.freeze');
+        Route::post('events/{event}/staff/{assignment}/unfreeze', [StaffAssignmentController::class, 'unfreeze'])->name('organizer.staff.unfreeze');
         // OD-047: staff connect requests sent from the scanner app ("connect me as staff"). Own events only. Approving
         // one picks the gate; the phone that asked then sets itself up. The list also takes ?code= (shown on that phone).
         // Phase 4: the dashboard inbox — the same visible rows across all of the organizer's own events, read-only.

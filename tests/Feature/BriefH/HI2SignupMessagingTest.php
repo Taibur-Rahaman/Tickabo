@@ -118,7 +118,7 @@ class HI2SignupMessagingTest extends TestCase
             'email' => $admin->email, 'password' => 'password', 'portal' => 'organizer',
         ])->assertForbidden()
             ->assertJsonPath('application_status', null)
-            ->assertJsonPath('message', 'This is not an organizer account. Admins sign in on the Admin side.');
+            ->assertJsonPath('message', 'This is not an organizer account. Switch to the correct tab above and sign in again.');
     }
 
     // ---------------------------------------------------------- panel gate lookup

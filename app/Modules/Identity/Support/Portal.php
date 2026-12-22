@@ -36,7 +36,13 @@ final class Portal
 
     public const SCANNER = 'scanner';
 
-    public const ALL = [self::ADMIN, self::ORGANIZER, self::CUSTOMER, self::SCANNER];
+    /** Brief M: the Staff tab of the one login page; lands on the scanner. */
+    public const STAFF = 'staff';
+
+    /** Brief M: the User tab; a customer-only sign-in (staff/organizer/admin use their own tab). */
+    public const USER = 'user';
+
+    public const ALL = [self::ADMIN, self::ORGANIZER, self::CUSTOMER, self::SCANNER, self::STAFF];
 
     /** Brief K: the unified login asks for this instead of a portal; the server detects the role. */
     public const UNIFIED = 'unified';
@@ -108,6 +114,10 @@ final class Portal
         return match ($portal) {
             self::ADMIN => $access->isSuperAdmin($user) || $access->hasRole($user, Role::ADMIN),
             self::ORGANIZER => $access->hasRole($user, Role::ORGANIZER),
+            // Brief M: staff tab / scanner need the Staff role and an unfrozen staff account.
+            self::STAFF => $access->hasRole($user, Role::STAFF) && ! $user->isStaffFrozen(),
+            // scanner = the scanner app's own sign-in (connect-request onboarding happens before the Staff role is granted);
+            // the scanner shell/scan APIs still require the Staff role + assignment (EnsurePortal, ScanScope).
             self::CUSTOMER, self::SCANNER => true,
             default => false,
         };
@@ -132,6 +142,9 @@ final class Portal
         if (self::accountMayEnter($user, self::ORGANIZER, $access)) {
             $portals[] = self::ORGANIZER;
         }
+        if (self::accountMayEnter($user, self::STAFF, $access)) {
+            $portals[] = self::STAFF;
+        }
         $portals[] = self::CUSTOMER;
 
         return $portals;
@@ -141,8 +154,10 @@ final class Portal
     public static function refusal(string $portal): string
     {
         return match ($portal) {
-            self::ADMIN => 'This is not an admin account. Organizers sign in on the Organizer side.',
-            self::ORGANIZER => 'This is not an organizer account. Admins sign in on the Admin side.',
+            self::ADMIN => 'This is not an admin account. Switch to the correct tab above and sign in again.',
+            self::ORGANIZER => 'This is not an organizer account. Switch to the correct tab above and sign in again.',
+            self::STAFF, self::SCANNER => 'This is not a staff account. Switch to the correct tab above and sign in again.',
+            self::USER => 'This account does not sign in on the User tab. Switch to the Organizer, Admin or Staff tab above.',
             default => 'This account cannot sign in here.',
         };
     }

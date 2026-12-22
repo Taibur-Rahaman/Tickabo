@@ -168,7 +168,7 @@ Route::get('/organizer-application', [OrganizerApplicationController::class, 'pa
 Route::withoutMiddleware('web')->group(function () {
     Route::get('/scanner', [ScannerPageController::class, 'page'])->name('scanner.page');
     Route::get('/scanner/app', [ScannerPageController::class, 'app'])
-        ->middleware(['auth:sanctum', 'active', 'throttle:60,1'])->name('scanner.app');
+        ->middleware(['auth:sanctum', 'active', 'portal:staff,scanner', 'throttle:60,1'])->name('scanner.app');
     Route::get('/scanner/manifest.webmanifest', [ScannerPageController::class, 'manifest'])->name('scanner.manifest');
     Route::get('/scanner/sw.js', [ScannerPageController::class, 'serviceWorker'])->name('scanner.sw');
 });

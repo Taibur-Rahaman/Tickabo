@@ -236,6 +236,21 @@ label { color: #344054; font-weight: 500; }
 .tk-login-formcol { padding: 64px; display: flex; flex-direction: column; justify-content: center; }
 .tk-login-title { margin: 0; font-size: 56px; font-weight: 750; letter-spacing: -2px; line-height: 1.05; color: #0A0A0A; }
 .tk-login-lead { margin: 12px 0 0; font-size: 18px; color: #52525B; }
+/* Brief M login switch: User | Organizer | Admin | Staff, sliding thumb, one form below. */
+.tk-login-tabs { position: relative; display: grid; grid-template-columns: repeat(4, 1fr); gap: 0;
+    border: 1px solid #D4D4D8; border-radius: 14px; padding: 4px; margin-bottom: 36px; background: #F4F4F5;
+    touch-action: pan-y; }
+.tk-login-tabs-thumb { position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc((100% - 8px) / 4);
+    background: #0A0A0A; border-radius: 10px; transition: transform .28s ease; }
+.tk-login-tabs[data-active="organizer"] .tk-login-tabs-thumb { transform: translateX(100%); }
+.tk-login-tabs[data-active="admin"] .tk-login-tabs-thumb { transform: translateX(200%); }
+.tk-login-tabs[data-active="staff"] .tk-login-tabs-thumb { transform: translateX(300%); }
+.tk-login-tabs button { position: relative; z-index: 1; height: 48px; border: 0; background: none; cursor: pointer;
+    font: inherit; font-size: 16px; font-weight: 600; color: #52525B; border-radius: 10px; transition: color .28s ease; }
+.tk-login-tabs button[aria-selected="true"] { color: #FFFFFF; }
+.tk-login-tabs button:focus-visible { outline: 3px solid rgba(255, 117, 31, .55); outline-offset: 2px; }
+@media (max-width: 720px) { .tk-login-tabs button { font-size: 14px; height: 44px; } }
+
 .tk-login-form { margin-top: 40px; display: grid; gap: 24px; }
 .tk-login-field { display: grid; gap: 10px; }
 .tk-login-label { font-size: 14px; font-weight: 600; color: #0A0A0A; }

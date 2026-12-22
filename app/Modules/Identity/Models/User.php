@@ -29,6 +29,7 @@ class User extends Authenticatable implements MustVerifyEmail
         return [
             'email_verified_at' => 'datetime',
             'suspended_at' => 'datetime',
+            'staff_frozen_at' => 'datetime',
             'password' => 'hashed',
         ];
     }
@@ -46,5 +47,11 @@ class User extends Authenticatable implements MustVerifyEmail
     public function isActive(): bool
     {
         return $this->status === self::STATUS_ACTIVE;
+    }
+
+    /** Brief M: frozen staff keep every record, but cannot sign in to Staff/scanner until unfrozen. */
+    public function isStaffFrozen(): bool
+    {
+        return $this->staff_frozen_at !== null;
     }
 }

@@ -28,6 +28,7 @@ return [
     'nav.organizers' => 'Become an organizer',
     'nav.faq' => 'FAQ',
     'nav.login' => 'Log in',
+    'nav.organizer_login' => 'Organizer Login',
     'nav.signup' => 'Create account',
     'nav.search_label' => 'Search',
     'nav.menu_label' => 'Menu',

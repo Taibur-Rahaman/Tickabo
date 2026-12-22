@@ -49,7 +49,7 @@ class LoginSessionTest extends TestCase
         $this->assertStringNotContainsString('/admin', $html, 'no admin address on the frontend page');
 
         $js = file_get_contents(public_path('panel-assets/unified-login.js'));
-        $this->assertStringContainsString("portal: 'unified'", $js);
+        $this->assertStringContainsString('portal: activeTab', $js, 'Brief M: the selected tab is the portal');
         $this->assertStringContainsString('Wrong email or password.', $js);
         $this->assertStringNotContainsString('/admin', $js, 'nor in its script');
     }
