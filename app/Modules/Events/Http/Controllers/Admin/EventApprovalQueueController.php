@@ -8,6 +8,7 @@ use App\Modules\Events\Models\EventApprovalRequest;
 use App\Modules\Identity\Models\Organizer;
 use App\Modules\Identity\Models\User;
 use App\Modules\Identity\Services\AccessControl;
+use App\Modules\Identity\Services\PanelNavigation;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -37,13 +38,18 @@ final class EventApprovalQueueController
     public function __construct(
         private readonly AccessControl $access,
         private readonly AuditLogger $audit,
+        private readonly PanelNavigation $nav,
     ) {}
 
     /** Admin queue shell: list requests with record-payment / approve / reject. No data in the page. */
-    public function page(): Response
+    public function page(Request $request): Response
     {
+        // Brief N2 E: same admin console as payment-gateways/dashboard — sidebar +
+        // topbar render only for a signed-in admin ($navArea), never for anyone else.
+        $navArea = $this->nav->areaFor($request->user('sanctum'), [PanelNavigation::ADMIN]);
+
         return response()->view('event-approvals', [
-            'apiBase' => rtrim(url('/api'), '/'),
+            'apiBase' => rtrim(url('/api'), '/'), 'navArea' => $navArea,
         ])->withHeaders([
             'Content-Security-Policy' => self::CSP,
             'X-Content-Type-Options' => 'nosniff',

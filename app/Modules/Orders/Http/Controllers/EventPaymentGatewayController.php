@@ -8,7 +8,7 @@ use App\Modules\Orders\Payments\GatewaySettings;
 use App\Modules\Orders\Services\EventGatewaySelection;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Gate as Authz;
+use App\Modules\Identity\Services\AccessControl;
 use Illuminate\Support\Str;
 
 /**
@@ -20,11 +20,11 @@ use Illuminate\Support\Str;
  */
 final class EventPaymentGatewayController
 {
-    public function __construct(private readonly EventGatewaySelection $selection, private readonly GatewaySettings $settings) {}
+    public function __construct(private readonly EventGatewaySelection $selection, private readonly GatewaySettings $settings, private readonly AccessControl $access) {}
 
     public function show(Request $request, string $event): JsonResponse
     {
-        $model = $this->event($event, 'view');
+        $model = $this->event($request, $event, 'events.view');
 
         return response()->json(['data' => EventPaymentGatewayRules::present($this->selection, $model) + [
             'available' => $this->selection->present($this->settings->selectable()),
@@ -33,7 +33,7 @@ final class EventPaymentGatewayController
 
     public function update(Request $request, string $event): JsonResponse
     {
-        $model = $this->event($event, 'update');
+        $model = $this->event($request, $event, 'events.update');
         $data = EventPaymentGatewayRules::validate($request);
         $result = $this->selection->replace($model, $data['gateways'], $request->user());
 
@@ -43,11 +43,17 @@ final class EventPaymentGatewayController
         ]]);
     }
 
-    private function event(string $id, string $ability): Event
+    private function event(Request $request, string $id, string $permission): Event
     {
         abort_unless(Str::isUuid($id), 404);
         $model = Event::query()->findOrFail($id);
-        Authz::authorize($ability, $model);
+        // Brief N2 A: the event owner (organizer scope), a platform grant, or a Super
+        // Admin may view; updating needs events.update in the same scope. Anyone else
+        // gets a clear 403, not a silent not-found.
+        $user = $request->user();
+        $allowed = $this->access->can($user, $permission, $model->organizer_id)
+            || ($permission === 'events.view' && $this->access->can($user, 'orders.view', $model->organizer_id));
+        abort_unless($allowed, 404); // another organizer's event stays hidden
 
         return $model;
     }

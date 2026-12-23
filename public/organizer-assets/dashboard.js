@@ -1552,6 +1552,43 @@
         });
         $('teamSlips').hidden = !slips.length;
     }
+    // Brief N2 C: Team-page create-staff (event + gate pickers, slips shown once).
+    async function loadTeamPage() {
+        if (!S.events || !S.events.length) await loadEvents();
+        options('tpEvent', (S.events || []).map((e) => ({ value: e.id, label: e.title + ' (' + (e.public_code || e.code || '') + ')' })), (S.events || []).length ? 'Choose an event' : 'No events yet');
+        await loadTeamPageGates();
+    }
+    async function loadTeamPageGates() {
+        const id = $('tpEvent').value;
+        if (!id) { options('tpGate', [], 'Choose an event first'); return; }
+        const r = await api('/organizer/events/' + id + '/gates');
+        const gates = r.ok ? (r.data.data || []).filter((g) => g.status === 'active' || !g.status) : [];
+        options('tpGate', gates.map((g) => ({ value: g.id, label: g.name })), gates.length ? 'Choose a gate' : 'Add a gate on the event page first');
+    }
+    async function createTeamPageStaff(ev) {
+        ev.preventDefault();
+        if (!$('tpEvent').value) { banner('Choose an event.', 'warn'); return; }
+        if (!$('tpGate').value) { banner('Choose a gate.', 'warn'); return; }
+        const body = { gate_id: $('tpGate').value, count: Number($('tpCount').value || 1) };
+        if ($('tpName').value.trim()) body.name = $('tpName').value.trim();
+        await busy($('teamPageForm'), async () => {
+            const r = await api('/organizer/events/' + $('tpEvent').value + '/team', { method: 'POST', body });
+            if (fail(r)) return;
+            const slips = (r.data.data && r.data.data.slips) || r.data.slips || [];
+            const list = $('tpSlipList'); list.textContent = '';
+            slips.forEach((slip) => {
+                const box = el('div', { class: 'staff-slip' });
+                box.appendChild(el('h4', { text: slip.event.title + ' (' + slip.event.code + ') — ' + slip.gate.name }));
+                box.appendChild(el('p', { text: 'Staff: ' + slip.name }));
+                box.appendChild(el('p', {}, ['Login ID: ', el('span', { class: 'mono', text: slip.login_id })]));
+                box.appendChild(el('p', {}, ['Password: ', el('span', { class: 'mono', text: slip.password })]));
+                box.appendChild(el('p', {}, ['Sign in (Staff tab): ', el('span', { class: 'mono', text: slip.login_url })]));
+                list.appendChild(box);
+            });
+            $('tpSlips').hidden = !slips.length;
+            banner(slips.length ? 'Staff created. Print the slips now — passwords are shown once.' : 'Staff created.', 'ok');
+        });
+    }
     async function loadTeam() {
         const r = await api(eventApi('/team'));
         if (!r.ok) return false;
@@ -1959,7 +1996,7 @@
         if (name === 'orders') await loadAllOrders();
         else if (name === 'analytics') await loadAnalytics();
         else if (name === 'checkin') await loadCheckin();
-        else if (name === 'team') await loadInbox();
+        else if (name === 'team') { await loadTeamPage(); await loadInbox(); }
         else if (name === 'revenue') { await loadBalance(); await loadPayouts(); }
         // Brief K: the event-list pages (My Events, Ticket Types, Studio, Attendees)
         // re-read the events when opened instead of showing the sign-in snapshot.
@@ -2107,7 +2144,7 @@
         $('anViewDayBtn').className = 'btn' + (view === 'day' ? ' primary' : '');
         $('anViewEventBtn').className = 'btn' + (view === 'event' ? ' primary' : '');
         $('anDaysRow').hidden = view !== 'day';
-        options('anEvent', (S.events || []).map((e) => ({ value: e.id, label: e.title + ' (' + e.code + ')' })), 'All events');
+        options('anEvent', (S.events || []).map((e) => ({ value: e.id, label: e.title + ' (' + (e.public_code || e.code || '') + ')' })), 'All events');
         S.analyticsEvent = $('anEvent').value;
         if (view === 'day') {
             $('anChartTitle').textContent = 'Sales by day';
@@ -2160,7 +2197,7 @@
     function fillEventPicker(id, events, keep) {
         const sel = $(id);
         const prev = keep || sel.value;
-        options(id, events.map((e) => ({ value: e.id, label: e.title + ' (' + e.code + ')' })), events.length ? undefined : 'No events yet');
+        options(id, events.map((e) => ({ value: e.id, label: e.title + ' (' + (e.public_code || e.code || '') + ')' })), events.length ? undefined : 'No events yet');
         if (prev && events.some((e) => e.id === prev)) sel.value = prev;
         return sel.value;
     }
@@ -2215,7 +2252,7 @@
 
     async function loadAllOrders() {
         // Brief F point 6b: the event picker lists the organizer's own events (loaded at boot).
-        options('allOrdersEvent', (S.events || []).map((e) => ({ value: e.id, label: e.title + ' (' + e.code + ')' })), 'All events');
+        options('allOrdersEvent', (S.events || []).map((e) => ({ value: e.id, label: e.title + ' (' + (e.public_code || e.code || '') + ')' })), 'All events');
         const p = new URLSearchParams();
         if ($('allOrdersEvent').value) p.set('event', $('allOrdersEvent').value);
         if ($('allOrdersStatus').value) p.set('status', $('allOrdersStatus').value);
@@ -2469,6 +2506,10 @@
         bindDescriptionCounts();
         on('staffForm', 'submit', addStaff);
         on('teamForm', 'submit', createTeamStaff);
+        on('teamPageForm', 'submit', createTeamPageStaff);
+        on('tpEvent', 'change', loadTeamPageGates);
+        on('tpPrint', 'click', () => window.print());
+        on('tpSlipsHide', 'click', () => { $('tpSlipList').textContent = ''; $('tpSlips').hidden = true; });
         on('teamPrint', 'click', () => window.print());
         on('teamSlipsHide', 'click', () => { $('teamSlipList').textContent = ''; $('teamSlips').hidden = true; });
         on('connectFind', 'submit', findConnect);

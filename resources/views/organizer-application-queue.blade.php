@@ -9,7 +9,10 @@
     {{-- All data comes from the authenticated API after sign-in; the page itself holds nothing. --}}
     <meta name="tickabo-api" content="{{ $apiBase }}">
     @include('panel.session')
+    <link rel="stylesheet" href="/panel-assets/console.css?v={{ \App\Support\AssetVersion::for('panel-assets/console.css') }}">
     <link rel="stylesheet" href="/history-assets/history.css?v={{ \App\Support\AssetVersion::for('history-assets/history.css') }}">
+    <link rel="stylesheet" href="/panel-assets/nav.css?v={{ \App\Support\AssetVersion::for('panel-assets/nav.css') }}">
+    <script src="/panel-assets/nav.js?v={{ \App\Support\AssetVersion::for('panel-assets/nav.js') }}" defer></script>
     <link rel="stylesheet" href="/applicant-assets/organizer-application-queue.css?v={{ \App\Support\AssetVersion::for('applicant-assets/organizer-application-queue.css') }}">
     <script src="/applicant-assets/organizer-application-queue.js?v={{ \App\Support\AssetVersion::for('applicant-assets/organizer-application-queue.js') }}" defer></script>
     @include('partials.theme')
@@ -21,9 +24,14 @@
     <button id="logoutBtn" class="btn" type="button" hidden>Sign out</button>
 </header>
 
+<div id="panelNav" data-panel-part class="panel-nav-slot" data-nav-source="server" {{ ($navArea ?? null) === 'admin' ? '' : 'hidden' }}>@if($signedIn)
+    @includeWhen(($navArea ?? null) === 'admin', 'nav.admin')
+@endif
+</div>
+
 <div id="banner" class="banner" hidden></div>
 
-<main>
+<main class="shell-main">
     {{-- Brief F point 10f: hidden until the session script says otherwise, so a signed-in admin
          never sees the sign-in card flash first and then the queue. --}}
     <section id="view-login" hidden>
@@ -38,6 +46,13 @@
     </section>
 
     <section id="view-queue" data-panel-part hidden>@if($signedIn)
+    @if(($navArea ?? null) === 'admin')
+    <div class="console">
+        @include('panel.admin-sidebar', ['active' => 'organizer-applications'])
+        <div class="console-main">
+            @include('panel.admin-topbar')
+            <div class="pages">
+    @endif
         <form id="filters" class="filters" autocomplete="off">
             <label>Status
                 <select id="fStatus">
@@ -67,6 +82,11 @@
             <button id="prevBtn" class="btn" type="button">Newer</button>
             <button id="nextBtn" class="btn" type="button">Older</button>
         </div>
+    @if(($navArea ?? null) === 'admin')
+            </div>
+        </div>
+    </div>
+    @endif
     @endif
     </section>
 </main>
