@@ -586,6 +586,8 @@ class OrganizerDashboardTest extends TestCase
         $this->assertStringContainsString("method: 'POST'", $script);
 
         // The endpoints behind the card, driven the way the card drives them.
+        $paid = Order::create(['event_id' => $this->eventA->id, 'status' => 'paid', 'buyer_name' => 'Buyer', 'buyer_email' => 'buyer@example.com', 'buyer_phone' => '01711000111', 'currency' => 'BDT', 'total_minor' => 2000000]);
+        $paid->forceFill(['paid_at' => now()])->save();
         $created = $this->as($this->hostA)->postJson('/api/organizer/payout-requests', [
             'amount_minor' => 500000, 'method' => 'bKash 01711000111', 'event_id' => $this->eventA->id,
         ])->assertCreated()->assertJsonPath('data.status', 'pending')->json('data.id');
@@ -616,14 +618,14 @@ class OrganizerDashboardTest extends TestCase
 
     public function test_home_goes_back_to_the_main_website_not_the_dashboard(): void
     {
-        // Owner rule (2026-11-30, PATCH-14): after login, Home takes the user back to the main
-        // website (ticket buying). Home inside a dashboard must not trap the user in the dashboard:
-        // the brand is the Home link, the header carries an explicit Home link too, and the script
-        // must not hijack either back into the panel ("All events" is the in-panel home instead).
+        // Brief N item 2 (owner, 2026-12-23; reverses the 2026-11-30 PATCH-14 brand rule):
+        // the panel logo goes to this account's dashboard home (/organizer), never the public
+        // website. The explicit "Home" text link still goes back to the main website, and the
+        // script must not hijack either ("All events" is the in-panel home instead).
         foreach (['/organizer', $this->eventPage($this->eventA)] as $url) {
             $x = $this->xpath($this->as($this->hostA)->get($url)->assertOk()->getContent());
             $brand = $x->query('//*[@id="homeLink"]')->item(0);
-            $this->assertSame('/', $brand->getAttribute('href'), "brand on {$url}");
+            $this->assertSame('/organizer', $brand->getAttribute('href'), "brand on {$url}");
             $home = $x->query('//a[@id="homeNavLink"]');
             $this->assertSame(1, $home->length, "explicit Home link on {$url}");
             $this->assertSame('/', $home->item(0)->getAttribute('href'));

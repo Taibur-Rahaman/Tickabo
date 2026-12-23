@@ -44,20 +44,31 @@ final class OrganizerOrderController
         // Phase 4 (Brief B §3C): the same order query the admin Orders page reads (SalesReadModel), scoped below.
         $query = $this->sales->ordersQuery(null);
 
+        // Brief N item 9: ONLY this account's own organizers' orders, server-side.
+        // ownOrganizerScope never widens to platform-wide, so a Super Admin / platform
+        // grant on this organizer endpoint returns no other organizer's orders either
+        // (admins use GET /api/admin/orders for the platform list).
+        $scope = $this->access->ownOrganizerScope($user, 'orders.view');
+        if ($scope === []) {
+            $this->audit->record('organizer.access_denied', 'denied', $user->id, 'order', null, ['action' => 'orders.list']);
+
+            return response()->json(['message' => 'Forbidden.'], 403);
+        }
+        $query->whereIn('e.organizer_id', $scope);
         if (! empty($data['event'])) {
-            // A specific event: resolve it, then check scope (403 + audit for another organizer's event).
-            $event = $this->events->event($user, $data['event'], 'orders.view', 'orders.list');
-            $query->where('o.event_id', $event->id);
-        } else {
-            $scope = $this->access->organizerScope($user, 'orders.view');
-            if ($scope === []) {
-                $this->audit->record('organizer.access_denied', 'denied', $user->id, 'order', null, ['action' => 'orders.list']);
+            // A specific event must also be one of the account's own (403 + audit otherwise).
+            $event = \App\Modules\Events\Models\Event::query()->find($data['event']);
+            if ($event === null) {
+                return response()->json(['message' => 'Not found.'], 404);
+            }
+            if (! in_array($event->organizer_id, $scope, true)) {
+                $this->audit->record('organizer.access_denied', 'denied', $user->id, 'event', $event->id, [
+                    'action' => 'orders.list', 'permission' => 'orders.view',
+                ]);
 
                 return response()->json(['message' => 'Forbidden.'], 403);
             }
-            if ($scope !== null) {
-                $query->whereIn('e.organizer_id', $scope);
-            }
+            $query->where('o.event_id', $event->id);
         }
         if (! empty($data['status'])) {
             $query->where('o.status', $data['status']);

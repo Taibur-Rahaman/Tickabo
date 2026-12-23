@@ -42,7 +42,7 @@
         {{-- Owner rule (2026-11-30): Home takes the user back to the main website (ticket
              buying). The brand is the Home link, and the header carries an explicit Home link
              too; dashboard.js must not hijack either back into the panel. --}}
-        @include('partials.brand', ['page' => 'Organizer', 'brandId' => 'homeLink'])
+        @include('partials.brand', ['page' => 'Organizer', 'brandId' => 'homeLink', 'homeHref' => '/organizer'])
         <div class="bar-right">
             <a id="homeNavLink" href="/">Home</a>
             <span id="who" class="muted small"></span>
@@ -329,7 +329,8 @@
                 </div>
                 <div class="card" id="payoutCard">
                     <h2>Payouts</h2>
-                    <p class="muted small">1 · You ask for an amount · 2 · the platform sends the money by hand · 3 · the status moves to Processing, then Sent.</p>
+                    <p class="muted small">1 · You ask for an amount up to your available balance · 2 · the platform sends the money by hand, in part or in full · 3 · each payment and admin note shows in your history below.</p>
+                    <p class="muted small">Available to request: <b id="payoutAvailable">—</b> · already paid out <span id="payoutDisbursed">—</span> · waiting on open requests <span id="payoutReserved">—</span>.</p>
                     <form id="payoutForm" class="stack" autocomplete="off">
                         <label>Amount (৳) <input id="payoutAmount" class="input" type="number" min="1" step="0.01" required></label>
                         <label>Method <input id="payoutMethod" class="input" type="text" maxlength="255" placeholder="bKash, Nagad or bank" required></label>
@@ -348,7 +349,7 @@
             <div class="card" id="balanceCard">
                 <h2>Balance</h2>
                 <p class="kpi-num" id="balTotal">—</p>
-                <p class="muted small">Your total after Tickabo's share is taken — the money that goes to you. Gross <span id="balGross2">—</span> · Tickabo's share <span id="balShare2">—</span> · payouts already sent <span id="balPayouts2">—</span>.</p>
+                <p class="muted small">Available to request now. Gross <span id="balGross2">—</span> · Tickabo's share <span id="balShare2">—</span> · your earnings <span id="balNet2">—</span> · already paid out <span id="balPayouts2">—</span> · waiting on open requests <span id="balReserved2">—</span>.</p>
                 <div class="card table-card scroll">
                     <table class="table"><thead><tr><th>Event</th><th class="num">Tickets sold</th><th class="num">Money in</th><th class="num">Tickabo's share</th><th class="num">Yours</th><th>Tickets sold</th></tr></thead>
                         <tbody id="balEventsBody"></tbody></table>
@@ -619,6 +620,37 @@
         <div class="panel" id="panel-staff" hidden>
             <h2>Staff</h2>
             <p class="muted small">People who can scan tickets at this event. Staff only scan; they cannot open this panel. The quick way to add someone is a Gate Code.</p>
+            {{-- Brief N item 11: Organizer Team. Create staff (generated ID + password, shown once,
+                 printable slips, gate ready beforehand) + accept/reject self-registered staff. --}}
+            <div id="teamBox" class="card">
+                <h3>Team — create staff</h3>
+                <p class="muted small">Create staff for a gate before the event: the system makes each person's login ID and password. Print the slips and hand one to each person — they sign in on the Staff tab and their gate is already set. Passwords are shown once only; use Reset to make a new one. Backup: staff can also self-register with this event's code (<span id="teamEventCode" class="mono"></span>) and you accept or reject them below.</p>
+                <form id="teamForm" class="grid" autocomplete="off">
+                    <label>Gate <select id="teamGate" class="input" required></select></label>
+                    <label>Name (optional) <input id="teamName" class="input" type="text" maxlength="100" placeholder="e.g. Gate team"></label>
+                    <label>How many <input id="teamCount" class="input" type="number" min="1" max="50" value="1"></label>
+                    <label>Auto-freeze days after event (optional) <input id="teamAutoFreeze" class="input" type="number" min="0" max="365" placeholder="Default"></label>
+                    <div class="actions span"><button class="btn primary" type="submit">+ Create staff</button></div>
+                </form>
+                <div id="teamSlips" hidden>
+                    <p class="small"><strong>Staff slips — shown once.</strong> Print now; passwords cannot be shown again (Reset makes a new one).</p>
+                    <div id="teamSlipList"></div>
+                    <div class="actions"><button id="teamPrint" class="btn primary" type="button">Print slips</button>
+                    <button id="teamSlipsHide" class="btn ghost" type="button">Hide slips</button></div>
+                </div>
+                <h4>Team members &amp; staff requests</h4>
+                <div class="scroll">
+                    <table class="table">
+                        <thead><tr><th>Person</th><th>How</th><th>Status</th><th>Gate</th><th></th></tr></thead>
+                        <tbody id="teamBody"></tbody>
+                    </table>
+                </div>
+            </div>
+            <style>
+                .staff-slip{border:1.5px dashed #888;border-radius:10px;padding:14px 16px;margin:10px 0;page-break-inside:avoid}
+                .staff-slip h4{margin:0 0 6px}.staff-slip p{margin:3px 0}.staff-slip .mono{font-family:ui-monospace,monospace;word-break:break-all}
+                @media print{body *{visibility:hidden}#teamSlips,#teamSlips *{visibility:visible}#teamSlips{position:absolute;inset:0 auto auto 0;width:100%}#teamPrint,#teamSlipsHide{display:none}}
+            </style>
             {{-- OD-047: people who tapped "connect as staff" in the scanner app. Approving one picks the gate; their phone then sets itself up. --}}
             <div id="connectBox" class="card">
                 <h3>Connect requests</h3>

@@ -386,7 +386,8 @@ class PanelLoginShellTest extends TestCase
         $this->assertTrue($reload['loginHidden'], 'no second sign-in form');
 
         $navigated = collect($steps['navigate'])->keyBy('path');
-        foreach (['/admin/payment-gateways' => 'view-list', '/payout-requests' => 'view-queue', '/refund-requests' => 'view-queue'] as $path => $part) {
+        // Brief N item 7: payment gateways mounts one console slot (view-panel).
+        foreach (['/admin/payment-gateways' => 'view-panel', '/payout-requests' => 'view-queue', '/refund-requests' => 'view-queue'] as $path => $part) {
             $this->assertSame(200, $navigated[$path]['status'], "{$path}: no re-sign-in");
             $this->assertTrue($navigated[$path]['sameToken'], $path);
             $this->assertContains($part, $navigated[$path]['filled'], "{$path}: panel mounted");

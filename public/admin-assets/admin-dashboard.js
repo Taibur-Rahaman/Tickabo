@@ -20,7 +20,7 @@
     const on = (id, evName, fn) => { const n = $(id); if (n) n.addEventListener(evName, fn); };
     const meta = (n) => (document.querySelector('meta[name="' + n + '"]') || {}).content || '';
     const API = meta('tickabo-api');
-    const S = { token: null, page: 'dashboard', loaded: {}, canResetPassword: false, ordersPage: 1, ordersLast: 1, eventsPage: 1, eventsLast: 1, organizersPage: 1, organizersLast: 1, usersPage: 1, usersLast: 1, devicesPage: 1, devicesLast: 1, activityPage: 1, activityLast: 1, staffPage: 1, staffLast: 1, connectPage: 1, connectLast: 1, approvalsPage: 1, approvalsLast: 1, analyticsView: 'event', analyticsPage: 1, analyticsLast: 1, analyticsDays: 30, analyticsEvent: '', adminOrderEvents: null, pollTimer: null, balanceOrganizer: null, balanceEvent: null, eventFeeLoaded: null };
+    const S = { token: null, page: 'dashboard', loaded: {}, canResetPassword: false, ordersPage: 1, ordersLast: 1, eventsPage: 1, eventsLast: 1, organizersPage: 1, organizersLast: 1, usersPage: 1, usersLast: 1, devicesPage: 1, devicesLast: 1, activityPage: 1, activityLast: 1, staffPage: 1, staffLast: 1, connectPage: 1, connectLast: 1, approvalsPage: 1, approvalsLast: 1, analyticsView: 'event', analyticsPage: 1, analyticsLast: 1, analyticsDays: 30, analyticsEvent: '', adminOrderEvents: null, draftsPage: 1, draftsLast: 1, draftOrganizers: [], pollTimer: null, balanceOrganizer: null, balanceEvent: null, eventFeeLoaded: null };
 
     function banner(text, kind) {
         const b = $('banner');
@@ -386,6 +386,30 @@
     }
 
     function pendingText(n) { return (n || 0) + ' pending'; }
+
+    // Brief N items 3+6: fill an organizer dropdown from {id,name,email} options,
+    // keeping the current pick when it is still offered.
+    function fillOrganizerOptions(sel, options, allLabel) {
+        const current = sel.value;
+        sel.textContent = '';
+        const all = document.createElement('option');
+        all.value = '';
+        all.textContent = allLabel;
+        sel.appendChild(all);
+        (options || []).forEach((o) => {
+            const opt = document.createElement('option');
+            opt.value = o.id;
+            opt.textContent = o.name + (o.email ? ' (' + o.email + ')' : '');
+            sel.appendChild(opt);
+        });
+        sel.value = (options || []).some((o) => o.id === current) ? current : '';
+    }
+
+    const debounceTimers = {};
+    function debounced(key, fn) {
+        clearTimeout(debounceTimers[key]);
+        debounceTimers[key] = setTimeout(fn, 300);
+    }
 
     async function loadKpis() {
         $('section-kpis').hidden = false;
@@ -1250,6 +1274,104 @@
         $('ordersNextBtn').disabled = S.ordersPage >= S.ordersLast;
         if (!rows.length) emptyRow(body, 9, 'No orders match.');
         rows.forEach((o) => orderRow(body, o, true));
+        loadDrafts().catch(() => {}); // Brief N item 5: Incomplete/Drafts under the orders list
+    }
+
+    // ---- Brief N item 5: incomplete-checkout drafts + unified lead export (admin-only API).
+    function draftParams() {
+        const p = new URLSearchParams();
+        const completeness = $('fDraftCompleteness').value;
+        p.set('completeness', completeness);
+        p.set('status', completeness === 'incomplete' ? 'incomplete' : 'all');
+        p.set('purchased_before', $('fDraftPurchased').value);
+        p.set('archived', $('fDraftArchived').value);
+        if ($('fDraftOrganizer').value) p.set('organizer_id', $('fDraftOrganizer').value);
+        else if ($('fDraftOrganizerQ').value.trim()) p.set('organizer_q', $('fDraftOrganizerQ').value.trim());
+        if ($('fDraftEvent').value) p.set('event_id', $('fDraftEvent').value);
+        if ($('fDraftFrom').value) p.set('from', $('fDraftFrom').value);
+        if ($('fDraftTo').value) p.set('to', $('fDraftTo').value);
+        return p;
+    }
+
+    function fillDraftSelect(id, options, allLabel, label) {
+        const sel = $(id);
+        const current = sel.value;
+        sel.textContent = '';
+        const all = document.createElement('option');
+        all.value = ''; all.textContent = allLabel; sel.appendChild(all);
+        (options || []).forEach((o) => {
+            const opt = document.createElement('option');
+            opt.value = o.id; opt.textContent = label(o); sel.appendChild(opt);
+        });
+        sel.value = (options || []).some((o) => o.id === current) ? current : '';
+    }
+
+    async function loadDrafts() {
+        const body = $('draftsBody');
+        if (!body) return;
+        const p = draftParams();
+        p.set('page', String(S.draftsPage));
+        p.set('per_page', '25');
+        const r = await api('/admin/checkout-drafts?' + p.toString()).catch(() => null);
+        if (!r) { body.textContent = ''; $('draftsInfo').textContent = 'Drafts could not be loaded. Open Orders again to retry.'; return; }
+        if (r.status === 403) { body.textContent = ''; $('draftsInfo').textContent = 'This account has no platform-wide orders grant.'; return; }
+        if (handleError(r)) { body.textContent = ''; return; }
+        if (Array.isArray(r.data.organizers) && r.data.organizers.length) S.draftOrganizers = r.data.organizers;
+        fillDraftSelect('fDraftOrganizer', S.draftOrganizers, 'All organizers', (o) => o.name);
+        fillDraftSelect('fDraftEvent', r.data.events, 'All events', (e) => e.title + ' (' + e.code + ')');
+        body.textContent = '';
+        const rows = r.data.data || [];
+        S.draftsLast = (r.data.meta && r.data.meta.last_page) || 1;
+        const total = (r.data.meta && r.data.meta.total) || 0;
+        $('draftsInfo').textContent = total
+            ? ('Page ' + S.draftsPage + ' of ' + S.draftsLast + ' · ' + total + ' drafts, newest first. Archived, never deleted.')
+            : 'No drafts match. Half-filled checkouts appear here as buyers type.';
+        $('draftsPrevBtn').disabled = S.draftsPage <= 1;
+        $('draftsNextBtn').disabled = S.draftsPage >= S.draftsLast;
+        if (!rows.length) emptyRow(body, 11, 'No drafts match.');
+        rows.forEach((d) => {
+            const tr = body.insertRow();
+            cell(tr, d.name || '—');
+            cell(tr, d.phone || '—', 'mono');
+            cell(tr, d.email || '—');
+            codeTitle(tr, d.event && d.event.code, d.event && d.event.title);
+            cell(tr, d.organizer ? d.organizer.name : '—');
+            cell(tr, d.category || '—');
+            cell(tr, d.quantity, 'num');
+            cell(tr, d.updated_at ? localTime(d.updated_at) : '—');
+            statusCell(tr, d.converted ? 'paid' : 'pending_payment',
+                (d.converted ? 'Converted' + (d.order_code ? ' · ' + d.order_code : '') : 'Incomplete') + (d.archived ? ' · archived' : ''));
+            cell(tr, d.purchased_before ? 'Yes' : 'No');
+            const td = document.createElement('td');
+            const b = document.createElement('button');
+            b.type = 'button'; b.className = 'btn';
+            b.textContent = d.archived ? 'Unarchive' : 'Archive';
+            b.dataset.draftArchive = d.id;
+            b.dataset.archived = d.archived ? '1' : '';
+            td.appendChild(b);
+            tr.appendChild(td);
+        });
+    }
+
+    async function exportDrafts() {
+        const btn = $('draftsExportBtn');
+        btn.disabled = true;
+        try {
+            const res = await fetch(API + '/admin/checkout-drafts/export.csv?' + draftParams().toString(), {
+                headers: { Accept: 'text/csv', Authorization: 'Bearer ' + S.token },
+                credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
+            });
+            if (!res.ok) { banner(res.status === 403 ? 'This account cannot export leads.' : 'Export failed (' + res.status + ').', 'bad'); return; }
+            const blob = await res.blob();
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url; a.download = 'checkout-leads.csv';
+            document.body.appendChild(a); a.click(); a.remove();
+            window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+            banner('Lead list exported (full phone numbers included).', 'good');
+        } catch (e) {
+            banner('No connection. Check the network and try again.', 'warn');
+        } finally { btn.disabled = false; }
     }
 
     function topSearch(ev) {
@@ -1273,6 +1395,7 @@
             if ($('fBalanceFrom').value) p.set('from', $('fBalanceFrom').value);
             if ($('fBalanceTo').value) p.set('to', $('fBalanceTo').value);
         }
+        if ($('fBalanceOrganizerQ').value.trim()) p.set('organizer_q', $('fBalanceOrganizerQ').value.trim());
         if (S.balanceOrganizer) p.set('organizer_id', S.balanceOrganizer);
         if (S.balanceEvent) p.set('event_id', S.balanceEvent);
         return p;
@@ -1320,6 +1443,22 @@
         sel.value = (organizers || []).some((o) => o.organizer.id === current) ? current : '';
     }
 
+    // Brief N item 6: cleared payments, date + amount each time (sent payouts only).
+    function renderBalanceHistory(rows) {
+        const body = $('balanceHistoryBody');
+        if (!body) return;
+        body.textContent = '';
+        if (!rows.length) { emptyRow(body, 5, 'No cleared payments in this range yet.'); return; }
+        rows.forEach((h) => {
+            const tr = body.insertRow();
+            cell(tr, h.cleared_at ? new Date(h.cleared_at).toLocaleString() : '—');
+            cell(tr, h.organizer ? (h.organizer.name || '—') : '—');
+            cell(tr, h.event ? (h.event.title + ' (' + h.event.code + ')') : '— (organizer level)');
+            cell(tr, money2(h.amount_minor), 'num');
+            cell(tr, h.method || '—');
+        });
+    }
+
     async function loadBalance() {
         // Brief G item 9 (§H2): a non-custom range has no From/To — clear any
         // stale custom dates so the fields cannot contradict the subtitle
@@ -1338,6 +1477,8 @@
         if (handleError(r)) return;
         const d = r.data.data || {};
         showBalanceTotals(d.totals || {});
+        if (Array.isArray(d.organizer_options)) fillOrganizerOptions($('fBalanceOrganizer'), d.organizer_options, 'All');
+        renderBalanceHistory(d.payment_history || []);
         // Brief G item 11 (§H4): keep the dropdown showing the drilled-in organizer (its option
         // came from the last full-view fill); the full view refills the options below.
         if (S.balanceOrganizer) {
@@ -1362,6 +1503,8 @@
             cell(tr, money2(d.totals.gross_minor), 'num');
             cell(tr, money2(d.totals.commission_minor), 'num');
             cell(tr, money2(d.totals.net_minor), 'num');
+            cell(tr, money2(d.totals.payouts_sent_minor), 'num');
+            cell(tr, money2(d.totals.balance_minor), 'num');
             cell(tr, categoryText(d.categories));
             cell(tr, '');
             emptyRow(body, 8, 'Showing one event above. Clear the drill-down to see all organizers.');
@@ -1373,7 +1516,7 @@
             const db = $('balanceDetailBody');
             db.textContent = '';
             detail.hidden = false;
-            if (!d.events.length) emptyRow(db, 7, 'No events with paid orders in this range.');
+            if (!d.events.length) emptyRow(db, 10, 'No events with paid orders in this range.');
             d.events.forEach((ev) => {
                 const tr = db.insertRow();
                 codeTitle(tr, ev.event && ev.event.code, ev.event && ev.event.title);
@@ -1382,6 +1525,8 @@
                 cell(tr, money2(ev.gross_minor), 'num');
                 cell(tr, money2(ev.commission_minor), 'num');
                 cell(tr, money2(ev.net_minor), 'num');
+                cell(tr, money2(ev.payouts_sent_minor), 'num');
+                cell(tr, money2(ev.remaining_minor), 'num');
                 cell(tr, categoryText(ev.categories));
                 const actions = document.createElement('td');
                 const btn = document.createElement('button');
@@ -1397,7 +1542,7 @@
         }
         $('balanceCrumb').textContent = '';
         const rows = d.organizers || [];
-        fillBalanceOrganizerFilter(rows);
+        if (!Array.isArray(d.organizer_options)) fillBalanceOrganizerFilter(rows);
         if (!rows.length) emptyRow(body, 8, 'No paid orders in this range yet.');
         rows.forEach((o) => {
             const tr = body.insertRow();
@@ -1825,6 +1970,8 @@
         const p = new URLSearchParams();
         if ($('fEventStatus').value) p.set('status', $('fEventStatus').value);
         if ($('fEventQ').value.trim()) p.set('q', $('fEventQ').value.trim());
+        if ($('fEventOrganizer').value) p.set('organizer_id', $('fEventOrganizer').value);
+        else if ($('fEventOrganizerQ').value.trim()) p.set('organizer_q', $('fEventOrganizerQ').value.trim());
         p.set('page', String(S.eventsPage));
         p.set('per_page', '25');
         const r = await api('/admin/events?' + p.toString());
@@ -1832,6 +1979,7 @@
         if (handleError(r)) return;
         body.textContent = '';
         const rows = r.data.data || [];
+        if (r.data.organizers) fillOrganizerOptions($('fEventOrganizer'), r.data.organizers, 'All organizers');
         S.eventsLast = (r.data.meta && r.data.meta.last_page) || 1;
         const total = (r.data.meta && r.data.meta.total) || 0;
         $('eventsInfo').textContent = total ? ('Page ' + S.eventsPage + ' of ' + S.eventsLast + ' · ' + total + ' events · ' + ((r.data.meta && r.data.meta.published_now) || 0) + ' published now') : 'No events match.';
@@ -2089,7 +2237,8 @@
         // Brief G item 11 (§H4): the organizer dropdown applies as soon as it is selected, like
         // the Orders page's event filter; "All" (empty value) restores the full view.
         on('fBalanceOrganizer', 'change', () => { S.balanceOrganizer = $('fBalanceOrganizer').value || null; S.balanceEvent = null; loadBalance(); });
-        on('balanceReset', 'click', () => { S.balanceOrganizer = null; S.balanceEvent = null; $('fBalanceOrganizer').value = ''; loadBalance(); });
+        on('balanceReset', 'click', () => { S.balanceOrganizer = null; S.balanceEvent = null; $('fBalanceOrganizer').value = ''; $('fBalanceOrganizerQ').value = ''; loadBalance(); });
+        on('fBalanceOrganizerQ', 'input', () => debounced('balanceOrgQ', () => { if (!S.balanceOrganizer) loadBalance(); else { S.balanceOrganizer = null; S.balanceEvent = null; loadBalance(); } }));
         on('customTicketForm', 'submit', (ev) => { ev.preventDefault(); });
         on('ctGenerateBtn', 'click', generateCustomTicket);
         // Picking a value only refills the next list and clears the last result; it never generates.
@@ -2101,6 +2250,27 @@
             if (b) openOrderTickets(b.dataset.order);
         });
         on('otCloseBtn', 'click', () => { $('section-order-tickets').hidden = true; });
+        on('draftsFilter', 'submit', (ev) => { ev.preventDefault(); S.draftsPage = 1; loadDrafts(); });
+        on('draftsExportBtn', 'click', exportDrafts);
+        // Organizer search narrows the dropdown as you type; picking one applies it.
+        on('fDraftOrganizerQ', 'input', () => {
+            const q = $('fDraftOrganizerQ').value.trim().toLowerCase();
+            fillDraftSelect('fDraftOrganizer',
+                S.draftOrganizers.filter((o) => !q || o.name.toLowerCase().indexOf(q) >= 0),
+                'All organizers', (o) => o.name);
+        });
+        on('fDraftOrganizer', 'change', () => { S.draftsPage = 1; loadDrafts(); });
+        on('draftsBody', 'click', async (ev) => {
+            const b = ev.target.closest('button[data-draft-archive]');
+            if (!b) return;
+            b.disabled = true;
+            const r = await api('/admin/checkout-drafts/' + encodeURIComponent(b.dataset.draftArchive) + '/archive',
+                { method: 'PATCH', body: { archived: !b.dataset.archived } });
+            if (!handleError(r)) loadDrafts();
+            else b.disabled = false;
+        });
+        on('draftsPrevBtn', 'click', () => { if (S.draftsPage > 1) { S.draftsPage--; loadDrafts(); } });
+        on('draftsNextBtn', 'click', () => { if (S.draftsPage < S.draftsLast) { S.draftsPage++; loadDrafts(); } });
         on('ordersPrevBtn', 'click', () => { if (S.ordersPage > 1) { S.ordersPage--; loadOrders(); } });
         on('ordersNextBtn', 'click', () => { if (S.ordersPage < S.ordersLast) { S.ordersPage++; loadOrders(); } });
         on('analyticsDayBtn', 'click', () => { S.analyticsView = 'day'; loadAnalytics(); });
@@ -2111,6 +2281,9 @@
         on('analyticsPrevBtn', 'click', () => { if (S.analyticsPage > 1) { S.analyticsPage--; loadAnalytics(); } });
         on('analyticsNextBtn', 'click', () => { if (S.analyticsPage < S.analyticsLast) { S.analyticsPage++; loadAnalytics(); } });
         on('eventsFilter', 'submit', (ev) => { ev.preventDefault(); S.eventsPage = 1; loadEvents(); });
+        on('fEventOrganizer', 'change', () => { S.eventsPage = 1; loadEvents(); });
+        on('fEventOrganizerQ', 'input', () => debounced('eventOrgQ', () => { $('fEventOrganizer').value = ''; S.eventsPage = 1; loadEvents(); }));
+        on('eventsClear', 'click', () => { $('fEventStatus').value = ''; $('fEventQ').value = ''; $('fEventOrganizerQ').value = ''; $('fEventOrganizer').value = ''; S.eventsPage = 1; loadEvents(); });
         on('eventsPrevBtn', 'click', () => { if (S.eventsPage > 1) { S.eventsPage--; loadEvents(); } });
         on('eventsNextBtn', 'click', () => { if (S.eventsPage < S.eventsLast) { S.eventsPage++; loadEvents(); } });
         on('organizersPrevBtn', 'click', () => { if (S.organizersPage > 1) { S.organizersPage--; loadOrganizers(); } });

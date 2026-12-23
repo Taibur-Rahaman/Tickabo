@@ -208,6 +208,8 @@ class AdminOrganizerSyncTest extends TestCase
 
     public function test_admin_moves_a_payout_to_sent_and_the_organizer_list_follows(): void
     {
+        $paid = Order::create(['event_id' => $this->event->id, 'status' => 'paid', 'buyer_name' => 'Buyer', 'buyer_email' => 'buyer@example.com', 'buyer_phone' => '01711000111', 'currency' => 'BDT', 'total_minor' => 2000000]);
+        $paid->forceFill(['paid_at' => now()])->save();
         $id = $this->as($this->owner)->postJson('/api/organizer/payout-requests', [
             'amount_minor' => 500000, 'method' => 'bKash 01711000111', 'event_id' => $this->event->id,
         ])->assertCreated()->json('data.id');

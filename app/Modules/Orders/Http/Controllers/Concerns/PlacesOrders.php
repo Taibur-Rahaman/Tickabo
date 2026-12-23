@@ -30,6 +30,9 @@ trait PlacesOrders
             'items.*.quantity' => ['required', 'integer', 'min:1', 'max:'.config('tickabo.orders.max_items_per_order')],
             // Task 27 (OD-034): optional; one of the event's offered gateway keys (GET /api/events/{code}).
             'gateway' => ['sometimes', 'nullable', 'string', 'regex:/^[a-z][a-z0-9_-]{0,29}$/'],
+            // Brief N item 5: the browser's draft-lead session token, so the placed order can be
+            // linked to (and, once paid, convert) its incomplete-checkout draft. Optional.
+            'checkout_session_token' => ['sometimes', 'nullable', 'string', 'regex:/^[A-Za-z0-9_-]{16,128}$/'],
         ];
     }
 
@@ -83,6 +86,10 @@ trait PlacesOrders
             return response()->json(['message' => $e->getMessage(), 'ticket_type_id' => $e->ticketTypeId], 409);
         }
 
+        // Brief N item 5: link this order to its checkout draft (converted there once paid;
+        // a free order is already paid, so linkOrder converts it straight away).
+        app(\App\Modules\Orders\Services\CheckoutDraftService::class)
+            ->linkOrder($request->input('checkout_session_token'), $order);
         $data = $this->presentOrder($order->fresh());
         // OD-019: a zero-total order comes back already paid with "payment": null (no driver, no payment row,
         // nothing to redirect to). Its tickets are listed by GET /api/orders/{code} and GET /api/tickets.

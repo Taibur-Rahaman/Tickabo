@@ -18,7 +18,7 @@
 </head>
 <body>
 <header class="bar">
-    @include('partials.brand', ['page' => 'Home page editor'])
+    @include('partials.brand', ['page' => 'Home page editor', 'homeHref' => '/admin'])
     <div>
         <a href="/">Home</a>
         <span id="who" class="muted small"></span>

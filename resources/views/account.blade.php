@@ -25,7 +25,7 @@
 </head>
 <body class="page-account">
 <header class="bar">
-    @include('partials.brand', ['page' => 'My account'])
+    @include('partials.brand', ['page' => 'My account', 'homeHref' => '/account'])
     <button id="logoutBtn" class="btn" type="button" hidden>Sign out</button>
 </header>
 {{-- Owner rule (2026-11-30): Home inside a dashboard takes the user back to the main website.

@@ -137,6 +137,7 @@ final class GuestCheckoutPageController
         return $this->page('marketplace.checkout', [
             'title' => __('public.co_title', ['event' => $event->title]),
             'event' => [
+                'id' => $event->id,
                 'code' => $event->public_code,
                 'title' => $event->title,
                 'venue' => (string) $event->venue,

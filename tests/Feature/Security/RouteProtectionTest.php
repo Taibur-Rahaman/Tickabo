@@ -18,6 +18,7 @@ class RouteProtectionTest extends TestCase
     private const PUBLIC_ROUTES = [
         'auth.login',                    // rate limited
         'auth.register',                 // rate limited, always creates a Customer
+        'staff.register',                // Brief N item 11: rate limited, pending request only, no staff role
         'auth.password.forgot',          // rate limited, identical response for any email
         'auth.password.reset',           // rate limited, hashed single-use 60-minute token
         'events.public.show',            // published events only, read-only
@@ -38,6 +39,7 @@ class RouteProtectionTest extends TestCase
         'ticket-files.ticket',           // Brief J: one ticket's PDF, APP_KEY-signed expiring URL checked in the controller, rate limited
         'ticket-files.order-zip',        // Brief J: an order's ZIP of ticket PDFs, APP_KEY-signed expiring URL checked in the controller, rate limited
         'checkout.orders.tickets',       // Brief J: post-purchase page; the order's HMAC checkout token in the body, same 404 for any mismatch, rate limited
+        'checkout-drafts.store',         // Brief N item 5: draft-lead capture, allow-listed fields only (never card data), rate limited per session + IP; reads are admin-only
         'newsletter.subscribe',          // OD-046: home page footer form; stores one validated email, sends nothing, rate limited per IP
     ];
 

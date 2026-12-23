@@ -45,7 +45,7 @@
      injects it into #appRoot below (cached in IndexedDB for offline opens). --}}
 @php $bn = app()->getLocale() === 'bn'; @endphp
 <main id="loginShell">
-    <header class="tk-scanner-head">@include('partials.brand', ['page' => 'Gate scanner', 'asLink' => false])
+    <header class="tk-scanner-head">@include('partials.brand', ['page' => 'Gate scanner', 'homeHref' => '/scanner'])
         {{-- Brief K: EN default like the rest of the site, বাংলা one tap away (the signed-in scanner
              screens stay Bangla for gate staff; the sign-in shell follows the site language). --}}
         @if($bn)

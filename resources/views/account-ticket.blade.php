@@ -19,7 +19,7 @@
 </head>
 <body>
 <header class="bar">
-    @include('partials.brand', ['page' => 'Your ticket'])
+    @include('partials.brand', ['page' => 'Your ticket', 'homeHref' => '/account'])
     <button id="logoutBtn" class="btn" type="button" hidden>Sign out</button>
 </header>
 {{-- Phase 3.6 (OD-037): customer nav. It is in the page (hidden until sign-in) because, on this URL, a signed-in

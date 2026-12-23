@@ -136,7 +136,9 @@ class OrganizerApplicationPagesTest extends TestCase
             $this->assertStringNotContainsString('href="/organizer', $html);
             $this->assertStringNotContainsString('href="/admin/', $html);
             $this->assertStringNotContainsString('href="/scanner', $html);
-            $this->assertStringNotContainsString('href="/account', $html);
+            // Brief N item 2: the applicant page's logo goes to the customer's own account
+            // home (exact /account only — no deeper customer-panel links).
+            $this->assertStringNotContainsString('href="/account/', $html);
         }
     }
 }

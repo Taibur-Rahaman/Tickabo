@@ -50,9 +50,10 @@ final class BalanceCurrencyFormatTest extends TestCase
 
     public function test_every_balance_render_site_uses_the_two_decimal_formatter(): void
     {
-        // Summary cards (5), per-category text (1), event drill-down row (3),
-        // per-event rows (3), per-organizer rows (3) = 15 call sites + 1 definition.
-        $this->assertSame(16, substr_count($this->js, 'money2('), '15 Balance call sites + the definition');
+        // Summary cards (5), per-category text (1), payment history (1), event drill-down
+        // row (5), per-event rows (5), per-organizer rows (3) = 20 call sites + 1 definition.
+        // (Brief N items 6/10 added history + paid-out/remaining columns.)
+        $this->assertSame(21, substr_count($this->js, 'money2('), '20 Balance call sites + the definition');
         $start = strpos($this->js, 'function showBalanceTotals');
         $end = strpos($this->js, '// ---- custom ticket', $start);
         $this->assertNotFalse($start, 'showBalanceTotals exists');

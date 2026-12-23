@@ -9,7 +9,9 @@ use App\Modules\Identity\Models\Role;
 use App\Modules\Identity\Models\User;
 use App\Modules\Identity\Services\AccessControl;
 use App\Modules\Identity\Services\PanelNavigation;
+use App\Modules\Orders\Models\PayoutDisbursement;
 use App\Modules\Orders\Models\PayoutRequest;
+use App\Modules\Orders\Services\BalanceService;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -48,7 +50,7 @@ final class PayoutRequestController
     /** Columns every list may read. `pr.details` is deliberately absent. */
     private const LIST_COLUMNS = [
         'pr.id', 'pr.organizer_id', 'pr.event_id', 'pr.amount_minor', 'pr.currency', 'pr.method', 'pr.status',
-        'pr.requested_at', 'pr.processed_at', 'pr.sent_at', 'pr.processed_by',
+        'pr.requested_at', 'pr.processed_at', 'pr.sent_at', 'pr.processed_by', 'pr.admin_note', 'pr.rejected_at',
         'og.name as organizer_name', 'e.public_code as event_code', 'e.title as event_title', 'pu.name as processed_by_name',
     ];
 
@@ -56,6 +58,7 @@ final class PayoutRequestController
         private readonly AccessControl $access,
         private readonly AuditLogger $audit,
         private readonly PanelNavigation $nav,
+        private readonly BalanceService $balance,
     ) {}
 
     public function page(Request $request): Response
@@ -146,16 +149,28 @@ final class PayoutRequestController
             throw ValidationException::withMessages(['event_id' => 'This account belongs to more than one organizer. Send the event_id the payout is for.']);
         }
 
-        $payout = PayoutRequest::create([
-            'organizer_id' => $organizerId,
-            'event_id' => $event?->id,
-            'amount_minor' => $data['amount_minor'],
-            'currency' => config('tickabo.currency'),
-            'method' => $method,
-            'details' => $details !== '' ? $details : null,
-            'status' => PayoutRequest::STATUS_PENDING,
-            'requested_at' => now(),
-        ]);
+        // Brief N item 10: a request may not exceed the available balance
+        // (net earnings − disbursed − pending reserved, BalanceService — the
+        // one shared formula). The organizer row is locked so two concurrent
+        // requests cannot both spend the same available balance.
+        $payout = DB::transaction(function () use ($organizerId, $event, $data, $method, $details) {
+            Organizer::query()->lockForUpdate()->findOrFail($organizerId);
+            $available = $this->balance->availableForOrganizer($organizerId);
+            if ($data['amount_minor'] > $available) {
+                throw ValidationException::withMessages(['amount_minor' => 'That is more than your available balance ('.number_format($available / 100, 2).'). Request up to the available balance.']);
+            }
+
+            return PayoutRequest::create([
+                'organizer_id' => $organizerId,
+                'event_id' => $event?->id,
+                'amount_minor' => $data['amount_minor'],
+                'currency' => config('tickabo.currency'),
+                'method' => $method,
+                'details' => $details !== '' ? $details : null,
+                'status' => PayoutRequest::STATUS_PENDING,
+                'requested_at' => now(),
+            ]);
+        }, attempts: 3);
 
         // Resource is the ORGANIZER: ActivityQuery resolves organizer visibility from it, so the row shows on
         // the organizer's history page under Money. Amount/currency/status only; never method or details.
@@ -204,6 +219,7 @@ final class PayoutRequestController
         $filters = $request->validate([
             'status' => ['nullable', Rule::in(PayoutRequest::STATUSES)],
             'organizer_id' => ['nullable', 'uuid'],
+            'search' => ['nullable', 'string', 'max:255'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
             'page' => ['nullable', 'integer', 'min:1'],
         ]);
@@ -215,6 +231,9 @@ final class PayoutRequestController
         }
         if (! empty($filters['status'])) {
             $query->where('pr.status', $filters['status']);
+        }
+        if (! empty($filters['search'])) {
+            $query->where('og.name', 'like', '%'.trim($filters['search']).'%');
         }
 
         return $this->pageOf($query, (int) ($filters['per_page'] ?? 25), fn (object $r) => $this->adminRow($r));
@@ -230,7 +249,21 @@ final class PayoutRequestController
         $row = $this->baseQuery()->addSelect('pr.details')->where('pr.id', $payoutRequest)->first();
         abort_if($row === null, 404);
 
-        return response()->json(['data' => $this->adminRow($row) + ['details' => $row->details]]);
+        $totals = $this->balance->organizerBalance($row->organizer_id, null, null)['totals'];
+
+        return response()->json(['data' => $this->adminRow($row) + [
+            'details' => $row->details,
+            // Same BalanceService numbers the organizer revenue page and the
+            // admin balance page show — never a second formula here.
+            'balance' => [
+                'gross_minor' => $totals['gross_minor'],
+                'commission_minor' => $totals['commission_minor'],
+                'net_minor' => $totals['net_minor'],
+                'payouts_disbursed_minor' => $totals['payouts_disbursed_minor'],
+                'pending_reserved_minor' => $totals['pending_reserved_minor'],
+                'available_minor' => $totals['available_minor'],
+            ],
+        ]]);
     }
 
     public function adminProcessing(Request $request, string $payoutRequest): JsonResponse
@@ -241,6 +274,97 @@ final class PayoutRequestController
     public function adminSent(Request $request, string $payoutRequest): JsonResponse
     {
         return $this->move($request, $payoutRequest, PayoutRequest::STATUS_SENT);
+    }
+
+    /**
+     * Brief N item 10: record a manual partial/full disbursement. Amount must
+     * be a positive JSON integer no larger than the undisbursed remainder.
+     * Full remainder -> sent; otherwise partial. No gateway is called.
+     */
+    public function adminDisburse(Request $request, string $payoutRequest): JsonResponse
+    {
+        $actor = $request->user();
+        if (($denied = $this->denyUnlessAdmin($actor, 'payout-requests.disburse', $payoutRequest)) !== null) {
+            return $denied;
+        }
+        abort_unless(Str::isUuid($payoutRequest), 404);
+        $data = $request->validate([
+            'amount_minor' => ['required', 'integer', 'min:1'],
+            'note' => ['nullable', 'string', 'max:2000'],
+        ]);
+        if (! is_int($request->input('amount_minor'))) {
+            throw ValidationException::withMessages(['amount_minor' => 'The amount must be a whole number of minor units (JSON integer).']);
+        }
+        $note = isset($data['note']) ? trim($data['note']) : '';
+
+        $payout = DB::transaction(function () use ($payoutRequest, $data, $note, $actor) {
+            $locked = PayoutRequest::query()->lockForUpdate()->findOrFail($payoutRequest);
+            if (! in_array($locked->status, PayoutRequest::RESERVED_STATUSES, true)) {
+                throw ValidationException::withMessages(['payout_request' => 'Only a pending, processing or partially disbursed request can be disbursed.']);
+            }
+            $disbursed = (int) $locked->disbursements()->sum('amount_minor');
+            $remaining = (int) $locked->amount_minor - $disbursed;
+            if ($data['amount_minor'] > $remaining) {
+                throw ValidationException::withMessages(['amount_minor' => 'That is more than the remaining amount on this request.']);
+            }
+            PayoutDisbursement::create([
+                'payout_request_id' => $locked->id,
+                'amount_minor' => $data['amount_minor'],
+                'note' => $note !== '' ? $note : null,
+                'disbursed_at' => now(),
+                'disbursed_by' => $actor->id,
+            ]);
+            $full = $disbursed + $data['amount_minor'] >= (int) $locked->amount_minor;
+            $locked->forceFill([
+                'status' => $full ? PayoutRequest::STATUS_SENT : PayoutRequest::STATUS_PARTIAL,
+                'processed_at' => $locked->processed_at ?? now(),
+                'processed_by' => $locked->processed_by ?? $actor->id,
+                'sent_at' => $full ? now() : $locked->sent_at,
+                'admin_note' => $note !== '' ? $note : $locked->admin_note,
+            ])->save();
+
+            return $locked;
+        }, attempts: 3);
+
+        $this->audit->record('payout.disbursed', 'success', $actor->id, 'organizer', $payout->organizer_id,
+            $this->auditMeta($payout) + ['disbursed_minor' => $data['amount_minor']]);
+
+        return response()->json(['data' => $this->adminRow($this->find($payout->id))]);
+    }
+
+    /** Brief N item 10: reject the undisbursed remainder with a note the organizer can see. */
+    public function adminReject(Request $request, string $payoutRequest): JsonResponse
+    {
+        $actor = $request->user();
+        if (($denied = $this->denyUnlessAdmin($actor, 'payout-requests.reject', $payoutRequest)) !== null) {
+            return $denied;
+        }
+        abort_unless(Str::isUuid($payoutRequest), 404);
+        $data = $request->validate(['note' => ['required', 'string', 'max:2000']]);
+        $note = trim($data['note']);
+        if ($note === '') {
+            throw ValidationException::withMessages(['note' => 'A note is required when rejecting a payout request.']);
+        }
+
+        $payout = DB::transaction(function () use ($payoutRequest, $note, $actor) {
+            $locked = PayoutRequest::query()->lockForUpdate()->findOrFail($payoutRequest);
+            if (! in_array($locked->status, PayoutRequest::RESERVED_STATUSES, true)) {
+                throw ValidationException::withMessages(['payout_request' => 'Only a pending, processing or partially disbursed request can be rejected.']);
+            }
+            $locked->forceFill([
+                'status' => PayoutRequest::STATUS_REJECTED,
+                'admin_note' => $note,
+                'rejected_at' => now(),
+                'processed_at' => $locked->processed_at ?? now(),
+                'processed_by' => $locked->processed_by ?? $actor->id,
+            ])->save();
+
+            return $locked;
+        }, attempts: 3);
+
+        $this->audit->record('payout.rejected', 'success', $actor->id, 'organizer', $payout->organizer_id, $this->auditMeta($payout));
+
+        return response()->json(['data' => $this->adminRow($this->find($payout->id))]);
     }
 
     /**
@@ -265,6 +389,15 @@ final class PayoutRequestController
             } else {
                 if ($locked->status !== PayoutRequest::STATUS_PROCESSING) {
                     throw ValidationException::withMessages(['payout_request' => 'Only a request in processing can be marked as sent. Move it to processing first.']);
+                }
+                // Record the remainder as a disbursement so history and the
+                // shared balance math stay in step with the disburse path.
+                $remaining = (int) $locked->amount_minor - (int) $locked->disbursements()->sum('amount_minor');
+                if ($remaining > 0) {
+                    PayoutDisbursement::create([
+                        'payout_request_id' => $locked->id, 'amount_minor' => $remaining,
+                        'note' => null, 'disbursed_at' => now(), 'disbursed_by' => $actor->id,
+                    ]);
                 }
                 $locked->forceFill(['status' => $to, 'sent_at' => now()])->save();
             }
@@ -345,18 +478,35 @@ final class PayoutRequestController
     private function organizerRow(object $r): array
     {
         $iso = fn ($v) => $v ? Carbon::parse($v)->toIso8601String() : null;
+        $disbursements = PayoutDisbursement::query()->where('payout_request_id', $r->id)
+            ->orderBy('disbursed_at')->orderBy('id')->get();
+        $disbursed = (int) $disbursements->sum('amount_minor');
+        // Legacy sent request with no disbursement rows: fully disbursed.
+        if ($disbursed === 0 && $r->status === PayoutRequest::STATUS_SENT) {
+            $disbursed = (int) $r->amount_minor;
+        }
 
         return [
             'id' => $r->id,
             'organizer_id' => $r->organizer_id,
             'event' => $r->event_id ? ['id' => $r->event_id, 'code' => $r->event_code, 'title' => $r->event_title] : null,
             'amount_minor' => (int) $r->amount_minor,
+            'disbursed_minor' => $disbursed,
+            'remaining_minor' => max(0, (int) $r->amount_minor - $disbursed),
             'currency' => $r->currency,
             'method' => $r->method,
             'status' => $r->status,
+            'admin_note' => $r->admin_note ?? null,
             'requested_at' => $iso($r->requested_at),
             'processed_at' => $iso($r->processed_at),
             'sent_at' => $iso($r->sent_at),
+            'rejected_at' => $iso($r->rejected_at ?? null),
+            'disbursements' => $disbursements->map(fn (PayoutDisbursement $d) => [
+                'id' => $d->id,
+                'amount_minor' => (int) $d->amount_minor,
+                'note' => $d->note,
+                'disbursed_at' => $iso($d->disbursed_at),
+            ])->all(),
         ];
     }
 

@@ -6,7 +6,7 @@
      the History page passes $active = 'history' and gets the highlight there. --}}
 <aside class="sidebar" aria-label="Organizer">
     <div class="side-brand">
-        <a class="logo" href="/" aria-label="Tickabo — {{ __('panel.home') }}">T</a>
+        <a class="logo" href="/organizer" aria-label="Tickabo — {{ __('panel.dashboard') }}">T</a>
         <div><b>Tickabo</b><span class="sub">{{ __('panel.tagline') }}</span></div>
         <span class="tag-bn">আপনার পরবর্তী অভিজ্ঞতা শুরু হোক এখানেই।</span>
     </div>

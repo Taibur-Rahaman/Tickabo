@@ -220,7 +220,7 @@ class BalanceTest extends TestCase
             ->assertJsonPath('message', 'A custom range needs both from and to dates.');
     }
 
-    public function test_sent_payouts_reduce_the_balance_pending_ones_do_not(): void
+    public function test_disbursed_and_pending_reserved_both_reduce_available_balance(): void
     {
         PayoutRequest::create([
             'organizer_id' => $this->event1->organizer_id, 'event_id' => $this->event1->id,
@@ -237,7 +237,10 @@ class BalanceTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.totals.net_minor', 180000)
             ->assertJsonPath('data.totals.payouts_sent_minor', 30000)
-            ->assertJsonPath('data.totals.balance_minor', 150000);
+            ->assertJsonPath('data.totals.payouts_disbursed_minor', 30000)
+            ->assertJsonPath('data.totals.pending_reserved_minor', 99999)
+            ->assertJsonPath('data.totals.available_minor', 50001)
+            ->assertJsonPath('data.totals.balance_minor', 50001);
     }
 
     public function test_organizer_sees_only_own_events_after_platform_share(): void

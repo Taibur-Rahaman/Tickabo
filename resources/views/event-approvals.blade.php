@@ -16,7 +16,7 @@
 </head>
 <body>
 <header class="bar">
-    @include('partials.brand', ['page' => 'Event approvals'])
+    @include('partials.brand', ['page' => 'Event approvals', 'homeHref' => '/admin'])
     <div id="who" class="muted small"></div>
     <button id="logoutBtn" class="btn" type="button" hidden>Sign out</button>
 </header>

@@ -16,7 +16,7 @@
 </head>
 <body>
 <header class="bar">
-    @include('partials.brand', ['page' => 'Become an organizer'])
+    @include('partials.brand', ['page' => 'Become an organizer', 'homeHref' => '/account'])
     <div id="who" class="muted small"></div>
     <button id="logoutBtn" class="btn" type="button" hidden>Sign out</button>
 </header>

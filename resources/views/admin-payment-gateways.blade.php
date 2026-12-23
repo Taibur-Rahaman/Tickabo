@@ -7,9 +7,13 @@
     <title>Tickabo · Payment gateways</title>
     {{-- Task 27 (OD-034). Non-secret runtime config only. Every value comes from the Super Admin API after sign-in;
          the API returns booleans about credentials, never a password or a full merchant id. --}}
+    {{-- Brief N item 7: this page was never migrated to the admin console — it kept the old
+         history.css shell + role-nav strip, so its sidebar differed from every other admin
+         page. It now renders inside the same console as the dashboard (panel.admin-sidebar
+         with Payment gateways active + panel.admin-topbar), like the home page editor. --}}
     <meta name="tickabo-api" content="{{ $apiBase }}">
     @include('panel.session')
-    <link rel="stylesheet" href="/history-assets/history.css?v={{ \App\Support\AssetVersion::for('history-assets/history.css') }}">
+    <link rel="stylesheet" href="/panel-assets/console.css?v={{ \App\Support\AssetVersion::for('panel-assets/console.css') }}">
     <link rel="stylesheet" href="/admin-assets/payment-gateways.css?v={{ \App\Support\AssetVersion::for('admin-assets/payment-gateways.css') }}">
     <link rel="stylesheet" href="/panel-assets/nav.css?v={{ \App\Support\AssetVersion::for('panel-assets/nav.css') }}">
     <script src="/panel-assets/nav.js?v={{ \App\Support\AssetVersion::for('panel-assets/nav.js') }}" defer></script>
@@ -18,7 +22,7 @@
 </head>
 <body>
 <header class="bar">
-    @include('partials.brand', ['page' => 'Payment gateways'])
+    @include('partials.brand', ['page' => 'Payment gateways', 'homeHref' => '/admin'])
     <div id="who" class="muted small"></div>
     <button id="logoutBtn" class="btn" type="button" hidden>Sign out</button>
 </header>
@@ -32,7 +36,7 @@
 
 <div id="banner" class="banner" hidden></div>
 
-<main>
+<main class="shell-main">
     <section id="view-login" hidden>
         <h2>Super Admin sign-in</h2>
         <p class="muted">Only a Super Admin can see or change payment gateways.</p>
@@ -44,7 +48,19 @@
         <p class="muted small"><a href="/reset-password">Forgot your password?</a></p>
     </section>
 
-    <section id="view-list" data-panel-part hidden>@if($signedIn)
+    <section id="view-panel" data-panel-part hidden>@if($signedIn)
+    {{-- The console sidebar is the admin's own nav: it renders only for an admin ($navArea).
+         Anyone else signed in gets the gateway markup plain — never the admin sidebar. --}}
+    @if(($navArea ?? null) === 'admin')
+    <div class="console">
+        @include('panel.admin-sidebar', ['active' => 'payment-gateways'])
+
+        <div class="console-main">
+            @include('panel.admin-topbar')
+
+            <div class="pages">
+    @endif
+    <section id="view-list" hidden>
         <h2>Gateways</h2>
         <p class="muted small">Sandbox first. A gateway can go live only after a passing sandbox test and with its live
             credentials re-entered. Events choose their own gateways from the enabled ones.</p>
@@ -54,10 +70,9 @@
                 <tbody id="listBody"></tbody>
             </table>
         </div>
-    @endif
     </section>
 
-    <section id="view-edit" data-panel-part hidden>@if($signedIn)
+    <section id="view-edit" hidden>
         <h2 id="editTitle">Gateway</h2>
         <p id="editNote" class="muted small"></p>
         <p id="editTestNote" class="muted small"></p>
@@ -101,6 +116,12 @@
                 and never changes the mode. Save the live merchant ID and password first: the button stays
                 disabled until both are stored.</p>
         </form>
+    </section>
+    @if(($navArea ?? null) === 'admin')
+            </div>
+        </div>
+    </div>
+    @endif
     @endif
     </section>
 </main>

@@ -176,9 +176,19 @@ final class AdminSalesController
         $data = $request->validate([
             'status' => ['nullable', Rule::in([Event::STATUS_DRAFT, Event::STATUS_PUBLISHED, Event::STATUS_CANCELLED])],
             'q' => ['nullable', 'string', 'max:100'],
+            // Brief N item 3: organizer filter — dropdown id and/or typed name/email search.
+            'organizer_id' => ['nullable', 'uuid', Rule::exists('organizers', 'id')],
+            'organizer_q' => ['nullable', 'string', 'max:100'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
         $query = $this->sales->eventsQuery(null);
+        if (! empty($data['organizer_id'])) {
+            $query->where('e.organizer_id', $data['organizer_id']);
+        } elseif (trim((string) ($data['organizer_q'] ?? '')) !== '') {
+            // Search without a picked organizer narrows to every organizer it matches.
+            $ids = array_column($this->sales->organizerOptions($data['organizer_q']), 'id');
+            $query->whereIn('e.organizer_id', $ids ?: ['']);
+        }
         if (! empty($data['status'])) {
             $query->where('e.status', $data['status']);
         }
@@ -192,6 +202,8 @@ final class AdminSalesController
 
         return response()->json([
             'data' => collect($page->items())->map(fn ($r) => SalesReadModel::presentEvent($r))->all(),
+            // Dropdown source: organizers matching the typed search (all when blank).
+            'organizers' => $this->sales->organizerOptions($data['organizer_q'] ?? null),
             'meta' => $this->meta($page) + [
                 'published_now' => Event::query()->where('status', Event::STATUS_PUBLISHED)->where('ends_at', '>', now())->count(),
                 'source' => 'GET /api/admin/events (all events, cancelled included)',

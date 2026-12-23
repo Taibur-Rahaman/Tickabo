@@ -132,6 +132,8 @@ final class PaymentService
             }
 
             $order->forceFill(['status' => Order::STATUS_PAID, 'paid_at' => now()])->save();
+            // Brief N item 5: payment completed — matching incomplete-checkout drafts convert.
+            app(CheckoutDraftService::class)->markConvertedForOrder($order);
             $this->audit->record('tickets.issued', 'success', null, 'order', $order->id, [
                 'ticket_ids' => array_map(fn ($i) => $i['ticket']->id, $issued),
             ]);

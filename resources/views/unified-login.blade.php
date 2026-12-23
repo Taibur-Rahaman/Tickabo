@@ -81,6 +81,10 @@
                 {{ $bn ? 'Tickabo-তে নতুন?' : 'New to Tickabo?' }}
                 <a href="/signup">{{ $bn ? 'অ্যাকাউন্ট খুলুন' : 'Create an account' }}</a>
             </p>
+            <p class="tk-login-foot tk-login-foot--sub" id="footStaff">
+                {{ $bn ? 'ইভেন্ট স্টাফ?' : 'Event staff?' }}
+                <a href="/staff-register">{{ $bn ? 'স্টাফ হিসেবে রেজিস্টার করুন' : 'Register as staff' }}</a>
+            </p>
             <p class="tk-login-foot tk-login-foot--sub" id="footApply" hidden>
                 {{ $bn ? 'আয়োজক?' : 'Organizer?' }}
                 <a href="/organizers">{{ $bn ? 'আয়োজক হতে আবেদন করুন' : 'Apply to become an organizer' }}</a>

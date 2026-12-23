@@ -308,7 +308,8 @@ class PanelNavigationTest extends TestCase
         // PATCH-13: the page a visitor's browser loads is the login shell only: no nav, not even a hidden one.
         $anonymous = $this->page($this->ticketPath())->assertOk()->getContent();
         $this->assertNoNav($anonymous, 'anonymous on the account ticket page');
-        $this->assertSame(['/', '/locale/en?next=/account', '/locale/bn?next=/account', '/reset-password'], $this->anchors($anonymous), 'the shell links only to the home page (logo), the language toggle and the reset page'); // Brief K toggle
+        // Brief N item 2: the panel logo goes to the account home (/account), not the website.
+        $this->assertSame(['/account', '/locale/en?next=/account', '/locale/bn?next=/account', '/reset-password'], $this->anchors($anonymous), 'the shell links only to the account home (logo), the language toggle and the reset page'); // Brief K toggle
         // The holder's signed-in page (what session.js mounts) carries the customer nav, hidden until shown.
         $html = $this->page($this->ticketPath(), $this->holder, null, true)->assertOk()->getContent();
         $this->assertSame('customer', $this->navArea($html));
@@ -323,7 +324,8 @@ class PanelNavigationTest extends TestCase
         // Brief E §2: the logo (home) in the header and in the sidebar, then the nav links, then the reset link.
         // Brief K: + language toggle, My Tickets back link and the per-ticket PDF download.
         $anchors = $this->anchors($html);
-        $this->assertSame(['/', '/', '/account', '/', '/locale/en?next=/account', '/locale/bn?next=/account', '/reset-password', '/account#tickets'], array_slice($anchors, 0, 8), 'the logo + account + home + toggle + reset + tickets links are the links on the page');
+        // Brief N item 2: both logos (header + nav) go to the account home, not the website.
+        $this->assertSame(['/account', '/account', '/account', '/', '/locale/en?next=/account', '/locale/bn?next=/account', '/reset-password', '/account#tickets'], array_slice($anchors, 0, 8), 'the logo + account + home + toggle + reset + tickets links are the links on the page');
         $this->assertMatchesRegularExpression('#/api/ticket-files/tickets/[^/]+/pdf\?expires=\d+&amp;signature=[0-9a-f]+$#', $anchors[8] ?? '', 'the per-ticket PDF download link');
 
         // Unchanged from Task 24: with the holder's token this URL is the ticket itself. No panel links in it.
@@ -392,6 +394,16 @@ class PanelNavigationTest extends TestCase
                 }
                 $html = $res->assertOk()->getContent();
                 $paths = array_map(fn ($u) => $this->pathOf($u), $this->allUrls($html));
+                // Brief N item 2: the panel logo links to the shell's OWN dashboard home
+                // (/admin, /organizer, /account or /scanner) even in the anonymous shell —
+                // it is that page's own login, not a cross-role link. Drop that one exact
+                // path; any deeper link into another area still fails below.
+                foreach (['/admin', '/organizer', '/account', '/scanner'] as $ownHome) {
+                    if ($this->under($shell, $ownHome) && ($i = array_search($ownHome, $paths, true)) !== false) {
+                        unset($paths[$i]);
+                        $paths = array_values($paths);
+                    }
+                }
                 $admin = array_filter($paths, fn ($p) => $this->under($p, '/admin'));
                 $organizer = array_filter($paths, fn ($p) => $this->under($p, '/organizer'));
                 $account = array_filter($paths, fn ($p) => $this->under($p, '/account'));
@@ -450,7 +462,8 @@ class PanelNavigationTest extends TestCase
             // Rebase note: PR #31 (forgot-password) added a 'Forgot your password?' link to the scanner's sign-in
             // shell. It is shell content, not navigation: still no panel nav, no panel assets, sign-out only.
             // Brief K: plus the language toggle (EN default / বাংলা).
-            $this->assertSame(['/locale/bn?next=/scanner', '/reset-password'], $this->anchors($html), 'the scanner links nowhere except the language toggle and reset link');
+            // Brief N item 2: plus the logo, which goes to the scanner home itself.
+            $this->assertSame(['/scanner', '/locale/bn?next=/scanner', '/reset-password'], $this->anchors($html), 'the scanner links nowhere except its own logo, the language toggle and reset link');
             $this->assertSame(0, preg_match_all('#<nav\b[^>]*>#i', $html, $navs), 'the sign-in shell has no nav at all');
             $this->assertStringNotContainsString('panel-nav', $html);
             $this->assertStringNotContainsString('/panel-assets/', $html);

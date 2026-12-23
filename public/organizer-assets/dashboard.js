@@ -698,13 +698,19 @@
         const list = $('payoutList');
         list.textContent = '';
         items.forEach((p) => {
+            const lines = [
+                el('span', { class: 'payout-amount', text: money(p.amount_minor) }),
+                el('span', { class: 'muted small', text: (p.method || '') + (p.event && p.event.title ? ' · ' + p.event.title : '') }),
+                el('span', { class: 'muted small', text: 'Requested ' + when(p.requested_at) + ' · paid out ' + money(p.disbursed_minor || 0) + ' · remaining ' + money(p.remaining_minor || 0) }),
+            ];
+            (p.disbursements || []).forEach((d) => {
+                lines.push(el('span', { class: 'muted small', text: 'Paid ' + money(d.amount_minor) + ' on ' + when(d.disbursed_at) + (d.note ? ' — ' + d.note : '') }));
+            });
+            if (p.status === 'rejected') lines.push(el('span', { class: 'muted small', text: 'Rejected ' + when(p.rejected_at) + (p.admin_note ? ' — ' + p.admin_note : '') }));
+            else if (p.admin_note) lines.push(el('span', { class: 'muted small', text: 'Admin note: ' + p.admin_note }));
             list.appendChild(el('li', { class: 'payout' }, [
-                el('div', { class: 'payout-main' }, [
-                    el('span', { class: 'payout-amount', text: money(p.amount_minor) }),
-                    el('span', { class: 'muted small', text: (p.method || '') + (p.event && p.event.title ? ' · ' + p.event.title : '') }),
-                    el('span', { class: 'muted small', text: when(p.requested_at) }),
-                ]),
-                pill(label(p.status), p.status === 'sent' ? 'good' : (p.status === 'processing' ? 'warn' : 'quiet')),
+                el('div', { class: 'payout-main' }, lines),
+                pill(label(p.status), p.status === 'sent' ? 'good' : (p.status === 'rejected' ? 'bad' : ((p.status === 'processing' || p.status === 'partial') ? 'warn' : 'quiet'))),
             ]));
         });
         $('payoutsEmpty').hidden = items.length > 0;
@@ -730,6 +736,7 @@
             if (fail(r)) return;
             $('payoutForm').reset();
             await loadPayouts();
+            await loadBalance();
             banner('Payout requested.', 'ok');
         });
     }
@@ -748,10 +755,15 @@
         if (fail(r)) return;
         const d = r.data.data || {};
         const t = d.totals || {};
-        $('balTotal').textContent = money(t.balance_minor);
+        $('balTotal').textContent = money(t.available_minor !== undefined ? t.available_minor : t.balance_minor);
         $('balGross2').textContent = money(t.gross_minor);
         $('balShare2').textContent = money(t.platform_share_minor);
-        $('balPayouts2').textContent = money(t.payouts_sent_minor);
+        if ($('balNet2')) $('balNet2').textContent = money(t.net_minor);
+        $('balPayouts2').textContent = money(t.payouts_disbursed_minor !== undefined ? t.payouts_disbursed_minor : t.payouts_sent_minor);
+        if ($('balReserved2')) $('balReserved2').textContent = money(t.pending_reserved_minor || 0);
+        if ($('payoutAvailable')) $('payoutAvailable').textContent = money(t.available_minor !== undefined ? t.available_minor : t.balance_minor);
+        if ($('payoutDisbursed')) $('payoutDisbursed').textContent = money(t.payouts_disbursed_minor || 0);
+        if ($('payoutReserved')) $('payoutReserved').textContent = money(t.pending_reserved_minor || 0);
         rows('balEventsBody', d.events || [], 'No paid orders yet — nothing held.', (tr, ev) => {
             cell(tr, el('span', {}, [ev.event.title, el('span', { class: 'sub mono', text: ev.event.code })]));
             cell(tr, ev.tickets_sold, 'num');
@@ -1494,6 +1506,8 @@
     async function loadStaff() {
         if (!(await fetchGates())) return false;
         options('staffGate', activeGateOptions(), S.gates.length ? 'Choose a gate' : 'Add a gate first');
+        options('teamGate', activeGateOptions(), S.gates.length ? 'Choose a gate' : 'Add a gate first');
+        await loadTeam();
         if (!(await loadConnect())) return false;
         const r = await api(eventApi('/staff?per_page=50&page=' + S.staffPage));
         if (fail(r)) return false;
@@ -1503,7 +1517,7 @@
         rows('staffBody', list, 'Nobody is assigned to scan at this event yet.', (tr, a) => {
             cell(tr, el('span', {}, [a.user.name, el('span', { class: 'sub', text: a.user.email })]));
             cell(tr, a.gate.name);
-            cell(tr, a.device.name);
+            cell(tr, a.device ? a.device.name : 'Phone not connected yet');
             cell(tr, a.status === 'active' ? pill('Active', 'good') : pill('Removed', 'quiet'));
             cell(tr, a.starts_at || a.ends_at ? ((a.starts_at ? when(a.starts_at) : 'Any time') + ' to ' + (a.ends_at ? when(a.ends_at) : 'no end')) : 'Any time', 'small');
             const c = cell(tr, '', 'actions-cell');
@@ -1520,6 +1534,88 @@
         const devices = d.ok ? (d.data.data || []).filter((x) => !x.organizer_id || x.organizer_id === S.ev.data.organizer_id) : [];
         options('staffDevice', devices.map((x) => ({ value: x.id, label: x.name })), devices.length ? 'Choose a device' : 'No approved device yet');
         return true;
+    }
+
+
+    // ---- Brief N item 11: Organizer Team (create staff + slips; self-register accept/reject)
+    function showSlips(slips) {
+        const list = $('teamSlipList');
+        list.textContent = '';
+        slips.forEach((slip) => {
+            const box = el('div', { class: 'staff-slip' });
+            box.appendChild(el('h4', { text: slip.event.title + ' (' + slip.event.code + ') — ' + slip.gate.name }));
+            box.appendChild(el('p', { text: 'Staff: ' + slip.name }));
+            box.appendChild(el('p', {}, ['Login ID: ', el('span', { class: 'mono', text: slip.login_id })]));
+            box.appendChild(el('p', {}, ['Password: ', el('span', { class: 'mono', text: slip.password })]));
+            box.appendChild(el('p', {}, ['Sign in (Staff tab): ', el('span', { class: 'mono', text: slip.login_url })]));
+            list.appendChild(box);
+        });
+        $('teamSlips').hidden = !slips.length;
+    }
+    async function loadTeam() {
+        const r = await api(eventApi('/team'));
+        if (!r.ok) return false;
+        $('teamEventCode').textContent = (r.data.meta && r.data.meta.event_code) || '';
+        const gates = activeGateOptions();
+        rows('teamBody', r.data.data || [], 'No team staff yet. Create staff above, or staff can self-register with the event code.', (tr, m) => {
+            cell(tr, el('span', {}, [m.user.name, el('span', { class: 'sub', text: m.user.email + (m.user.phone ? ' · ' + m.user.phone : '') })]));
+            cell(tr, m.source === 'organizer_created' ? 'Created by you' : 'Self-registered', 'small');
+            cell(tr, m.staff_frozen ? pill('Frozen', 'bad') : (m.status === 'active' ? pill('Active', 'good') : (m.status === 'pending' ? pill('Pending', 'warn') : pill('Rejected', 'quiet'))));
+            const actions = el('td', { class: 'actions-cell' });
+            if (m.status === 'pending') {
+                const pick = el('select', { class: 'input', 'aria-label': 'Gate for ' + m.user.name });
+                pick.appendChild(el('option', { value: '', text: gates.length ? 'Choose a gate' : 'Add a gate first' }));
+                gates.forEach((g) => pick.appendChild(el('option', { value: g.value, text: g.label })));
+                if (m.requested_gate) pick.value = m.requested_gate.id;
+                else if (gates.length === 1) pick.value = gates[0].value;
+                cell(tr, pick);
+                actions.appendChild(el('button', { class: 'btn small primary', type: 'button', text: 'Accept', on: { click: () => teamDecide(m, 'accept', pick.value) } }));
+                actions.appendChild(document.createTextNode(' '));
+                actions.appendChild(el('button', { class: 'btn small danger', type: 'button', text: 'Reject', on: { click: () => teamDecide(m, 'reject') } }));
+            } else {
+                cell(tr, (m.gate ? m.gate.name : '') + (m.status === 'active' && !m.device_bound ? ' · phone not connected yet' : ''));
+                if (m.status === 'active' && m.source === 'organizer_created' && m.assignment_id) {
+                    actions.appendChild(el('button', { class: 'btn small', type: 'button', text: 'Reset password', on: { click: () => teamReset(m) } }));
+                    actions.appendChild(document.createTextNode(' '));
+                }
+                if (m.status === 'active') {
+                    actions.appendChild(el('button', { class: 'btn small ' + (m.staff_frozen ? '' : 'danger'), type: 'button', text: m.staff_frozen ? 'Unfreeze' : 'Freeze', on: { click: () => teamFreeze(m) } }));
+                }
+            }
+            tr.appendChild(actions);
+        });
+        return true;
+    }
+    async function createTeamStaff(ev) {
+        ev.preventDefault();
+        if (!$('teamGate').value) { banner('Choose a gate.', 'warn'); return; }
+        const body = { gate_id: $('teamGate').value, count: Number($('teamCount').value || 1) };
+        if ($('teamName').value.trim()) body.name = $('teamName').value.trim();
+        if ($('teamAutoFreeze').value !== '') body.auto_freeze_days = Number($('teamAutoFreeze').value);
+        await busy($('teamForm'), async () => {
+            const r = await api(eventApi('/team'), { method: 'POST', body });
+            if (fail(r)) return;
+            showSlips(r.data.data.slips || []);
+            if (await loadStaff()) banner('Staff created. Print the slips now — passwords are shown once.', 'ok');
+        });
+    }
+    async function teamReset(m) {
+        const r = await api(eventApi('/team/' + m.assignment_id + '/reset-password'), { method: 'POST', body: {} });
+        if (fail(r)) return;
+        showSlips([r.data.data.slip]);
+        banner('New password made for ' + m.user.name + '. Print the slip now — it is shown once.', 'ok');
+    }
+    async function teamFreeze(m) {
+        const r = await api(eventApi('/team/members/' + m.user.id + '/' + (m.staff_frozen ? 'unfreeze' : 'freeze')), { method: 'POST', body: {} });
+        if (fail(r)) return;
+        if (await loadStaff()) banner((m.staff_frozen ? 'Unfrozen ' : 'Frozen ') + m.user.name + '. Records are kept.', 'ok');
+    }
+    async function teamDecide(m, action, gateId) {
+        if (action === 'accept' && !gateId) { banner('Choose the gate this person will scan at.', 'warn'); return; }
+        const body = action === 'accept' ? { gate_id: gateId } : {};
+        const r = await api(eventApi('/team/requests/' + m.id + '/' + action), { method: 'POST', body });
+        if (fail(r)) return;
+        if (await loadStaff()) banner(action === 'accept' ? 'Accepted ' + m.user.name + '. They can now sign in on the Staff tab.' : 'Rejected ' + m.user.name + '.', 'ok');
     }
 
     async function addStaff(ev) {
@@ -1864,7 +1960,7 @@
         else if (name === 'analytics') await loadAnalytics();
         else if (name === 'checkin') await loadCheckin();
         else if (name === 'team') await loadInbox();
-        else if (name === 'revenue') await loadBalance();
+        else if (name === 'revenue') { await loadBalance(); await loadPayouts(); }
         // Brief K: the event-list pages (My Events, Ticket Types, Studio, Attendees)
         // re-read the events when opened instead of showing the sign-in snapshot.
         else if (name === 'events' || name === 'types' || name === 'studio' || name === 'attendees') await loadEvents();
@@ -2372,6 +2468,9 @@
         on('eventEditForm', 'submit', saveEventEdit);
         bindDescriptionCounts();
         on('staffForm', 'submit', addStaff);
+        on('teamForm', 'submit', createTeamStaff);
+        on('teamPrint', 'click', () => window.print());
+        on('teamSlipsHide', 'click', () => { $('teamSlipList').textContent = ''; $('teamSlips').hidden = true; });
         on('connectFind', 'submit', findConnect);
         on('connectRefresh', 'click', () => { banner(''); loadStaff(); });
         on('connectLinkCopy', 'click', async () => {

@@ -30,7 +30,7 @@
      switch never took effect: the whole console sat squeezed in the 480px login shell. --}}
 @if(!($console ?? false))
 <header class="bar">
-    @include('partials.brand', ['page' => 'Refund requests'])
+    @include('partials.brand', ['page' => 'Refund requests', 'homeHref' => ($navArea ?? null) === 'organizer' ? '/organizer' : (($navArea ?? null) === 'admin' ? '/admin' : '/')])
     <div id="who" class="muted small"></div>
     <button id="logoutBtn" class="btn" type="button" hidden>Sign out</button>
 </header>

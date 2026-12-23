@@ -18,7 +18,7 @@
 </head>
 <body>
 <header class="bar">
-    @include('partials.brand', ['page' => 'History'])
+    @include('partials.brand', ['page' => 'History', 'homeHref' => '/organizer'])
     <div>
         <a href="/">Home</a>
         <span id="who" class="muted small"></span>
