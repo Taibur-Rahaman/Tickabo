@@ -41,6 +41,16 @@
             <div class="verdict-detail" id="verdictDetail">{{ __('public.scapp_aim') }}</div>
             <div class="verdict-mode" id="verdictMode"></div>
         </div>
+        {{-- Brief O (owner order 2026-12-23): Refresh ticket list + Sync on the scanner main page,
+             above the camera. Same path as the automatic 1-minute refresh+sync; status shows the
+             last synced time and the queued offline-scan count. --}}
+        <div class="syncbar" id="syncBar">
+            <div class="row syncbar-btns">
+                <button id="refreshListBtn" class="btn syncbar-btn" type="button">{{ __('public.scapp_snapshot_refresh') }}</button>
+                <button id="syncNowBtn" class="btn primary syncbar-btn" type="button">{{ __('public.scapp_sync') }}</button>
+            </div>
+            <p id="autoSyncStatus" class="muted small syncbar-status" role="status" aria-live="polite">{{ __('public.scapp_auto_sync_note') }}</p>
+        </div>
         <div class="camera">
             <video id="video" playsinline muted></video>
             <canvas id="frame" hidden></canvas>

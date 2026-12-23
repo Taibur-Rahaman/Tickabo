@@ -360,9 +360,10 @@ class ScannerPageTest extends TestCase
             'not buried in More options — the Setup refresh button stays there too');
         $this->assertSame(1, $x->query('//details[@id="moreBox"]//*[@id="snapBtn"]')->length);
 
-        // Wired to the same snapshot download as the Setup refresh button.
+        // Brief O: wired to the same refresh+sync path as the main-page Refresh/Sync buttons
+        // and the automatic 1-minute run (queue sync first, then ticket-list refresh).
         $js = file_get_contents(public_path('scanner-assets/app.js'));
-        $this->assertStringContainsString("\$('loadTicketsBtn').addEventListener('click', () => downloadSnapshot(false));", $js);
+        $this->assertStringContainsString("\$('loadTicketsBtn').addEventListener('click', () => runRefreshSync(true));", $js);
     }
 
     public function test_the_stuck_step_popup_is_a_small_notification_with_a_close_button_and_there_is_no_voice(): void
