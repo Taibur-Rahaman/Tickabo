@@ -72,6 +72,12 @@
     }
 
     /** Where an already-stored sign-in continues (built from the portal name; no address in this file). */
+    /** Which portal a ?next= panel needs, or null when any sign-in may open it. */
+    function portalForNext(next) {
+        const seg = (next || '').split('/')[1] || '';
+        return { admin: 'admin', organizer: 'organizer', scanner: 'staff' }[seg] || null;
+    }
+
     function homeFor(portal) {
         return portal === 'customer' ? '/account' : '/' + portal;
     }
@@ -124,7 +130,8 @@
         await seedOtherPortals(data);
         say('Signed in. Opening your panel…', 'good');
         const next = safeNext();
-        if (next) return location.assign(next);
+        // Brief N2 D: never send a session to a panel its portal cannot open (loop).
+        if (next && portalForNext(next) === data.portal) return location.assign(next);
         if (typeof data.home === 'string' && /^\/[a-z]+$/.test(data.home)) location.assign(data.home);
     }
 
@@ -162,12 +169,21 @@
         // Already signed in on this browser: offer Continue instead of asking again.
         const stored = window.TickaboSession ? await window.TickaboSession.storedSignIn() : null;
         if (stored && stored.portal) {
-            $('signedInText').textContent = 'You are already signed in on this browser.';
+            // Brief N2 D: signed in as one role, ?next= needs another (e.g. organizer
+            // session, admin page). Continue to that next would bounce straight back here.
+            // Say so plainly, preselect the needed tab, keep the form open to switch.
+            const needed = portalForNext(safeNext());
+            const mismatch = needed && needed !== stored.portal;
+            const label = (p) => ({ admin: 'Admin', organizer: 'Organizer', staff: 'Staff', customer: 'User' }[p] || p);
+            $('signedInText').textContent = mismatch
+                ? 'You are signed in as ' + label(stored.portal) + ', but that page needs an ' + label(needed) + ' account. Sign in on the ' + label(needed) + ' tab below, or continue to your ' + label(stored.portal) + ' panel.'
+                : 'You are already signed in on this browser.';
+            if (mismatch) setTab(needed === 'customer' ? 'user' : needed);
             $('signedInBox').hidden = false;
-            $('loginForm').hidden = true;
+            $('loginForm').hidden = !mismatch;
             $('continueBtn').addEventListener('click', () => {
-                if (stored.portal === 'staff' || safeNext() === '/scanner') document.cookie = 'tickabo_staff_shell=1; Path=/scanner; Max-Age=2592000; SameSite=Lax';
-                location.assign(safeNext() || homeFor(stored.portal));
+                if (stored.portal === 'staff') document.cookie = 'tickabo_staff_shell=1; Path=/scanner; Max-Age=2592000; SameSite=Lax';
+                location.assign(mismatch ? homeFor(stored.portal) : (safeNext() || homeFor(stored.portal)));
             });
             $('switchAccountBtn').addEventListener('click', () => {
                 $('signedInBox').hidden = true;

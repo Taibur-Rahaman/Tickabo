@@ -49,6 +49,18 @@ final class OrganizerOrderController
         // grant on this organizer endpoint returns no other organizer's orders either
         // (admins use GET /api/admin/orders for the platform list).
         $scope = $this->access->ownOrganizerScope($user, 'orders.view');
+        // Brief N2 A: the event page Orders tab asks for ONE event. An account that may
+        // view that event's orders (own organizer scope, platform grant, or Super Admin)
+        // must not 403 just because it holds no organizer-scoped assignment of its own.
+        if (! empty($data['event'])) {
+            $event = \App\Modules\Events\Models\Event::query()->find($data['event']);
+            if ($event === null) {
+                return response()->json(['message' => 'Not found.'], 404);
+            }
+            if ($this->access->hasRole($user, \App\Modules\Identity\Models\Role::ORGANIZER) && $this->access->can($user, 'orders.view', $event->organizer_id)) {
+                $scope = array_values(array_unique([...$scope, $event->organizer_id]));
+            }
+        }
         if ($scope === []) {
             $this->audit->record('organizer.access_denied', 'denied', $user->id, 'order', null, ['action' => 'orders.list']);
 

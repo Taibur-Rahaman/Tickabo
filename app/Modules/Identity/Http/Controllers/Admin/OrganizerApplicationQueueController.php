@@ -8,6 +8,7 @@ use App\Modules\Identity\Models\OrganizerApplication;
 use App\Modules\Identity\Models\Role;
 use App\Modules\Identity\Models\User;
 use App\Modules\Identity\Services\AccessControl;
+use App\Modules\Identity\Services\PanelNavigation;
 use App\Modules\Identity\Services\RoleAssignmentService;
 use App\Modules\Identity\Services\RoleChangeDenied;
 use Illuminate\Http\JsonResponse;
@@ -46,12 +47,17 @@ final class OrganizerApplicationQueueController
         private readonly AccessControl $access,
         private readonly RoleAssignmentService $roles,
         private readonly AuditLogger $audit,
+        private readonly PanelNavigation $nav,
     ) {}
 
-    public function page(): Response
+    public function page(Request $request): Response
     {
+        // Brief N2 E: same admin console as payment-gateways/dashboard — sidebar +
+        // topbar render only for a signed-in admin ($navArea), never for anyone else.
+        $navArea = $this->nav->areaFor($request->user('sanctum'), [PanelNavigation::ADMIN]);
+
         return response()->view('organizer-application-queue', [
-            'apiBase' => rtrim(url('/api'), '/'),
+            'apiBase' => rtrim(url('/api'), '/'), 'navArea' => $navArea,
         ])->withHeaders([
             'Content-Security-Policy' => self::CSP,
             'X-Content-Type-Options' => 'nosniff',

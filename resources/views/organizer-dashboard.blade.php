@@ -361,6 +361,30 @@
         {{-- ============ Team management: Gate Code model + the Staff Connection Requests inbox --}}
         <div class="page" data-page="team" hidden>
             <div class="page-head"><h1>{{ __('panel.team') }}</h1></div>
+            {{-- Brief N2 C: create-staff + printable slips ON the Team page (was only
+                 inside one event's Staff tab, so it could not be found from here). --}}
+            <div class="card" id="teamPageBox">
+                <h2>Team — create staff</h2>
+                <p class="muted small">Pick an event and a gate: the system makes each person's login ID and password before the event. Print the slips and hand one to each person — they sign in on the Staff tab and their gate is already set. Passwords are shown once only. Backup: staff can also self-register and you accept or reject them below.</p>
+                <form id="teamPageForm" class="grid" autocomplete="off">
+                    <label>Event <select id="tpEvent" class="input" required></select></label>
+                    <label>Gate <select id="tpGate" class="input" required></select></label>
+                    <label>Name (optional) <input id="tpName" class="input" type="text" maxlength="100" placeholder="e.g. Gate team"></label>
+                    <label>How many <input id="tpCount" class="input" type="number" min="1" max="50" value="1"></label>
+                    <div class="actions span"><button class="btn primary" type="submit">+ Create staff</button></div>
+                </form>
+                <div id="tpSlips" hidden>
+                    <p class="small"><strong>Staff slips — shown once.</strong> Print now; passwords cannot be shown again.</p>
+                    <div id="tpSlipList"></div>
+                    <div class="actions"><button id="tpPrint" class="btn primary" type="button">Print slips</button>
+                    <button id="tpSlipsHide" class="btn ghost" type="button">Hide slips</button></div>
+                </div>
+                <style>
+                    #tpSlipList .staff-slip{border:1.5px dashed #888;border-radius:10px;padding:14px 16px;margin:10px 0;page-break-inside:avoid}
+                    #tpSlipList .staff-slip h4{margin:0 0 6px}#tpSlipList .staff-slip p{margin:3px 0}
+                    @media print{body *{visibility:hidden}#tpSlips,#tpSlips *{visibility:visible}#tpSlips{position:absolute;inset:0 auto auto 0;width:100%}#tpPrint,#tpSlipsHide{display:none}}
+                </style>
+            </div>
             <div class="card">
                 <h2>Gate Code is the approval</h2>
                 <p class="muted small">Issue a Gate Code per event + gate (event page → Gate Codes). When a staff member types it in the scanner app, their account link, gate assignment, device registration and offline ticket list all happen automatically. Gate staff can only scan QR tickets — they can never open this panel. Revoking a staff member stops their scanner at that gate.</p>
