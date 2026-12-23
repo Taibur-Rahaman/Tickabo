@@ -20,7 +20,9 @@
     <script src="/admin-assets/payment-gateways.js?v={{ \App\Support\AssetVersion::for('admin-assets/payment-gateways.js') }}" defer></script>
     @include('partials.theme')
 </head>
-<body>
+{{-- Brief O: signed-in admin gets the full-width console from first paint (no public header,
+     no narrow centred column); the page script toggles the same class on mount/sign-out. --}}
+<body{!! ($signedIn ?? false) && ($navArea ?? null) === 'admin' ? ' class="console-on"' : '' !!}>
 <header class="bar">
     @include('partials.brand', ['page' => 'Payment gateways', 'homeHref' => '/admin'])
     <div id="who" class="muted small"></div>

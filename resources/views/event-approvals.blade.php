@@ -17,7 +17,9 @@
     <script src="/approval-assets/event-approvals.js?v={{ \App\Support\AssetVersion::for('approval-assets/event-approvals.js') }}" defer></script>
     @include('partials.theme')
 </head>
-<body>
+{{-- Brief O: signed-in admin gets the full-width console from first paint (no public header,
+     no narrow centred column); the page script toggles the same class on mount/sign-out. --}}
+<body{!! ($signedIn ?? false) && ($navArea ?? null) === 'admin' ? ' class="console-on"' : '' !!}>
 <header class="bar">
     @include('partials.brand', ['page' => 'Event approvals', 'homeHref' => '/admin'])
     <div id="who" class="muted small"></div>

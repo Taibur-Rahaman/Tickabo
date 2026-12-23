@@ -157,6 +157,26 @@
         return 'accepted';
     }
 
+    /**
+     * Brief O: auto refresh+sync every 60s while the signed-in scanner is open.
+     * Pure decision so it is unit-testable: run only when signed in, online, visible, not already
+     * running, not mid-scan, and the interval since the last attempt has elapsed. Paused states
+     * (offline/hidden) do not consume the interval — on resume the next tick runs at once if due.
+     */
+    const AUTO_SYNC_INTERVAL_MS = 60000;
+    function autoSyncDecision(state) {
+        const s = state || {};
+        const interval = s.intervalMs > 0 ? s.intervalMs : AUTO_SYNC_INTERVAL_MS;
+        if (!s.signedIn) return { run: false, reason: 'signed_out' };
+        if (s.running) return { run: false, reason: 'running' };
+        if (s.scanning) return { run: false, reason: 'scanning' };
+        if (!s.online) return { run: false, reason: 'offline' };
+        if (!s.visible) return { run: false, reason: 'hidden' };
+        const last = Number(s.lastAttemptAt) || 0;
+        if (last && Number(s.now) - last < interval) return { run: false, reason: 'not_due', dueInMs: interval - (Number(s.now) - last) };
+        return { run: true, reason: 'due' };
+    }
+
     /** Strictly increasing and never reused, even if local storage was wiped (falls back to the clock in ms). */
     function nextSequence(previous, nowMs) {
         return Math.max((Number(previous) || 0) + 1, Math.floor(nowMs));
@@ -164,7 +184,7 @@
 
     const api = {
         b64, unb64, hex, sha256Hex, canonical, ed25519Supported, generateDeviceKeys, exportPublicKeyB64,
-        signB64, verifyEd25519, verifySnapshot, snapshotProblem, problemText, decideOffline, validationCutoffMs, nextSequence, SnapshotError,
+        signB64, verifyEd25519, verifySnapshot, snapshotProblem, problemText, decideOffline, validationCutoffMs, nextSequence, SnapshotError, AUTO_SYNC_INTERVAL_MS, autoSyncDecision,
     };
     if (typeof module !== 'undefined' && module.exports) module.exports = api;
     else root.TickaboCore = api;

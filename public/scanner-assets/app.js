@@ -138,6 +138,12 @@
         used: new Set(),
         reachable: navigator.onLine,
         syncing: false,
+        scanning: false,    // a scan verdict is being worked out — auto-sync waits, never interrupts it
+        autoSyncRunning: false,
+        autoSyncLastAttemptAt: 0,
+        autoSyncLastOkAt: 0,   // last time BOTH queue sync and ticket-list refresh succeeded
+        autoSyncFailed: false,
+        queuedCount: 0,
         assignments: [],    // the signed-in staff member's own assignments (no secrets; cached for offline display)
         connect: null,      // this person's connect request as the server last reported it: { id, code, status, event, gate }
         connectProblem: null, // why an approved request could not be finished on this phone
@@ -292,6 +298,7 @@
         if (source === 'camera' && (now < busyUntil || (raw === last.value && now - last.at < 4000))) return;
         last = { value: raw, at: now };
         busyUntil = now + 60000; // released when the verdict is shown
+        S.scanning = true;
         try {
             if (S.cfg.revoked) return lockRevoked();
             if (/^TK-[A-Z0-9]{10}$/i.test(raw)) return await lookup(raw.toUpperCase());
@@ -323,6 +330,7 @@
             }
             return await offlineScan(hash);
         } finally {
+            S.scanning = false;
             busyUntil = Date.now() + 1500;
         }
     }
@@ -415,26 +423,31 @@
     }
 
     // ------------------------------------------------------------------ sync
+    /** @returns {Promise<boolean>} true when the queue is fully synced (nothing left waiting). */
     async function sync(manual) {
-        if (S.syncing) return;
-        if (!navigator.onLine) { if (manual) banner('ইন্টারনেট নেই। সংযোগ ফিরলে স্ক্যানগুলো নিজে থেকেই সিঙ্ক হবে।', 'warn'); return; }
-        if (!S.token || !S.deviceToken) { if (manual) banner('সিঙ্ক করতে সেটআপ ট্যাবে সাইন ইন করুন আর ডিভাইস কানেক্ট করুন।', 'warn'); return; }
+        if (S.syncing) return false;
+        if (!navigator.onLine) { if (manual) banner('ইন্টারনেট নেই। সংযোগ ফিরলে স্ক্যানগুলো নিজে থেকেই সিঙ্ক হবে।', 'warn'); return false; }
+        if (!S.token || !S.deviceToken) { if (manual) banner('সিঙ্ক করতে সেটআপ ট্যাবে সাইন ইন করুন আর ডিভাইস কানেক্ট করুন।', 'warn'); return false; }
         S.syncing = true;
         renderCounts();
+        let ok = true;
         try {
             await createBatches();
             const batches = (await all('batches')).filter((b) => b.state === 'open' || (manual && b.state === 'error'));
             batches.sort((a, b) => a.created_at - b.created_at);
             for (const b of batches) {
-                if (!(await sendBatch(b))) break;
+                if (!(await sendBatch(b))) { ok = false; break; }
             }
             await pruneSnapshots();
+            // A batch the server refused (state 'error') is still queued work, not a clean sync.
+            if (ok && (await all('events')).some((e) => e.state !== 'done')) ok = false;
         } catch (e) {
-            /* network: keep everything, try again later with the SAME ids */
+            ok = false; /* network: keep everything, try again later with the SAME ids */
         } finally {
             S.syncing = false;
             render();
         }
+        return ok;
     }
 
     /** Pending events get a batch id ONCE; retries resend the same client_batch_id + client_event_ids. */
@@ -499,6 +512,103 @@
             return true;
         }
         return false; // 429 / 5xx: stop, retry later
+    }
+
+    // ------------------------------------------------------------------ Brief O: auto refresh + sync every 1 minute
+    // Owner order 2026-12-23: ticket-list refresh and queue sync run automatically every minute
+    // while the signed-in scanner is open, and the same two buttons sit on the main (scan) page
+    // above the camera. Queued offline scans sync FIRST, then the ticket list refreshes, so the
+    // fresh list already reflects this phone's scans. Paused while offline or the tab is hidden;
+    // resumed on online/visible. Never overlaps itself and never interrupts an active scan or the
+    // camera (the snapshot swaps in only after verification, as before).
+    const AUTO_SYNC_TICK_MS = 5000;
+    let autoSyncTimer = null;
+
+    function autoSyncReady() {
+        return !!(S.appLoaded && S.token && S.deviceToken && S.cfg.event_id && S.cfg.gate_id && !S.cfg.revoked);
+    }
+
+    /** The one path manual buttons and the 1-minute timer share. @returns {Promise<boolean>} */
+    async function runRefreshSync(manual) {
+        if (S.autoSyncRunning || S.syncing || snapshotDownload) return false;
+        if (S.scanning) { // never swap the ticket list under a verdict being worked out
+            if (manual) banner('একটা স্ক্যান চলছে। শেষ হলে আবার চাপ দিন।', 'warn');
+            return false;
+        }
+        if (!navigator.onLine) {
+            if (manual) banner('ইন্টারনেট নেই। সংযোগ ফিরলে নিজে থেকেই সিঙ্ক আর রিফ্রেশ হবে।', 'warn');
+            renderAutoSyncStatus();
+            return false;
+        }
+        if (!autoSyncReady()) {
+            if (manual) banner('আগে সেটআপ ট্যাবের স্টেপগুলো শেষ করুন, তারপর সিঙ্ক আর রিফ্রেশ হবে।', 'warn');
+            renderAutoSyncStatus();
+            return false;
+        }
+        S.autoSyncRunning = true;
+        S.autoSyncLastAttemptAt = Date.now();
+        renderAutoSyncStatus();
+        let ok = false;
+        try {
+            const synced = await sync(manual);          // queued offline scans first
+            // Then the ticket list. Without Ed25519/a pinned key offline lists are disabled
+            // (banner already shown at boot) — do not fail, or banner, every minute for it.
+            const refreshed = (!S.ed25519 || !CFG.snapshotKey) ? true : await downloadSnapshot(!manual);
+            ok = synced && refreshed;
+        } catch (e) {
+            ok = false;
+        } finally {
+            S.autoSyncRunning = false;
+            S.autoSyncFailed = !ok;
+            if (ok) {
+                S.autoSyncLastOkAt = Date.now();
+                kvSet('autoSyncLastOkAt', S.autoSyncLastOkAt).catch(() => {});
+            }
+            renderAutoSyncStatus();
+            renderCounts();
+        }
+        return ok;
+    }
+
+    /** Timer/online/visible entry: run only when the pure decision in core.js says due. */
+    function tickAutoSync() {
+        const d = C.autoSyncDecision({
+            now: Date.now(),
+            lastAttemptAt: S.autoSyncLastAttemptAt,
+            intervalMs: C.AUTO_SYNC_INTERVAL_MS,
+            signedIn: autoSyncReady(),
+            online: navigator.onLine,
+            visible: document.visibilityState === 'visible',
+            running: S.autoSyncRunning || S.syncing || !!snapshotDownload,
+            scanning: S.scanning,
+        });
+        if (d.run) runRefreshSync(false);
+        else renderAutoSyncStatus();
+    }
+
+    function startAutoSync() {
+        if (autoSyncTimer) return;
+        autoSyncTimer = setInterval(tickAutoSync, AUTO_SYNC_TICK_MS);
+        tickAutoSync();
+    }
+
+    /** Last-synced time + queued count + state, on the main page above the camera. */
+    function renderAutoSyncStatus() {
+        const el = $('autoSyncStatus');
+        if (!el) return;
+        const parts = [];
+        if (S.autoSyncRunning || S.syncing) parts.push('সিঙ্ক আর রিফ্রেশ হচ্ছে…');
+        else if (!navigator.onLine) parts.push('অফলাইন — সংযোগ ফিরলেই সিঙ্ক হবে');
+        else if (S.autoSyncFailed) parts.push('শেষবার হয়নি — ১ মিনিট পর আবার চেষ্টা হবে');
+        else parts.push('প্রতি ১ মিনিটে অটো সিঙ্ক + রিফ্রেশ');
+        parts.push(S.autoSyncLastOkAt ? 'শেষ সিঙ্ক ' + fmtTime(new Date(S.autoSyncLastOkAt).toISOString()) : 'এখনো সিঙ্ক হয়নি');
+        parts.push('বাকি ' + bn(S.queuedCount) + 'টি');
+        el.textContent = parts.join(' · ');
+        const busy = S.autoSyncRunning || S.syncing || !!snapshotDownload;
+        for (const id of ['refreshListBtn', 'syncNowBtn']) {
+            const b = $(id);
+            if (b) b.disabled = busy;
+        }
     }
 
     async function acknowledge(id) {
@@ -1176,7 +1286,9 @@
         const pending = events.filter((e) => e.state !== 'done').length;
         const attention = events.filter((e) => e.state === 'done' && !e.acknowledged).length;
         const batchErrors = (await all('batches')).filter((b) => b.state === 'error').length;
+        S.queuedCount = pending;
         $('queueChip').textContent = (S.syncing ? 'সিঙ্ক হচ্ছে… ' : 'বাকি ') + bn(pending);
+        renderAutoSyncStatus();
         $('queueChip').className = 'chip ' + (pending ? 'warn' : 'ok');
         const badge = $('tabBadge');
         badge.hidden = !(pending || attention || batchErrors);
@@ -1454,18 +1566,10 @@
         syncNotice(true); // first thing after the opening card: where the setup is stuck, and what comes next
 
         if (S.appLoaded) {
-            sync(false);
-            maybeRefreshSnapshot();
+            S.autoSyncLastOkAt = Number(await kvGet('autoSyncLastOkAt')) || 0;
+            startAutoSync(); // Brief O: sync + ticket-list refresh now, then every 1 minute
         }
     }
-    /** Online and the snapshot is older than 30 min: refresh quietly, so refunds/rotations reach the gate. */
-    async function maybeRefreshSnapshot() {
-        if (!navigator.onLine || S.cfg.revoked || !S.token || !S.deviceToken || !S.cfg.event_id || !S.ed25519) return;
-        const rec = S.snap && S.snap.record;
-        if (rec && Date.now() - (rec.downloaded_at || 0) < 30 * 60000) return;
-        await downloadSnapshot(true);
-    }
-
     let installEvent = null;
     let windowBound = false;
     /** App listeners: bound fresh after every injection (the elements are new each time). The window
@@ -1480,7 +1584,9 @@
             busyUntil = 0;
             handleCode(v, 'manual');
         });
-        $('syncBtn').addEventListener('click', () => sync(true));
+        $('syncBtn').addEventListener('click', () => runRefreshSync(true));
+        $('refreshListBtn').addEventListener('click', () => runRefreshSync(true));
+        $('syncNowBtn').addEventListener('click', () => runRefreshSync(true));
         $('recentBtn').addEventListener('click', renderRecent);
         $('logoutBtn').addEventListener('click', logout);
         $('connectBtn').addEventListener('click', sendConnect);
@@ -1493,21 +1599,21 @@
         $('deviceForm').addEventListener('submit', saveDevice);
         $('scopeForm').addEventListener('submit', saveScope);
         $('assignmentSelect').addEventListener('change', pickAssignment);
-        $('snapBtn').addEventListener('click', () => downloadSnapshot(false));
+        $('snapBtn').addEventListener('click', () => runRefreshSync(true));
         // Portal QA #3: the scan page's own Load Ticket button — same snapshot download as
         // the Setup refresh button, so the gate can load the offline tickets from the scan page.
-        $('loadTicketsBtn').addEventListener('click', () => downloadSnapshot(false));
+        $('loadTicketsBtn').addEventListener('click', () => runRefreshSync(true));
         $('copyKey').addEventListener('click', () => { if (navigator.clipboard) navigator.clipboard.writeText($('pubKey').textContent).then(() => banner('পাবলিক কি কপি হয়েছে।', 'good')); });
         $('installBtn').addEventListener('click', async () => { if (installEvent) { installEvent.prompt(); installEvent = null; $('installBtn').hidden = true; } });
         if (windowBound) return;
         windowBound = true;
         window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e; if ($('installBtn')) $('installBtn').hidden = false; });
-        window.addEventListener('online', () => { setReachable(true); sync(false); maybeRefreshSnapshot(); pollConnect(); });
+        window.addEventListener('online', () => { setReachable(true); tickAutoSync(); pollConnect(); });
         window.addEventListener('offline', () => setReachable(false));
         document.addEventListener('visibilitychange', () => {
             if (document.visibilityState !== 'visible') return;
             render();
-            sync(false);
+            tickAutoSync();
             if (S.opened && S.token) { loadAssignments(); pollConnect(); }
         });
     }

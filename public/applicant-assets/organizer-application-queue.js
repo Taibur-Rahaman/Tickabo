@@ -222,6 +222,7 @@
     function signedOut(msg) {
         if (!msg || (typeof TickaboSession !== 'undefined' && msg === TickaboSession.refusal(401))) return redirectToLogin();
         S.token = null;
+        document.body.classList.remove('console-on'); // Brief O: back to the plain shell
         $('view-login').hidden = false;
         $('view-queue').hidden = true;
         $('logoutBtn').hidden = true;
@@ -282,6 +283,10 @@
         try {
             const me = await api('/auth/me');
             $('who').textContent = me.ok ? (me.data.data.name || '') : '';
+            // Brief O: the console takes the full width like /admin — .console-on hides the
+            // public header (.bar) + role-nav strip and un-narrows .shell-main (console.css).
+            // Only when the console sidebar/topbar rendered (admin area), as payment-gateways.
+            if ($('topSearch')) document.body.classList.add('console-on');
             $('view-login').hidden = true;
             $('view-queue').hidden = false;
             $('logoutBtn').hidden = false;
