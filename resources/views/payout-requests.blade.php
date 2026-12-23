@@ -30,7 +30,7 @@
      switch never took effect: the whole console sat squeezed in the 480px login shell. --}}
 @if(!($console ?? false))
 <header class="bar">
-    @include('partials.brand', ['page' => 'Payout requests'])
+    @include('partials.brand', ['page' => 'Payout requests', 'homeHref' => ($navArea ?? null) === 'admin' ? '/admin' : '/'])
     <div id="who" class="muted small"></div>
     <button id="logoutBtn" class="btn" type="button" hidden>Sign out</button>
 </header>
@@ -75,13 +75,19 @@
             <label>Status
                 <select id="fStatus">
                     <option value="">All</option>
+                    <option value="">All</option>
                     <option value="pending" selected>Pending</option>
                     <option value="processing">Processing</option>
+                    <option value="partial">Partially disbursed</option>
                     <option value="sent">Sent</option>
+                    <option value="rejected">Rejected</option>
                 </select>
             </label>
             <label>Organizer
                 <select id="fOrganizer"><option value="">All organizers</option></select>
+            </label>
+            <label>Search organizer
+                <input id="fSearch" class="input" type="search" placeholder="Organizer name">
             </label>
             <div class="actions">
                 <button class="btn primary" type="submit">Show</button>
@@ -90,12 +96,12 @@
 
         <h2>Payout requests</h2>
         <p id="pageInfo" class="muted small"></p>
-        <p class="muted small">The money is sent by hand (bKash, Nagad or bank), outside Tickabo. This page only records the status: Pending → Processing → Sent. A status cannot be moved back, so mark a request Sent only after the money has left.</p>
+        <p class="muted small">The money is sent by hand (bKash, Nagad or bank), outside Tickabo — no gateway payout. Record each partial or full disbursement here, or reject the remainder with a note. Balances match the organizer revenue page and the admin balance page.</p>
         <div class="scroll">
             <table class="table" id="payoutTable">
                 <thead><tr>
                     <th>Requested</th><th>Organizer</th><th>Event</th>
-                    <th class="num">Amount</th><th>Method</th><th>Status</th><th>Actions</th>
+                    <th class="num">Requested</th><th class="num">Disbursed</th><th class="num">Remaining</th><th>Method</th><th>Status</th><th>Actions</th>
                 </tr></thead>
                 <tbody id="payoutBody"></tbody>
             </table>

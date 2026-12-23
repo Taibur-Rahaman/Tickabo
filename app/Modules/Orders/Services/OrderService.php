@@ -212,6 +212,8 @@ final class OrderService
                     $this->inventory->commit($order->id);
                     $issuedIds = array_map(fn ($i) => $i['ticket']->id, $this->issuer->issueForOrder($order));
                     $order->forceFill(['status' => Order::STATUS_PAID, 'paid_at' => now()])->save();
+                    // Brief N item 5: a completed (paid) order converts its matching checkout drafts.
+                    app(CheckoutDraftService::class)->markConvertedForOrder($order);
                     // Task 10: emailed after commit (a deadlock retry discards this attempt's callback). Never throws.
                     ($this->delivery ?? app(TicketEmailDelivery::class))->afterIssuance($order->id);
                     if ($keyId) {

@@ -243,12 +243,11 @@ class AdminDashboardTest extends TestCase
 
     public function test_home_goes_back_to_the_main_website_not_the_dashboard(): void
     {
-        // Owner rule (2026-11-30, PATCH-14): after login, Home takes the user back to the main
-        // website (ticket buying). The brand is the Home link and the header carries an explicit
-        // Home link too; neither points into the panel.
+        // Brief N item 2 (owner, 2026-12-23; reverses the 2026-11-30 PATCH-14 brand rule):
+        // the panel logo goes to this account's dashboard home (/admin), never the public
+        // website. The explicit "Home" text link still goes back to the main website.
         $html = $this->get('/admin')->assertOk()->getContent();
-        // Brief E §2: the shared brand (logo = Home link) in the header.
-        $this->assertMatchesRegularExpression('#<a class="tk-brand brand" href="/"[^>]*>#', $html);
+        $this->assertMatchesRegularExpression('#<a class="tk-brand brand" href="/admin"[^>]*>#', $html);
         $this->assertStringContainsString('<a href="/">Home</a>', $html);
         $this->assertStringNotContainsString('href="/organizer', $html, 'no link into the organizer panel');
     }

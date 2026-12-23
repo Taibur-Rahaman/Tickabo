@@ -53,6 +53,11 @@ class PayoutRequestTest extends TestCase
         $this->hostB = $this->user(Role::ORGANIZER, $this->orgB->id);
         $this->super = $this->user(Role::SUPER_ADMIN);
         $this->super->forceFill(['name' => 'Platform Admin'])->save();
+        // Brief N item 10: requests are capped by available balance, so seed paid earnings.
+        foreach ([$this->eventA, $this->eventB] as $ev) {
+            $o = \App\Modules\Orders\Models\Order::create(['event_id' => $ev->id, 'status' => 'paid', 'buyer_name' => 'Buyer', 'buyer_email' => 'buyer@example.com', 'buyer_phone' => '01711000111', 'currency' => 'BDT', 'total_minor' => 200000000]);
+            $o->forceFill(['paid_at' => now()])->save();
+        }
     }
 
     private function as(User $u): static
@@ -246,7 +251,7 @@ class PayoutRequestTest extends TestCase
             ->assertJsonPath('data.1.id', $first->id)
             ->assertJsonPath('data.1.event', null);
         $this->assertSame(
-            ['id', 'organizer_id', 'event', 'amount_minor', 'currency', 'method', 'status', 'requested_at', 'processed_at', 'sent_at'],
+            ['id', 'organizer_id', 'event', 'amount_minor', 'disbursed_minor', 'remaining_minor', 'currency', 'method', 'status', 'admin_note', 'requested_at', 'processed_at', 'sent_at', 'rejected_at', 'disbursements'],
             array_keys($res->json('data.0')),
             'the request itself and nothing else',
         );
@@ -297,7 +302,9 @@ class PayoutRequestTest extends TestCase
             'GET api/admin/payout-requests/{payoutRequest}',
             'GET api/organizer/payout-requests',
             'GET payout-requests',
+            'POST api/admin/payout-requests/{payoutRequest}/disburse',
             'POST api/admin/payout-requests/{payoutRequest}/processing',
+            'POST api/admin/payout-requests/{payoutRequest}/reject',
             'POST api/admin/payout-requests/{payoutRequest}/sent',
             'POST api/organizer/payout-requests',
         ], $routes);
@@ -338,7 +345,7 @@ class PayoutRequestTest extends TestCase
         $this->assertSame([], $ids('organizer_id='.$this->orgA->id.'&status=pending'));
         $this->assertSame([$b->id], $ids('per_page=1'));
 
-        $this->as($this->super)->getJson('/api/admin/payout-requests?status=rejected')->assertStatus(422)->assertJsonValidationErrors('status');
+        $this->as($this->super)->getJson('/api/admin/payout-requests?status=bogus')->assertStatus(422)->assertJsonValidationErrors('status');
         $this->as($this->super)->getJson('/api/admin/payout-requests?organizer_id=nope')->assertStatus(422)->assertJsonValidationErrors('organizer_id');
         $this->as($this->super)->getJson('/api/admin/payout-requests?organizer_id='.Str::uuid())->assertNotFound();
     }
@@ -439,7 +446,7 @@ class PayoutRequestTest extends TestCase
         $this->assertSame(1, AuditLog::query()->where('action', 'payout.sent')->count());
 
         // There is no other step to call.
-        foreach (['pending', 'reject', 'rejected', 'cancel', 'approve'] as $step) {
+        foreach (['pending', 'rejected', 'cancel', 'approve'] as $step) { // Brief N: reject/disburse are real steps now
             $this->as($this->super)->postJson("/api/admin/payout-requests/{$payout->id}/{$step}")->assertNotFound();
         }
         $this->as($this->super)->postJson('/api/admin/payout-requests/not-a-uuid/processing')->assertNotFound();
@@ -591,7 +598,8 @@ class PayoutRequestTest extends TestCase
         $js = file_get_contents(public_path('payout-assets/payout-requests.js'));
         $this->assertStringContainsString("'/admin/payout-requests'", $js);
         $this->assertStringContainsString("'processing'", $js);
-        $this->assertStringContainsString("'sent'", $js);
+        $this->assertStringContainsString("'disburse'", $js);
+        $this->assertStringContainsString("'reject'", $js);
         $this->assertStringNotContainsString('/organizer/payout-requests', $js, 'admin page only; the organizer page is Phase 3');
         $this->assertDoesNotMatchRegularExpression('/(localStorage|sessionStorage)\s*\./', $js);
         $this->assertFileExists(public_path('payout-assets/payout-requests.css'));

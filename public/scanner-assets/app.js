@@ -591,7 +591,7 @@
 
     /** The event and gate this phone scans at, in words; plus an honest note when it can only scan online. */
     function scopeLine() {
-        const mine = S.assignments.find((a) => a.event.id === S.cfg.event_id && a.gate.id === S.cfg.gate_id && (!S.cfg.device_id || a.device.id === S.cfg.device_id));
+        const mine = S.assignments.find((a) => a.event.id === S.cfg.event_id && a.gate.id === S.cfg.gate_id && (!S.cfg.device_id || (a.device && a.device.id === S.cfg.device_id)));
         const event = mine ? mine.event.title : S.cfg.event_title;
         const gate = mine ? mine.gate.name : S.cfg.gate_name;
         const where = event && gate ? event + ' · ' + gate : 'ইভেন্ট আর গেট সেট করা আছে';
@@ -991,6 +991,20 @@
     }
 
     // ------------------------------------------------------------------ assignment picker (Task 7)
+    /** Brief N item 11: bind this phone to a ready assignment; server answers like a gate-code join. */
+    async function claimReadyAssignment(a) {
+        if (S.claiming) return;
+        S.claiming = true;
+        try {
+            const body = { device_name: deviceLabel() };
+            const key = await publicKeyB64();
+            if (key) body.public_key = key;
+            const r = await api('/scanner/assignments/' + a.assignment_id + '/claim-device', { method: 'POST', body, timeout: 30000 });
+            if (r.ok) { await applyJoin(r.data.data); return; }
+            banner('এই ফোনটা গেটের সাথে কানেক্ট করা যায়নি। আয়োজকের সাথে কথা বলুন।', 'warn');
+        } catch (e) { banner('ইন্টারনেট নেই। কানেক্ট করতে একবার ইন্টারনেট লাগবে।', 'warn'); }
+        finally { S.claiming = false; }
+    }
     async function loadAssignments() {
         if (!S.token) { S.assignments = []; renderAssignments(); return; }
         try {
@@ -1000,6 +1014,10 @@
                 await kvSet('assignments', { staff_id: S.cfg.staff_id, list: S.assignments });
                 noteAssigned();
                 await saveCfg();
+                // Brief N item 11: a ready-made assignment (organizer-created / accepted) has no
+                // device yet — bind this phone automatically on first sign-in.
+                const ready = S.assignments.find((a) => !a.device);
+                if (ready && !hasDevice() && !S.claiming) { claimReadyAssignment(ready); return; }
             } else if (handleAuthFailure(r)) {
                 return;
             }
@@ -1018,7 +1036,7 @@
      */
     function noteAssigned() {
         if (!S.cfg.device_id || !hasScope()) return;
-        const mine = S.assignments.find((a) => a.device.id === S.cfg.device_id && a.event.id === S.cfg.event_id && a.gate.id === S.cfg.gate_id);
+        const mine = S.assignments.find((a) => a.device && a.device.id === S.cfg.device_id && a.event.id === S.cfg.event_id && a.gate.id === S.cfg.gate_id);
         if (mine) { S.cfg.event_title = mine.event.title; S.cfg.gate_name = mine.gate.name; }
         S.cfg.removed = !mine;
     }
@@ -1056,8 +1074,8 @@
             }
             const o = document.createElement('option');
             o.value = a.assignment_id;
-            const thisPhone = S.cfg.device_id && a.device.id === S.cfg.device_id;
-            o.textContent = a.gate.name + ' · ' + a.device.name + (thisPhone ? ' (এই ফোন)' : '') + (a.device.status !== 'approved' ? ' · ডিভাইস অনুমোদিত নয়' : '');
+            const thisPhone = S.cfg.device_id && a.device && a.device.id === S.cfg.device_id;
+            o.textContent = a.gate.name + ' · ' + (a.device ? a.device.name : 'এই ফোনে কানেক্ট হবে') + (thisPhone ? ' (এই ফোন)' : '') + (a.device && a.device.status !== 'approved' ? ' · ডিভাইস অনুমোদিত নয়' : '');
             o.selected = a.event.id === S.cfg.event_id && a.gate.id === S.cfg.gate_id && (!S.cfg.device_id || thisPhone);
             groups.get(a.event.id).appendChild(o);
         }
@@ -1068,6 +1086,7 @@
         if (!a) return;
         $('eventId').value = a.event.id;
         $('gateId').value = a.gate.id;
+        if (!a.device) { claimReadyAssignment(a); return; }
         if (S.cfg.device_id && a.device.id !== S.cfg.device_id) {
             banner('এই দায়িত্ব “' + a.device.name + '” ডিভাইসের, এই ফোনে সেভ করা ডিভাইসের নয়। দুটো না মিললে স্ক্যান হবে না।', 'warn', true);
         }

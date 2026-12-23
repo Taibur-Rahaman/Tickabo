@@ -14,6 +14,7 @@ use App\Modules\Events\Http\Controllers\OrganizerEventController;
 use App\Modules\Events\Http\Controllers\OrganizerStatsController;
 use App\Modules\Events\Http\Controllers\StaffAssignmentController;
 use App\Modules\Events\Http\Controllers\StaffConnectRequestController;
+use App\Modules\Events\Http\Controllers\StaffTeamController;
 use App\Modules\Events\Http\Controllers\PublicEventController;
 use App\Modules\Identity\Http\Controllers\AccountController;
 use App\Modules\Identity\Http\Controllers\Admin\AdminStatsController;
@@ -31,6 +32,8 @@ use App\Modules\Orders\Http\Controllers\Admin\AdminBalanceController;
 use App\Modules\Orders\Http\Controllers\Admin\AdminComplimentaryTicketController;
 use App\Modules\Orders\Http\Controllers\Admin\AdminSalesController;
 use App\Modules\Orders\Http\Controllers\Admin\PaymentGatewayAdminController;
+use App\Modules\Orders\Http\Controllers\Admin\AdminCheckoutDraftController;
+use App\Modules\Orders\Http\Controllers\CheckoutDraftController;
 use App\Modules\Orders\Http\Controllers\CheckoutTicketsController;
 use App\Modules\Orders\Http\Controllers\EventPaymentGatewayController;
 use App\Modules\Orders\Http\Controllers\GuestOrderController;
@@ -64,6 +67,9 @@ use Illuminate\Support\Facades\Route;
 // ---- Public (each has its own server-side protection) ----
 Route::post('auth/login', [AuthController::class, 'login'])->middleware('throttle:login')->name('auth.login');
 Route::post('auth/register', [AccountController::class, 'register'])->middleware('throttle:register')->name('auth.register');
+        // Brief N item 11 (backup): staff self-register with the event code -> pending request,
+        // no staff role until the organizer accepts (Staff tab/scanner refused while pending/rejected).
+        Route::post('staff/register', [StaffTeamController::class, 'selfRegister'])->middleware('throttle:register')->name('staff.register');
 Route::post('auth/password/forgot', [PasswordResetController::class, 'forgot'])->middleware('throttle:password-forgot')->name('auth.password.forgot');
 Route::post('auth/password/reset', [PasswordResetController::class, 'reset'])->middleware('throttle:password-reset')->name('auth.password.reset');
 // Task 26: a customer asks for a refund (Pending record only — never executes a refund). Public, rate limited.
@@ -92,20 +98,25 @@ Route::post('guest/orders', [GuestOrderController::class, 'store'])->middleware(
 // The guest's way back to their tickets: order code + buyer email in the BODY. 404 unless both match.
 Route::post('guest/orders/lookup', [GuestOrderController::class, 'lookup'])->middleware('throttle:guest-lookup')->name('guest.orders.lookup');
 // A guest ticket's PDF entry pass. Only a signed, expiring URL from a successful lookup opens it (checked in the controller).
-Route::get('guest/tickets/{code}/pdf', GuestTicketPdfController::class)->middleware('throttle:30,1')->name('guest.tickets.pdf');
+Route::get('guest/tickets/{code}/pdf', GuestTicketPdfController::class)->middleware('throttle:ticket-pdf')->name('guest.tickets.pdf');
 // Portal QA #10: an account order's PDF behind a short-lived signed URL, so the plain anchor on
 // /account downloads (a browser sends no bearer token). Issued only inside the owner's own
 // authenticated order list and server-rendered /account page; checked in the controller.
-Route::get('orders/{code}/tickets.pdf/signed', AccountOrderPdfController::class)->middleware('throttle:30,1')->name('orders.tickets.pdf.signed');
+Route::get('orders/{code}/tickets.pdf/signed', AccountOrderPdfController::class)->middleware('throttle:ticket-pdf')->name('orders.tickets.pdf.signed');
 // Brief J: each ticket's own PDF and an order's ZIP of them, behind short-lived signed links. The links are handed
 // out only by the post-purchase page (checkout token) and the admin console; checked in the controller.
-Route::get('ticket-files/tickets/{code}/pdf', [TicketFileController::class, 'ticket'])->middleware('throttle:60,1')->name('ticket-files.ticket');
-Route::get('ticket-files/orders/{code}/zip', [TicketFileController::class, 'orderZip'])->middleware('throttle:20,1')->name('ticket-files.order-zip');
+Route::get('ticket-files/tickets/{code}/pdf', [TicketFileController::class, 'ticket'])->middleware('throttle:ticket-file')->name('ticket-files.ticket');
+Route::get('ticket-files/orders/{code}/zip', [TicketFileController::class, 'orderZip'])->middleware('throttle:ticket-zip')->name('ticket-files.order-zip');
 // Brief J: the post-purchase page. The buyer's browser proves the order with the checkout token it got when it
 // created the order (in the BODY, never a URL) and gets that order's tickets with the signed links above.
-Route::post('checkout/orders/{code}/tickets', CheckoutTicketsController::class)->middleware('throttle:60,1')->name('checkout.orders.tickets');
+Route::post('checkout/orders/{code}/tickets', CheckoutTicketsController::class)->middleware('throttle:checkout-tickets')->name('checkout.orders.tickets');
 
 // OD-046: the home page footer's "new event updates" form. Stores the email once; sends nothing. Public, rate limited per IP.
+// Brief N item 5: incomplete-checkout draft-lead capture. Public write-only, rate limited per
+// session + IP; allow-listed fields only (name/phone/email/event/category-qty/locale), never
+// card/payment data. Reading drafts back is admin-only (below).
+Route::post('checkout-drafts', [CheckoutDraftController::class, 'store'])->middleware('throttle:checkout-drafts')->name('checkout-drafts.store');
+
 Route::post('newsletter/subscribe', [\App\Modules\Marketplace\Http\Controllers\NewsletterController::class, 'subscribe'])->middleware('throttle:newsletter')->name('newsletter.subscribe');
 
 // ---- Authenticated (Sanctum token + active account, re-checked on every request) ----
@@ -115,13 +126,13 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     // Brief H H-F2: swap this sign-in for another portal's token without a fresh sign-in.
     // The role is re-resolved fresh from the database, so a role granted since the token was
     // issued (e.g. an approved organizer application) takes effect here.
-    Route::post('auth/portal', [AuthController::class, 'switchPortal'])->middleware('throttle:30,1')->name('auth.portal.switch');
+    Route::post('auth/portal', [AuthController::class, 'switchPortal'])->middleware('throttle:portal-switch')->name('auth.portal.switch');
     Route::get('auth/me', [AccountController::class, 'me'])->name('auth.me');
     // Phase 4 language: the caller's own stored language (en|bn). The choice lives on the user
     // record, so it survives sign-out/sign-in; the response also sets the tickabo_locale cookie.
     Route::put('auth/me/locale', [LocaleController::class, 'update'])->name('auth.me.locale');
     // OD-038: re-send the verification email to the caller's own address (6 per minute).
-    Route::post('auth/email/verification-notification', [EmailVerificationController::class, 'resend'])->middleware('throttle:6,1')->name('auth.email.verification-notification');
+    Route::post('auth/email/verification-notification', [EmailVerificationController::class, 'resend'])->middleware('throttle:email-verification')->name('auth.email.verification-notification');
     Route::post('auth/password/change', [AccountController::class, 'changePassword'])->middleware('throttle:password-change')->name('auth.password.change');
 
     // Phase 3.2 (OD-037): organizer applicant flow — any signed-in user may apply; approval is admin-only.
@@ -141,6 +152,11 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         // Phase 4 wholesale admin panel (Brief B §3A): platform-wide read lists on the shared SalesReadModel
         // (the organizer dashboard reads the same model). Read-only; each needs its own platform-wide grant.
         Route::get('orders', [AdminSalesController::class, 'orders'])->name('admin.orders.index');
+        // Brief N item 5: Incomplete/Drafts leads + unified complete/incomplete CSV export +
+        // archive (never delete). Same orders.view gate as the orders list, checked in-controller.
+        Route::get('checkout-drafts', [AdminCheckoutDraftController::class, 'index'])->name('admin.checkout-drafts.index');
+        Route::get('checkout-drafts/export.csv', [AdminCheckoutDraftController::class, 'export'])->name('admin.checkout-drafts.export');
+        Route::patch('checkout-drafts/{draft}/archive', [AdminCheckoutDraftController::class, 'archive'])->name('admin.checkout-drafts.archive');
         // Brief F points 24–25 (Group E): admin balance dashboard + admin-only complimentary tickets.
         Route::get('balance', [AdminBalanceController::class, 'show'])->name('admin.balance.show');
         Route::get('complimentary-tickets/options', [AdminComplimentaryTicketController::class, 'options'])->name('admin.complimentary-tickets.options');
@@ -182,6 +198,8 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::get('payout-requests/{payoutRequest}', [PayoutRequestController::class, 'adminShow'])->name('admin.payout-requests.show');
         Route::post('payout-requests/{payoutRequest}/processing', [PayoutRequestController::class, 'adminProcessing'])->name('admin.payout-requests.processing');
         Route::post('payout-requests/{payoutRequest}/sent', [PayoutRequestController::class, 'adminSent'])->name('admin.payout-requests.sent');
+        Route::post('payout-requests/{payoutRequest}/disburse', [PayoutRequestController::class, 'adminDisburse'])->name('admin.payout-requests.disburse');
+        Route::post('payout-requests/{payoutRequest}/reject', [PayoutRequestController::class, 'adminReject'])->name('admin.payout-requests.reject');
         Route::get('staff-assignments', [StaffAssignmentController::class, 'adminIndex'])->name('admin.staff.index');
         Route::post('staff-assignments/{assignment}/revoke', [StaffAssignmentController::class, 'adminRevoke'])->name('admin.staff.revoke');
         // Brief M: admin freeze/unfreeze of a staff account (records retained, sign-in blocked).
@@ -266,7 +284,7 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
     Route::get('orders/{code}', [OrderController::class, 'show'])->name('orders.show');
     Route::post('orders/{code}/cancel', [OrderController::class, 'cancel'])->name('orders.cancel');
     // Task 19 (OD-004 / A2): the order owner's PDF entry pass, one page per usable ticket. Generated on demand.
-    Route::get('orders/{code}/tickets.pdf', OrderTicketPdfController::class)->middleware('throttle:30,1')->name('orders.tickets.pdf');
+    Route::get('orders/{code}/tickets.pdf', OrderTicketPdfController::class)->middleware('throttle:ticket-pdf')->name('orders.tickets.pdf');
 
     // Task 4: the holder's own tickets (QR only here, only for the holder)
     Route::get('tickets', [CustomerTicketController::class, 'index'])->name('tickets.index');
@@ -355,11 +373,21 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         // Brief M: organizer freeze/unfreeze, own-event staff only; auto_freeze_days sets the grace.
         Route::post('events/{event}/staff/{assignment}/freeze', [StaffAssignmentController::class, 'freeze'])->name('organizer.staff.freeze');
         Route::post('events/{event}/staff/{assignment}/unfreeze', [StaffAssignmentController::class, 'unfreeze'])->name('organizer.staff.unfreeze');
+        // Brief N item 11: Organizer Team — create staff (generated ID + password shown once, printable
+        // slips, assignment ready beforehand), reset password, freeze/unfreeze, accept/reject
+        // self-registered staff requests. Own events only.
+        Route::get('events/{event}/team', [StaffTeamController::class, 'index'])->name('organizer.team.index');
+        Route::post('events/{event}/team', [StaffTeamController::class, 'store'])->name('organizer.team.store');
+        Route::post('events/{event}/team/{assignment}/reset-password', [StaffTeamController::class, 'resetPassword'])->name('organizer.team.reset-password');
+        Route::post('events/{event}/team/members/{user}/freeze', [StaffTeamController::class, 'freeze'])->name('organizer.team.freeze');
+        Route::post('events/{event}/team/members/{user}/unfreeze', [StaffTeamController::class, 'unfreeze'])->name('organizer.team.unfreeze');
+        Route::post('events/{event}/team/requests/{teamRequest}/accept', [StaffTeamController::class, 'accept'])->name('organizer.team.accept');
+        Route::post('events/{event}/team/requests/{teamRequest}/reject', [StaffTeamController::class, 'reject'])->name('organizer.team.reject');
         // OD-047: staff connect requests sent from the scanner app ("connect me as staff"). Own events only. Approving
         // one picks the gate; the phone that asked then sets itself up. The list also takes ?code= (shown on that phone).
         // Phase 4: the dashboard inbox — the same visible rows across all of the organizer's own events, read-only.
-        Route::get('connect-requests', [StaffConnectRequestController::class, 'inbox'])->middleware('throttle:60,1')->name('organizer.connect-requests.inbox');
-        Route::get('events/{event}/connect-requests', [StaffConnectRequestController::class, 'index'])->middleware('throttle:60,1')->name('organizer.connect-requests.index');
+        Route::get('connect-requests', [StaffConnectRequestController::class, 'inbox'])->middleware('throttle:organizer-connect-read')->name('organizer.connect-requests.inbox');
+        Route::get('events/{event}/connect-requests', [StaffConnectRequestController::class, 'index'])->middleware('throttle:organizer-connect-read')->name('organizer.connect-requests.index');
         Route::post('events/{event}/connect-requests/{connectRequest}/approve', [StaffConnectRequestController::class, 'approve'])->name('organizer.connect-requests.approve');
         Route::post('events/{event}/connect-requests/{connectRequest}/decline', [StaffConnectRequestController::class, 'decline'])->name('organizer.connect-requests.decline');
         // Task 14 (OD-030): Gate Codes, one per event + gate. Issuing a code approves whoever joins with it.
@@ -383,7 +411,9 @@ Route::middleware(['auth:sanctum', 'active'])->group(function () {
         // Task 7: the caller's own assignments for the PWA picker (no device token needed during setup)
         // Task 14 (OD-030): join a gate with an organizer's Gate Code (no device headers required).
         Route::post('join', GateJoinController::class)->middleware('throttle:gate-code-join')->name('scanner.join');
-        Route::get('assignments', MyAssignmentsController::class)->middleware('throttle:60,1')->name('scanner.assignments');
+        Route::get('assignments', MyAssignmentsController::class)->middleware('throttle:scanner-assignments')->name('scanner.assignments');
+        // Brief N item 11: first sign-in binds this phone to a ready-made assignment (device approved at once).
+        Route::post('assignments/{assignment}/claim-device', [StaffTeamController::class, 'claimDevice'])->middleware('throttle:staff-connect')->name('scanner.assignments.claim-device');
         // OD-047: "connect me as staff" (no device headers required). Ask, poll for the answer, then the phone that
         // asked finishes its own setup; or withdraw. Every route is about the caller's own request only.
         Route::post('connect-requests', [StaffConnectController::class, 'store'])->middleware('throttle:staff-connect')->name('scanner.connect.store');

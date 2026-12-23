@@ -1,4 +1,4 @@
-/* Tickabo payment-gateway panel (Task 27). Builds on history-assets/history.css. */
+/* Tickabo payment-gateway panel (Task 27). Builds on panel-assets/console.css (Brief N item 7). */
 .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
 fieldset { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 8px; background: var(--panel); min-width: 0; }
 /* Brief F 17(c): the "Sandbox/Live credentials <host>" legends ran past the card edge and clipped the border.

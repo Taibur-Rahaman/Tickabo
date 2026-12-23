@@ -66,7 +66,7 @@ final class OrganizerBalanceController
             ]]);
         }
 
-        $totals = ['orders_paid' => 0, 'tickets_sold' => 0, 'gross_minor' => 0, 'commission_minor' => 0, 'net_minor' => 0, 'payouts_sent_minor' => 0, 'balance_minor' => 0];
+        $totals = ['orders_paid' => 0, 'tickets_sold' => 0, 'gross_minor' => 0, 'commission_minor' => 0, 'net_minor' => 0, 'payouts_sent_minor' => 0, 'payouts_disbursed_minor' => 0, 'pending_reserved_minor' => 0, 'available_minor' => 0, 'balance_minor' => 0];
         $events = [];
         foreach ($scope as $organizerId) {
             $org = $this->balance->organizerBalance($organizerId, null, null);
@@ -103,6 +103,9 @@ final class OrganizerBalanceController
             'platform_share_minor' => $totals['commission_minor'],
             'net_minor' => $totals['net_minor'],
             'payouts_sent_minor' => $totals['payouts_sent_minor'],
+            'payouts_disbursed_minor' => $totals['payouts_disbursed_minor'],
+            'pending_reserved_minor' => $totals['pending_reserved_minor'],
+            'available_minor' => $totals['available_minor'],
             'balance_minor' => $totals['balance_minor'],
         ];
     }

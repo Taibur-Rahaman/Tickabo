@@ -1,8 +1,9 @@
 {{-- Brief E §2: the same brand mark as the home page header, on every page (logo, name, tagline, page name).
-     The logo is the Home link: it always goes back to the public site ($asLink false: the scanner, which shows
-     nothing but its sign-in before sign-in). --}}
+     Brief N item 2: on a control-panel page the logo goes to THAT account's dashboard home
+     ($homeHref: /admin, /organizer, /scanner or /account), never the public website — from any
+     panel page. Public pages pass nothing and keep "/" ($asLink false renders no link at all). --}}
 @if ($asLink ?? true)
-<a class="tk-brand brand" href="/" aria-label="Tickabo home"@if (($brandId ?? '') !== '') id="{{ $brandId }}"@endif>
+<a class="tk-brand brand" href="{{ $homeHref ?? '/' }}" aria-label="Tickabo home"@if (($brandId ?? '') !== '') id="{{ $brandId }}"@endif>
 @else
 <span class="tk-brand brand">
 @endif

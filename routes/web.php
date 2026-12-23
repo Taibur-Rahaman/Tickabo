@@ -11,6 +11,7 @@ use App\Modules\Identity\Http\Controllers\OrganizerApplicationController;
 use App\Modules\Identity\Http\Controllers\Admin\AdminDashboardController;
 use App\Modules\Identity\Http\Controllers\AdminLoginController;
 use App\Modules\Identity\Http\Controllers\CustomerSignupController;
+use App\Modules\Events\Http\Controllers\StaffTeamController;
 use App\Modules\Identity\Http\Controllers\EmailVerificationController;
 use App\Modules\Identity\Http\Controllers\LocaleController;
 use App\Modules\Identity\Http\Controllers\ResetPasswordPageController;
@@ -91,6 +92,9 @@ Route::get('/organizers', OrganizerLandingController::class)->withoutMiddleware(
 // signs the new customer in and lands on /account. Organizer applications stay at /organizers.
 Route::get('/signup', [CustomerSignupController::class, 'page'])->withoutMiddleware('web')->name('customer.signup.page');
 
+        // Brief N item 11 (backup): staff self-register page (event code -> pending organizer request).
+        Route::get('/staff-register', [StaffTeamController::class, 'page'])->withoutMiddleware('web')->name('staff.register.page');
+
 // Task 23: the page the password-reset email links to (GET /reset-password?token=…&email=…).
 // Public shell; the reset itself is POST /api/auth/password/reset. No session/cookie/CSRF middleware.
 Route::get('/reset-password', [ResetPasswordPageController::class, 'page'])->withoutMiddleware('web')->name('password.reset.page');
@@ -99,7 +103,7 @@ Route::get('/reset-password', [ResetPasswordPageController::class, 'page'])->wit
 // No session/cookie/CSRF middleware: the signed URL plus the hash are the whole proof. Verifying claims
 // the buyer's guest orders into the account (Verified event); an already-verified address re-opens the page.
 Route::get('/email/verify/{id}/{hash}', [EmailVerificationController::class, 'verify'])->withoutMiddleware('web')
-    ->middleware(['signed', 'throttle:30,1'])->name('verification.verify');
+    ->middleware(['signed', 'throttle:verification-link'])->name('verification.verify');
 
 // Phase 5 / Brief C (was P1, minimal): the customer's account as a profile — read-only Profile, My tickets
 // (upcoming / past) and Order history, rendered for the bearer mount request (PATCH-13). Same shell pattern as
@@ -169,7 +173,7 @@ Route::get('/organizer-application', [OrganizerApplicationController::class, 'pa
 Route::withoutMiddleware('web')->group(function () {
     Route::get('/scanner', [ScannerPageController::class, 'page'])->name('scanner.page');
     Route::get('/scanner/app', [ScannerPageController::class, 'app'])
-        ->middleware(['auth:sanctum', 'active', 'portal:staff,scanner', 'throttle:60,1'])->name('scanner.app');
+        ->middleware(['auth:sanctum', 'active', 'portal:staff,scanner', 'throttle:scanner-app'])->name('scanner.app');
     Route::get('/scanner/manifest.webmanifest', [ScannerPageController::class, 'manifest'])->name('scanner.manifest');
     Route::get('/scanner/sw.js', [ScannerPageController::class, 'serviceWorker'])->name('scanner.sw');
 });
@@ -180,7 +184,7 @@ Route::withoutMiddleware('web')->group(function () {
 Route::withoutMiddleware('web')->group(function () {
     Route::get('/organizer/history', [HistoryController::class, 'page'])->middleware(['panel.shell', 'portal:organizer'])->name('organizer.history.page');
     Route::get('/organizer/history.csv', [HistoryController::class, 'csv'])
-        ->middleware(['auth:sanctum', 'active', 'portal:organizer', 'throttle:30,1'])->name('organizer.history.csv');
+        ->middleware(['auth:sanctum', 'active', 'portal:organizer', 'throttle:history-csv'])->name('organizer.history.csv');
 });
 
 // Phase 3.3: the organizer dashboard. Same shell pattern as /organizer/history: no data in the page, it signs in

@@ -7,6 +7,7 @@ use App\Modules\Events\Models\Event;
 use App\Modules\Identity\Models\Role;
 use App\Modules\Identity\Services\AccessControl;
 use App\Modules\Orders\Services\BalanceService;
+use App\Modules\Orders\Services\SalesReadModel;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -33,6 +34,7 @@ final class AdminBalanceController
         private readonly AccessControl $access,
         private readonly AuditLogger $audit,
         private readonly BalanceService $balance,
+        private readonly SalesReadModel $sales,
     ) {}
 
     public function show(Request $request): JsonResponse
@@ -45,6 +47,8 @@ final class AdminBalanceController
             'from' => ['nullable', 'date_format:Y-m-d'],
             'to' => ['nullable', 'date_format:Y-m-d'],
             'organizer_id' => ['nullable', 'uuid', Rule::exists('organizers', 'id')],
+            // Brief N item 6: typed organizer search (name/email) narrowing the dropdown.
+            'organizer_q' => ['nullable', 'string', 'max:100'],
             'event_id' => ['nullable', 'uuid', Rule::exists('events', 'id')],
         ]);
         $range = $data['range'] ?? 'lifetime';
@@ -63,20 +67,20 @@ final class AdminBalanceController
             }
 
             return response()->json(['data' => array_merge(
-                ['range' => $range, 'currency' => 'BDT'],
+                ['range' => $range, 'currency' => 'BDT', 'organizer_options' => empty($data['organizer_id']) && empty($data['event_id']) ? $this->sales->organizerOptions($data['organizer_q'] ?? null) : null],
                 $this->balance->eventBalance($event, $from, $to),
             )]);
         }
 
         if (! empty($data['organizer_id'])) {
             return response()->json(['data' => array_merge(
-                ['range' => $range, 'currency' => 'BDT'],
+                ['range' => $range, 'currency' => 'BDT', 'organizer_options' => empty($data['organizer_id']) && empty($data['event_id']) ? $this->sales->organizerOptions($data['organizer_q'] ?? null) : null],
                 $this->balance->organizerBalance($data['organizer_id'], $from, $to),
             )]);
         }
 
         return response()->json(['data' => array_merge(
-            ['range' => $range, 'currency' => 'BDT'],
+            ['range' => $range, 'currency' => 'BDT', 'organizer_options' => empty($data['organizer_id']) && empty($data['event_id']) ? $this->sales->organizerOptions($data['organizer_q'] ?? null) : null],
             $this->balance->platformBalance(null, $from, $to),
         )]);
     }

@@ -320,7 +320,7 @@ class StaffConnectInboxTest extends TestCase
     public function test_the_inbox_route_is_rate_limited_like_the_per_event_list(): void
     {
         $routes = collect(Route::getRoutes()->getRoutesByName());
-        $this->assertContains('throttle:60,1', $routes['organizer.connect-requests.inbox']->gatherMiddleware());
+        $this->assertContains('throttle:organizer-connect-read', $routes['organizer.connect-requests.inbox']->gatherMiddleware());
         $this->assertSame('GET', $routes['organizer.connect-requests.inbox']->methods()[0] ?? null);
         $this->assertSame('api/organizer/connect-requests', $routes['organizer.connect-requests.inbox']->uri());
     }

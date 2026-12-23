@@ -27,7 +27,7 @@
 <header class="bar">
     {{-- Owner rule (2026-11-30): Home takes the user back to the main website (ticket
          buying). The brand is the Home link, and the header carries an explicit Home link too. --}}
-    @include('partials.brand', ['page' => 'Admin'])
+    @include('partials.brand', ['page' => 'Admin', 'homeHref' => '/admin'])
     <div>
         <a href="/">Home</a>
         <span id="who" class="muted small"></span>
@@ -257,7 +257,10 @@
                 <form id="eventsFilter" class="filters" autocomplete="off">
                     <label>Status <select id="fEventStatus"><option value="">All, cancelled included</option><option value="draft">Draft</option><option value="published">Published</option><option value="cancelled">Cancelled</option></select></label>
                     <label>Title or EV code <input id="fEventQ" class="input" type="text" maxlength="100"></label>
-                    <div class="actions"><button class="btn primary" type="submit">Show</button></div>
+                    {{-- Brief N item 3: organizer filter — type a name/email to narrow the dropdown, pick one to see only their events. --}}
+                    <label>Organizer search <input id="fEventOrganizerQ" class="input" type="search" maxlength="100" placeholder="Name or email"></label>
+                    <label>Organizer <select id="fEventOrganizer"><option value="">All organizers</option></select></label>
+                    <div class="actions"><button class="btn primary" type="submit">Show</button><button id="eventsClear" class="btn" type="button">Clear filter</button></div>
                 </form>
                 <div class="card table-card scroll" id="section-events">
                     <table class="table"><thead><tr><th>Event</th><th>Date &amp; time</th><th>Organizer · venue</th><th>Tickets</th><th>Approval</th><th>Status</th><th></th></tr></thead>
@@ -329,6 +332,27 @@
                     <p id="otInfo" class="muted small"></p>
                 </div>
                 <div class="pager"><button id="ordersPrevBtn" class="btn" type="button">Newer</button><button id="ordersNextBtn" class="btn" type="button">Older</button></div>
+
+                {{-- Brief N item 5: incomplete/half-filled checkout drafts (leads), captured as the
+                     buyer types. Archive only — drafts are never deleted. The export below is the
+                     unified complete (paid orders) + incomplete (unconverted drafts) SMS list. --}}
+                <div class="page-head"><div><h2>Incomplete / Drafts</h2><p id="draftsInfo" class="muted">Half-filled checkouts captured as buyers type, for follow-back. Archived, never deleted.</p></div></div>
+                <form id="draftsFilter" class="filters" autocomplete="off">
+                    <label>Completeness <select id="fDraftCompleteness"><option value="both">Complete + incomplete</option><option value="incomplete">Incomplete only</option><option value="complete">Complete only</option></select></label>
+                    <label>Purchased past event <select id="fDraftPurchased"><option value="any">Any</option><option value="yes">Yes</option><option value="no">No</option></select></label>
+                    <label>Organizer search <input id="fDraftOrganizerQ" class="input" type="search" maxlength="100" placeholder="Search organizer"></label>
+                    <label>Organizer <select id="fDraftOrganizer"><option value="">All organizers</option></select></label>
+                    <label>Event <select id="fDraftEvent"><option value="">All events</option></select></label>
+                    <label>From <input id="fDraftFrom" class="input" type="date" aria-label="Drafts from date"></label>
+                    <label>To <input id="fDraftTo" class="input" type="date" aria-label="Drafts to date"></label>
+                    <label>Archived <select id="fDraftArchived"><option value="any">Any</option><option value="no">Not archived</option><option value="yes">Archived</option></select></label>
+                    <div class="actions"><button class="btn primary" type="submit">Show drafts</button><button id="draftsExportBtn" class="btn" type="button">Export CSV</button></div>
+                </form>
+                <div class="card table-card scroll" id="section-drafts">
+                    <table class="table"><thead><tr><th>Name</th><th>Phone</th><th>Email</th><th>Event</th><th>Organizer</th><th>Category</th><th class="num">Qty</th><th>Updated</th><th>Status</th><th>Purchased before</th><th></th></tr></thead>
+                        <tbody id="draftsBody"></tbody></table>
+                </div>
+                <div class="pager"><button id="draftsPrevBtn" class="btn" type="button">Newer</button><button id="draftsNextBtn" class="btn" type="button">Older</button></div>
             </div>
 
             {{-- ============================================================ Balance (Brief F point 25, Group E) --}}
@@ -337,6 +361,7 @@
                 <form id="balanceFilter" class="filters" autocomplete="off">
                     <label>Range <select id="fBalanceRange"><option value="lifetime">Lifetime</option><option value="this_month">This month</option><option value="custom">Custom range</option></select></label>
                     {{-- Brief G item 11 (§H4): Organizer filter, same pattern as the Orders page's Organizer filter. --}}
+                    <label>Organizer search <input id="fBalanceOrganizerQ" class="input" type="search" maxlength="100" placeholder="Name or email"></label>
                     <label>Organizer <select id="fBalanceOrganizer"><option value="">All</option></select></label>
                     <label>From <input id="fBalanceFrom" class="input" type="date"></label>
                     <label>To <input id="fBalanceTo" class="input" type="date"></label>
@@ -354,8 +379,16 @@
                         <tbody id="balanceBody"></tbody></table>
                 </div>
                 <div class="card table-card scroll" id="section-balance-detail" hidden>
-                    <table class="table"><thead><tr><th>Event</th><th class="num">Paid orders</th><th class="num">Tickets</th><th class="num">Money in</th><th class="num">Commission</th><th class="num">After commission</th><th>Tickets sold</th><th></th></tr></thead>
+                    <table class="table"><thead><tr><th>Event</th><th class="num">Paid orders</th><th class="num">Tickets</th><th class="num">Money in (gross)</th><th class="num">Commission (fee)</th><th class="num">After commission (net)</th><th class="num">Paid out</th><th class="num">Remaining</th><th>Tickets sold</th><th></th></tr></thead>
                         <tbody id="balanceDetailBody"></tbody></table>
+                    <p class="table-note">Paid out is cleared payouts recorded against that event; remaining is net minus paid out.</p>
+                </div>
+                {{-- Brief N item 6: cleared-payment history (sent payouts), date + amount each time. --}}
+                <div class="card table-card scroll" id="section-balance-history">
+                    <h2>Payment history (cleared)</h2>
+                    <table class="table"><thead><tr><th>Date cleared</th><th>Organizer</th><th>Event</th><th class="num">Amount cleared</th><th>Method</th></tr></thead>
+                        <tbody id="balanceHistoryBody"></tbody></table>
+                    <p class="table-note">From payout records marked sent; pending/processing requests have cleared nothing and are not listed.</p>
                 </div>
             </div>
 

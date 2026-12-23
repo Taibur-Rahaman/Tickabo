@@ -301,6 +301,9 @@
                 return;
             }
             showWho(me.ok ? me.data.data : {}, isAdmin);
+            // Brief N item 2: this shared page's header logo goes to the signed-in account's
+            // dashboard home (the anonymous shell cannot know the role, so it starts at '/').
+            document.querySelectorAll('a.tk-brand').forEach((a) => { a.href = isAdmin ? '/admin' : '/organizer'; });
             if ($('topSearch')) document.body.classList.add('console-on'); // only when the console sidebar rendered (an account outside this area gets the plain markup, never the sidebar)
             $('view-login').hidden = true;
             $('view-queue').hidden = false;

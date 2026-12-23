@@ -259,9 +259,9 @@
         if (!msg || (typeof TickaboSession !== 'undefined' && msg === TickaboSession.refusal(401))) return redirectToLogin();
         S.token = null;
         S.current = null;
+        document.body.classList.remove('console-on');
         $('view-login').hidden = false;
-        $('view-list').hidden = true;
-        $('view-edit').hidden = true;
+        $('view-panel').hidden = true;
         $('logoutBtn').hidden = true;
         if (window.TickaboPanelNav) window.TickaboPanelNav.hide(); // Phase 3.6: the nav goes with the sign-in
         $('who').textContent = '';
@@ -289,13 +289,43 @@
         try {
             const me = await api('/auth/me');
             $('who').textContent = me.ok ? (me.data.data.name || '') : '';
+            showWho(me.ok ? me.data.data : {});
+            // Brief N item 7: the console shell (same sidebar + top bar as /admin) takes the
+            // full width; the public header and role-nav strip hide under .console-on.
+            if ($('topSearch')) document.body.classList.add('console-on');
             $('view-login').hidden = true;
+            $('view-panel').hidden = false;
             $('logoutBtn').hidden = false;
             // Phase 3.6 (OD-037): the server answers with this account's own area nav (or none).
             if (window.TickaboPanelNav) window.TickaboPanelNav.show(S.token, logout);
             banner('');
             await loadList();
         } catch (e) { banner('No connection.', 'warn'); }
+    }
+
+    // Brief N item 7: the console top bar + sidebar identity (same as the admin dashboard).
+    // For an account outside the admin area these elements do not exist; every set is guarded.
+    function showWho(me) {
+        const name = (me && (me.name || me.email)) || '';
+        const roles = ((me && me.roles) || []).map((a) => a.role);
+        const role = roles.indexOf('super_admin') >= 0 ? 'Super Admin' : 'Admin';
+        const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || 'A';
+        ['topName', 'sideName'].forEach((id) => { const n = $(id); if (n) n.textContent = name; });
+        ['topRole', 'sideRole'].forEach((id) => { const n = $(id); if (n) n.textContent = role; });
+        ['topAvatar', 'sideAvatar'].forEach((id) => { const n = $(id); if (n) n.textContent = initials; });
+    }
+
+    function toggleBell() {
+        const open = $('bellPanel').hidden;
+        $('bellPanel').hidden = !open;
+        $('bellBtn').setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+
+    // The console search is orders-scoped on the dashboard; from this page it takes the
+    // admin to the dashboard's Orders page (same as the refund/payout console pages).
+    function topSearch(ev) {
+        ev.preventDefault();
+        window.location.href = '/admin#orders';
     }
 
     async function logout() {
@@ -314,6 +344,9 @@
         on('testBtn', 'click', test);
         on('testLiveBtn', 'click', testLive);
         on('backBtn', 'click', () => { banner(''); loadList(); });
+        on('consoleSignOut', 'click', logout);
+        on('bellBtn', 'click', toggleBell);
+        on('topSearch', 'submit', topSearch);
     });
 
     document.addEventListener('DOMContentLoaded', () => {

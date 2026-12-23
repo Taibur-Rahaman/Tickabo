@@ -87,6 +87,30 @@ final class AccessControl
         return array_values(array_unique($ids));
     }
 
+    /**
+     * Brief N item 9: organizer ids the user is personally scoped to for $permission.
+     * Unlike organizerScope() this NEVER widens to platform-wide: a Super Admin or a
+     * platform-wide grant contributes nothing here, so an organizer-panel list built
+     * on it can only ever return that account's own organizers' rows.
+     *
+     * @return list<string>
+     */
+    public function ownOrganizerScope(User $user, string $permission): array
+    {
+        if (! $user->isActive()) {
+            return [];
+        }
+        $ids = [];
+        foreach ($this->assignments($user) as $assignment) {
+            if ($assignment->scope_type === UserRoleAssignment::SCOPE_ORGANIZER
+                && in_array($permission, $this->permissionsOf($assignment), true)) {
+                $ids[] = (string) $assignment->scope_id;
+            }
+        }
+
+        return array_values(array_unique($ids));
+    }
+
     /** True if the user holds an active assignment of this role in any scope (no permission implied). */
     public function hasRole(User $user, string $roleKey): bool
     {

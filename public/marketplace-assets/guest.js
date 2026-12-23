@@ -178,6 +178,57 @@
         if (pickable.length === 1) { pickable[0].querySelector('.co-count').value = 1; }
         refresh();
 
+        /* Brief N item 5: incomplete-checkout draft lead. As the buyer types (debounced 800 ms
+           after typing stops, and on blur), the entered fields ONLY — name, phone, email, event
+           id, category/qty, locale — are posted to the rate-limited draft endpoint, so a
+           half-filled checkout can be followed back. Card/payment data is never on this page
+           (payment is on the gateway's page) and is never sent. Fire-and-forget: a failed draft
+           post must never disturb checkout. The session token lives in sessionStorage (this tab). */
+        var draftToken = null;
+        try {
+            draftToken = sessionStorage.getItem('tickabo.checkoutDraftSession');
+            if (!draftToken) { draftToken = newKey(); sessionStorage.setItem('tickabo.checkoutDraftSession', draftToken); }
+        } catch (e) { draftToken = newKey(); }
+        var draftTimer = null;
+        function sendDraft() {
+            var name = form.elements.name.value.trim(), phone = form.elements.phone.value.trim(),
+                email = form.elements.email.value.trim();
+            if (!name && !phone && !email) { return; } // nothing entered yet: no lead to store
+            var body = {
+                session_token: draftToken,
+                event_id: form.getAttribute('data-event-id'),
+                name: name || null, phone: phone || null, email: email || null,
+                locale: BN ? 'bn' : 'en',
+                items: lines()
+            };
+            try {
+                fetch(api + '/checkout-drafts', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                    body: JSON.stringify(body), credentials: 'omit', cache: 'no-store', keepalive: true
+                }).catch(function () { /* draft capture is best-effort */ });
+            } catch (e) { /* never block checkout */ }
+        }
+        function scheduleDraft() {
+            if (draftTimer) { window.clearTimeout(draftTimer); }
+            draftTimer = window.setTimeout(sendDraft, 800);
+        }
+        ['name', 'phone', 'email'].forEach(function (field) {
+            var input = form.elements[field];
+            if (!input) { return; }
+            input.addEventListener('input', scheduleDraft);
+            input.addEventListener('change', scheduleDraft); // browser autofill
+            input.addEventListener('blur', function () {
+                if (draftTimer) { window.clearTimeout(draftTimer); }
+                sendDraft();
+            });
+        });
+        rows.forEach(function (row) {
+            var input = row.querySelector('.co-count');
+            if (input) { input.addEventListener('input', scheduleDraft); input.addEventListener('change', scheduleDraft); }
+            row.querySelectorAll('.co-step').forEach(function (btn) { btn.addEventListener('click', scheduleDraft); });
+        });
+        scheduleDraft(); // autofilled/prefilled details count as entered, too
+
         function fail(res) {
             var errors = (res.json && res.json.errors) || {}, shown = false;
             if (errors['buyer.name']) { shown = fieldError(form, 'buyer.name', t('Enter your name (at least two characters).', 'আপনার নাম লিখুন (অন্তত দুই অক্ষর)।')) || shown; }
@@ -240,7 +291,7 @@
             if (busy) { return; }
             clearErrors(form, alertBox);
             var items = lines(), email = form.elements.email.value.trim();
-            var body = { items: items, buyer: { name: form.elements.name.value.trim(), phone: form.elements.phone.value.trim(), email: email } };
+            var body = { items: items, buyer: { name: form.elements.name.value.trim(), phone: form.elements.phone.value.trim(), email: email }, checkout_session_token: draftToken };
             var gateway = form.querySelector('input[name="gateway"]:checked, input[type="hidden"][name="gateway"]');
             var paid = rows.some(function (row) { return count(row) > 0 && (parseInt(row.getAttribute('data-price'), 10) || 0) > 0; });
             if (gateway && paid) { body.gateway = gateway.value; }
@@ -370,6 +421,10 @@
                 var name = document.getElementById('co-name'), email = document.getElementById('co-email');
                 if (name && !name.value && me.name) name.value = me.name;
                 if (email && !email.value && me.email) email.value = me.email;
+                // Brief N item 5: prefilled details are entered details — let draft capture see them.
+                [name, email].forEach(function (input) {
+                    if (input && input.value) input.dispatchEvent(new Event('input', { bubbles: true }));
+                });
             });
         }).catch(function () { /* signed out or offline: guest checkout as before */ });
     }

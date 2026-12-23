@@ -6,7 +6,7 @@
      same pattern the organizer console already uses, so they work from any admin page. --}}
 <aside class="sidebar" aria-label="{{ __('panel.admin_console') }}">
     <div class="side-brand">
-        <a class="logo" href="/" aria-label="Tickabo — {{ __('panel.home') }}">T</a>
+        <a class="logo" href="/admin" aria-label="Tickabo — {{ __('panel.dashboard') }}">T</a>
         <div><b>Tickabo</b><span class="sub">{{ __('panel.admin_console') }}</span></div>
     </div>
     <nav class="side-nav" aria-label="{{ __('panel.admin_console') }}">

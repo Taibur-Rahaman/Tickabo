@@ -27,7 +27,7 @@ final class MyAssignmentsController
         $rows = DB::table('staff_assignments as a')
             ->join('events as e', 'e.id', '=', 'a.event_id')
             ->join('gates as g', 'g.id', '=', 'a.gate_id')
-            ->join('devices as d', 'd.id', '=', 'a.device_id')
+            ->leftJoin('devices as d', 'd.id', '=', 'a.device_id')
             ->where('a.user_id', $request->user()->id)
             ->where('a.status', StaffAssignment::STATUS_ACTIVE)
             ->where(fn ($q) => $q->whereNull('a.ends_at')->orWhere('a.ends_at', '>', $now))
@@ -43,7 +43,7 @@ final class MyAssignmentsController
             'assignment_id' => $r->id,
             'event' => ['id' => $r->event_id, 'code' => $r->public_code, 'title' => $r->title, 'starts_at' => $iso($r->event_starts_at), 'status' => $r->event_status],
             'gate' => ['id' => $r->gate_id, 'name' => $r->gate_name],
-            'device' => ['id' => $r->device_id, 'name' => $r->device_name, 'status' => $r->device_status],
+            'device' => $r->device_id ? ['id' => $r->device_id, 'name' => $r->device_name, 'status' => $r->device_status] : null, // Brief N: ready assignment, phone binds on first sign-in
             'shift' => ['starts_at' => $iso($r->starts_at), 'ends_at' => $iso($r->ends_at)],
         ])->values()]);
     }

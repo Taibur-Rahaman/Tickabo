@@ -66,6 +66,47 @@ final class SalesReadModel
     }
 
     /**
+     * Brief N items 3+6: organizer dropdown options for the admin panel, optionally
+     * narrowed by a typed search matching the organizer name or the name/email of a
+     * user holding an active organizer-scoped assignment for it. Email is that
+     * account's email (organizers themselves carry no email column); null when none.
+     *
+     * @return list<array{id: string, name: string, email: ?string}>
+     */
+    public function organizerOptions(?string $search = null, int $limit = 100): array
+    {
+        $email = DB::table('user_role_assignments as ura')
+            ->join('users as u', 'u.id', '=', 'ura.user_id')
+            ->whereColumn('ura.scope_id', 'org.id')
+            ->where('ura.scope_type', 'organizer')
+            ->whereNull('ura.revoked_at')
+            ->orderBy('ura.created_at')->orderBy('u.id')
+            ->select('u.email')->limit(1);
+        $query = DB::table('organizers as org')
+            ->select(['org.id', 'org.name'])->selectSub($email, 'email')
+            ->orderBy('org.name')->orderBy('org.id')->limit($limit);
+        $q = trim((string) $search);
+        if ($q !== '') {
+            $like = '%'.$q.'%'; // bound parameter; a typed %/_ only widens the admin search
+            $query->where(function ($w) use ($like) {
+                $w->where('org.name', 'like', $like)
+                    ->orWhereExists(function ($s) use ($like) {
+                        $s->from('user_role_assignments as ura2')
+                            ->join('users as u2', 'u2.id', '=', 'ura2.user_id')
+                            ->whereColumn('ura2.scope_id', 'org.id')
+                            ->where('ura2.scope_type', 'organizer')
+                            ->whereNull('ura2.revoked_at')
+                            ->where(function ($x) use ($like) {
+                                $x->where('u2.name', 'like', $like)->orWhere('u2.email', 'like', $like);
+                            });
+                    });
+            });
+        }
+
+        return $query->get()->map(fn ($r) => ['id' => $r->id, 'name' => $r->name, 'email' => $r->email])->all();
+    }
+
+    /**
      * The order rows both panels list (newest first), with the ticket count per order. The organizer list
      * (GET /api/organizer/orders) and the admin list (GET /api/admin/orders) both use this query.
      *

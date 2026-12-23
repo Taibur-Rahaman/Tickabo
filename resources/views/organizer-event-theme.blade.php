@@ -38,7 +38,7 @@
 {{-- The bar is the sign-in shell's header; once signed in the console's sidebar and top bar take over (console.css). --}}
 <div class="top">
     <header class="bar">
-        @include('partials.brand', ['page' => $isOrganizer ? 'Ticket Design Studio' : 'Ticket Design Studio · Admin'])
+        @include('partials.brand', ['page' => $isOrganizer ? 'Ticket Design Studio' : 'Ticket Design Studio · Admin', 'homeHref' => $isOrganizer ? '/organizer' : '/admin'])
         <div id="who" class="muted small"></div>
         <button id="logoutBtn" class="btn" type="button" hidden>Sign out</button>
     </header>
@@ -64,7 +64,7 @@
         @if($isOrganizer)
         <aside class="sidebar" aria-label="Organizer">
             <div class="side-brand">
-                <a class="logo" href="/" aria-label="Tickabo — {{ __('panel.home') }}">T</a>
+                <a class="logo" href="/organizer" aria-label="Tickabo — {{ __('panel.dashboard') }}">T</a>
                 <div><b>Tickabo</b><span class="sub">{{ __('panel.tagline') }}</span></div>
                 <span class="tag-bn">আপনার পরবর্তী অভিজ্ঞতা শুরু হোক এখানেই।</span>
             </div>
@@ -107,7 +107,7 @@
         @else
         <aside class="sidebar" aria-label="{{ __('panel.admin_console') }}">
             <div class="side-brand">
-                <a class="logo" href="/" aria-label="Tickabo — {{ __('panel.home') }}">T</a>
+                <a class="logo" href="/admin" aria-label="Tickabo — {{ __('panel.dashboard') }}">T</a>
                 <div><b>Tickabo</b><span class="sub">{{ __('panel.admin_console') }}</span></div>
             </div>
             <nav class="side-nav" aria-label="{{ __('panel.admin_console') }}">

@@ -325,7 +325,30 @@ return [
         'register_per_minute' => (int) env('RATE_LIMIT_REGISTER_PER_MINUTE', 5),
         'password_reset_per_minute' => (int) env('RATE_LIMIT_PASSWORD_RESET_PER_MINUTE', 3),
         'password_change_per_minute' => (int) env('RATE_LIMIT_PASSWORD_CHANGE_PER_MINUTE', 5),
+        // Brief N item 1: admin WRITES keep this ceiling; admin READS get their own far higher
+        // one below. One shared 60/min bucket for every admin call was tripped by normal use:
+        // the dashboard fans out ~18 reads on load, polls 6 more every 30 s per open tab, and
+        // every section click reloads several lists — so opening /admin and then
+        // /admin/organizer-applications inside a minute answered "Too many requests".
         'admin_per_minute' => (int) env('RATE_LIMIT_ADMIN_PER_MINUTE', 60),
+        'admin_read_per_minute' => (int) env('RATE_LIMIT_ADMIN_READ_PER_MINUTE', 600),
+        // Brief N item 1: the organizer connect-request inbox/list is polled every 30 s per
+        // open tab. It used to be an inline throttle:60,1, whose counter Laravel keys by the
+        // user alone — shared with EVERY other inline throttle (portal switch, PDF downloads,
+        // scanner assignments…), so unrelated calls ate the organizer dashboard's budget.
+        // Named limiters below each keep their own counter; numbers are unchanged except
+        // where polling made the old ceiling a false trip.
+        'organizer_connect_read_per_minute' => (int) env('RATE_LIMIT_ORGANIZER_CONNECT_READ_PER_MINUTE', 300),
+        'scanner_assignments_per_minute' => (int) env('RATE_LIMIT_SCANNER_ASSIGNMENTS_PER_MINUTE', 300),
+        'portal_switch_per_minute' => (int) env('RATE_LIMIT_PORTAL_SWITCH_PER_MINUTE', 30),
+        'email_verification_per_minute' => (int) env('RATE_LIMIT_EMAIL_VERIFICATION_PER_MINUTE', 6),
+        'ticket_pdf_per_minute' => (int) env('RATE_LIMIT_TICKET_PDF_PER_MINUTE', 30),
+        'ticket_file_per_minute' => (int) env('RATE_LIMIT_TICKET_FILE_PER_MINUTE', 60),
+        'ticket_zip_per_minute' => (int) env('RATE_LIMIT_TICKET_ZIP_PER_MINUTE', 20),
+        'checkout_tickets_per_minute' => (int) env('RATE_LIMIT_CHECKOUT_TICKETS_PER_MINUTE', 60),
+        'verification_link_per_minute' => (int) env('RATE_LIMIT_VERIFICATION_LINK_PER_MINUTE', 30),
+        'scanner_app_per_minute' => (int) env('RATE_LIMIT_SCANNER_APP_PER_MINUTE', 300),
+        'history_csv_per_minute' => (int) env('RATE_LIMIT_HISTORY_CSV_PER_MINUTE', 30),
         // Task 27: each gateway test-connection call reaches the provider, so it gets its own tighter limit.
         'gateway_test_per_minute' => (int) env('RATE_LIMIT_GATEWAY_TEST_PER_MINUTE', 5),
         // Public event pages (list, detail, ticket types), per IP. Same 60/min as the previous inline throttle:60,1.
@@ -340,6 +363,8 @@ return [
         // OD-046: the home page newsletter form, per IP; home page images, per IP (one page load asks for several).
         'newsletter_per_minute' => (int) env('RATE_LIMIT_NEWSLETTER_PER_MINUTE', 10),
         'artwork_per_minute' => (int) env('RATE_LIMIT_ARTWORK_PER_MINUTE', 300),
+        // Brief N item 5: debounced draft-lead capture while typing, per checkout session (x3 per IP).
+        'checkout_drafts_per_minute' => (int) env('RATE_LIMIT_CHECKOUT_DRAFTS_PER_MINUTE', 30),
     ],
 
     /*

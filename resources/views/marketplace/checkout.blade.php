@@ -80,7 +80,7 @@
                      creates the order and sends the buyer to payment. guest.js intercepts the
                      submit when it loads and uses the JSON API as before. --}}
                 <form class="co-panel" id="co-form" novalidate method="post" action="/events/{{ $event['code'] }}/checkout"
-                      data-api="{{ $apiBase }}" data-lookup="{{ $lookupUrl }}"
+                      data-api="{{ $apiBase }}" data-lookup="{{ $lookupUrl }}" data-event-id="{{ $event['id'] }}"
                       data-can-pay="{{ $can_pay ? '1' : '0' }}">
                     <input type="hidden" name="idempotency_key" value="{{ $idempotencyKey }}">
                     @if (($checkout_error ?? null) !== null)

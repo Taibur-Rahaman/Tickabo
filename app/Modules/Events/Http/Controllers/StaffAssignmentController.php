@@ -168,11 +168,11 @@ final class StaffAssignmentController
         return DB::table('staff_assignments as a')
             ->join('users as u', 'u.id', '=', 'a.user_id')
             ->join('gates as g', 'g.id', '=', 'a.gate_id')
-            ->join('devices as d', 'd.id', '=', 'a.device_id')
+            ->leftJoin('devices as d', 'd.id', '=', 'a.device_id')
             ->join('events as e', 'e.id', '=', 'a.event_id')
             ->select(['a.id', 'a.status', 'a.starts_at', 'a.ends_at', 'a.revoked_at', 'a.created_at',
                 'e.id as event_id', 'e.public_code as event_code', 'e.title as event_title',
-                'u.id as user_id', 'u.name as user_name', 'u.email as user_email',
+                'u.id as user_id', 'u.name as user_name', 'u.email as user_email', 'u.staff_frozen_at', 'a.auto_freeze_days',
                 'g.id as gate_id', 'g.name as gate_name', 'd.id as device_id', 'd.name as device_name', 'd.status as device_status'])
             ->orderByDesc('a.created_at')->orderBy('a.id');
     }
@@ -197,10 +197,10 @@ final class StaffAssignmentController
             'event' => ['id' => $r->event_id, 'code' => $r->event_code, 'title' => $r->event_title],
             'user' => ['id' => $r->user_id, 'name' => $r->user_name, 'email' => $r->user_email],
             'gate' => ['id' => $r->gate_id, 'name' => $r->gate_name],
-            'device' => ['id' => $r->device_id, 'name' => $r->device_name, 'status' => $r->device_status],
+            'device' => $r->device_id ? ['id' => $r->device_id, 'name' => $r->device_name, 'status' => $r->device_status] : null,
             'starts_at' => $iso($r->starts_at),
             'ends_at' => $iso($r->ends_at),
-            'revoked_at' => $iso($r->revoked_at),
+            'revoked_at' => $iso($r->revoked_at), 'staff_frozen' => ($r->staff_frozen_at ?? null) !== null, 'auto_freeze_days' => $r->auto_freeze_days ?? null,
         ];
     }
 }

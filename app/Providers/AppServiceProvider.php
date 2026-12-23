@@ -72,7 +72,41 @@ class AppServiceProvider extends ServiceProvider
         // Limits guessing the current password with a stolen token.
         RateLimiter::for('password-change', fn (Request $r) => Limit::perMinute($limits['password_change_per_minute'])->by('pwchange:'.($r->user()?->id ?: $r->ip()))->response(self::throttled('password-change', 'user')));
         RateLimiter::for('ticket-rotate', fn (Request $r) => Limit::perMinute($limits['ticket_rotate_per_minute'])->by('rotate:'.($r->user()?->id ?: $r->ip()))->response(self::throttled('ticket-rotate', 'user')));
-        RateLimiter::for('admin', fn (Request $r) => Limit::perMinute($limits['admin_per_minute'])->by('admin:'.($r->user()?->id ?: $r->ip()))->response(self::throttled('admin', 'user')));
+        // Brief N item 1: reads and writes count separately. The panel's own read fan-out
+        // (dashboard load + 30 s polling, per tab) must never lock a signed-in admin out of
+        // /admin/organizer-applications; writes keep the tighter abuse ceiling. Read at
+        // request time so a changed setting applies without a restart.
+        RateLimiter::for('admin', function (Request $r) {
+            $read = $r->isMethod('GET') || $r->isMethod('HEAD');
+            $limit = $read
+                ? (int) config('tickabo.rate_limits.admin_read_per_minute', 600)
+                : (int) config('tickabo.rate_limits.admin_per_minute', 60);
+
+            return Limit::perMinute($limit)
+                ->by(($read ? 'admin-read:' : 'admin:').($r->user()?->id ?: $r->ip()))
+                ->response(self::throttled('admin', $read ? 'user_read' : 'user'));
+        });
+        // Brief N item 1: every formerly-inline throttle:N,1 is now a named limiter with its
+        // own counter. Inline throttles all share ONE counter keyed by the user (or IP), so
+        // e.g. PDF downloads and portal switches silently spent the organizer connect-inbox
+        // budget and the dashboard answered 429 during normal use.
+        foreach ([
+            'organizer-connect-read' => ['organizer_connect_read_per_minute', 300, 'orgconnect-read:'],
+            'scanner-assignments' => ['scanner_assignments_per_minute', 300, 'assignments:'],
+            'portal-switch' => ['portal_switch_per_minute', 30, 'portalswitch:'],
+            'email-verification' => ['email_verification_per_minute', 6, 'emailverify:'],
+            'ticket-pdf' => ['ticket_pdf_per_minute', 30, 'ticketpdf:'],
+            'ticket-file' => ['ticket_file_per_minute', 60, 'ticketfile:'],
+            'ticket-zip' => ['ticket_zip_per_minute', 20, 'ticketzip:'],
+            'checkout-tickets' => ['checkout_tickets_per_minute', 60, 'checkouttickets:'],
+            'verification-link' => ['verification_link_per_minute', 30, 'verifylink:'],
+            'scanner-app' => ['scanner_app_per_minute', 300, 'scannerapp:'],
+            'history-csv' => ['history_csv_per_minute', 30, 'historycsv:'],
+        ] as $name => [$configKey, $default, $prefix]) {
+            RateLimiter::for($name, fn (Request $r) => Limit::perMinute((int) config('tickabo.rate_limits.'.$configKey, $default))
+                ->by($prefix.($r->user()?->id ?: $r->ip()))
+                ->response(self::throttled($name, 'user')));
+        }
         // Task 27: payment-gateway test-connection reaches the provider on every call.
         RateLimiter::for('gateway-test', fn (Request $r) => Limit::perMinute((int) config('tickabo.rate_limits.gateway_test_per_minute', 5))->by('gwtest:'.($r->user()?->id ?: $r->ip()))->response(self::throttled('gateway-test', 'user')));
 
@@ -101,6 +135,11 @@ class AppServiceProvider extends ServiceProvider
         // OD-046: the home page newsletter form and the public home page images, per IP. The limits are read when a
         // request arrives (not once at boot), so a changed setting applies without a restart.
         RateLimiter::for('newsletter', fn (Request $r) => Limit::perMinute((int) config('tickabo.rate_limits.newsletter_per_minute', 10))->by('newsletter:'.$r->ip())->response(self::throttled('newsletter', 'ip')));
+        // Brief N item 5: draft-lead capture is debounced typing, so per session token + IP, and per IP alone.
+        RateLimiter::for('checkout-drafts', fn (Request $r) => [
+            Limit::perMinute((int) config('tickabo.rate_limits.checkout_drafts_per_minute', 30))->by('checkout-drafts:'.hash('sha256', self::text($r->input('session_token'))).'|'.$r->ip())->response(self::throttled('checkout-drafts', 'session_ip')),
+            Limit::perMinute((int) config('tickabo.rate_limits.checkout_drafts_per_minute', 30) * 3)->by('checkout-drafts-ip:'.$r->ip())->response(self::throttled('checkout-drafts', 'ip')),
+        ]);
         RateLimiter::for('artwork', fn (Request $r) => Limit::perMinute((int) config('tickabo.rate_limits.artwork_per_minute', 300))->by('artwork:'.$r->ip())->response(self::throttled('artwork', 'ip')));
         // Task 13: an organizer's payout requests. Same pattern as refund-request, but the endpoint is signed-in, so per user.
         RateLimiter::for('payout-request', fn (Request $r) => Limit::perMinute((int) config('tickabo.rate_limits.payout_request_per_minute', 10))->by('payoutreq:'.($r->user()?->id ?: $r->ip()))->response(self::throttled('payout-request', 'user')));

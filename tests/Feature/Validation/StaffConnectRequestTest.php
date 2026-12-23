@@ -751,7 +751,7 @@ class StaffConnectRequestTest extends TestCase
         $expect = [
             'scanner.connect.store' => 'throttle:staff-connect', 'scanner.connect.complete' => 'throttle:staff-connect',
             'scanner.connect.cancel' => 'throttle:staff-connect', 'scanner.connect.current' => 'throttle:staff-connect-poll',
-            'organizer.connect-requests.index' => 'throttle:60,1',
+            'organizer.connect-requests.index' => 'throttle:organizer-connect-read',
         ];
         foreach ($expect as $name => $throttle) {
             $this->assertContains($throttle, $routes[$name]->gatherMiddleware(), $name);

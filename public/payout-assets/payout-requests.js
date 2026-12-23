@@ -54,7 +54,7 @@
         if (r.status === 403) { banner('This account cannot see payout requests. Sign in as a Super Admin or an Admin with the payout grant.', 'bad'); return true; }
         if (r.status === 404) { banner('That payout request no longer exists.', 'warn'); return true; }
         if (r.status === 422) {
-            const e = r.data && r.data.errors && r.data.errors.payout_request && r.data.errors.payout_request[0];
+            const errs = (r.data && r.data.errors) || {}; const e = (errs.payout_request || errs.amount_minor || errs.note || [])[0];
             banner(e || (r.data && r.data.message) || 'This request cannot be moved to that status.', 'warn');
             return true;
         }
@@ -88,12 +88,14 @@
     function money(req) {
         return (req.currency || 'BDT') + ' ' + (req.amount_minor / 100).toFixed(2);
     }
+    function moneyMinor(minor) { return 'BDT ' + ((minor || 0) / 100).toFixed(2); }
 
     function params() {
         const p = new URLSearchParams();
         const set = (k, v) => { if (v) p.set(k, v); };
         set('status', $('fStatus').value);
         set('organizer_id', $('fOrganizer').value);
+        if ($('fSearch')) set('search', $('fSearch').value.trim());
         p.set('page', String(S.page));
         p.set('per_page', '25');
         return p.toString();
@@ -133,6 +135,8 @@
             cell(tr, req.organizer ? req.organizer.name : '');
             cell(tr, req.event ? (req.event.code + ' · ' + req.event.title) : 'All events');
             cell(tr, money(req), 'num');
+            cell(tr, moneyMinor(req.disbursed_minor), 'num');
+            cell(tr, moneyMinor(req.remaining_minor), 'num');
             cell(tr, req.method);
             const statusTd = cell(tr, req.status);
             statusTd.className = 'status-' + req.status;
@@ -140,8 +144,10 @@
             actions.append(button('Details', '', () => openStep(tr, req, null)));
             if (req.status === 'pending') {
                 actions.append(' ', button('Mark processing', 'advance', () => openStep(tr, req, 'processing')));
-            } else if (req.status === 'processing') {
-                actions.append(' ', button('Mark sent', 'advance', () => openStep(tr, req, 'sent')));
+            }
+            if (['pending', 'processing', 'partial'].indexOf(req.status) >= 0) {
+                actions.append(' ', button('Disburse', 'advance', () => openStep(tr, req, 'disburse')));
+                actions.append(' ', button('Reject', '', () => openStep(tr, req, 'reject')));
             }
             tr.appendChild(actions);
         });
@@ -159,7 +165,7 @@
         const row = document.createElement('tr');
         row.id = 'stepRow';
         const td = document.createElement('td');
-        td.colSpan = 7;
+        td.colSpan = 9;
         td.className = 'step';
 
         const where = document.createElement('div');
@@ -168,25 +174,43 @@
             + (full.details ? '\nDetails: ' + full.details : '\nDetails: none given.');
         td.append(where);
 
-        const times = [];
+        const times = ['Requested ' + localTime(full.requested_at),
+            'Disbursed ' + moneyMinor(full.disbursed_minor) + ' · remaining ' + moneyMinor(full.remaining_minor)];
         if (full.processed_at) times.push('Processing since ' + localTime(full.processed_at) + (full.processed_by ? ' (' + full.processed_by.name + ')' : ''));
-        if (full.sent_at) times.push('Sent ' + localTime(full.sent_at));
-        if (times.length) {
-            const t = document.createElement('div');
-            t.className = 'muted small';
-            t.textContent = times.join(' · ');
-            td.append(t);
-        }
+        if (full.sent_at) times.push('Fully sent ' + localTime(full.sent_at));
+        if (full.rejected_at) times.push('Rejected ' + localTime(full.rejected_at));
+        if (full.admin_note) times.push('Admin note: ' + full.admin_note);
+        (full.disbursements || []).forEach((d) => times.push('Paid ' + moneyMinor(d.amount_minor) + ' on ' + localTime(d.disbursed_at) + (d.note ? ' — ' + d.note : '')));
+        if (full.balance) times.push('Organizer balance: net ' + moneyMinor(full.balance.net_minor)
+            + ' · disbursed ' + moneyMinor(full.balance.payouts_disbursed_minor)
+            + ' · pending reserved ' + moneyMinor(full.balance.pending_reserved_minor)
+            + ' · available ' + moneyMinor(full.balance.available_minor));
+        const t = document.createElement('div');
+        t.className = 'muted small';
+        t.textContent = times.join('\n');
+        td.append(t);
 
         const bar = document.createElement('div');
-        if (to && full.status === (to === 'processing' ? 'pending' : 'processing')) {
-            const label = document.createElement('div');
-            label.className = 'muted small';
-            label.textContent = to === 'processing'
-                ? 'Mark processing: you are taking this request and will send the money by hand. This cannot be undone.'
-                : 'Mark sent: only after the money has actually been sent. This cannot be undone.';
-            td.append(label);
-            bar.append(button('Confirm ' + (to === 'processing' ? 'processing' : 'sent'), 'primary', () => move(req, to)), ' ');
+        if (to === 'processing' && full.status === 'pending') {
+            bar.append(button('Confirm processing', 'primary', () => move(req, to)), ' ');
+        } else if ((to === 'disburse' || to === 'reject') && ['pending', 'processing', 'partial'].indexOf(full.status) >= 0) {
+            const amount = document.createElement('input');
+            amount.type = 'number'; amount.min = '0.01'; amount.step = '0.01'; amount.className = 'input';
+            amount.value = ((full.remaining_minor || 0) / 100).toFixed(2);
+            amount.setAttribute('aria-label', 'Disburse amount in taka');
+            const note = document.createElement('input');
+            note.type = 'text'; note.className = 'input'; note.maxLength = 2000;
+            note.placeholder = to === 'reject' ? 'Rejection note (required, organizer sees it)' : 'Note (organizer sees it)';
+            if (to === 'disburse') bar.append(amount, ' ');
+            bar.append(note, ' ');
+            bar.append(button(to === 'reject' ? 'Confirm reject' : 'Confirm disburse', 'primary', async () => {
+                const body = { note: note.value.trim() };
+                if (to === 'disburse') body.amount_minor = Math.round(Number(amount.value) * 100);
+                const r = await api(LIST + '/' + req.id + '/' + to, { method: 'POST', body });
+                if (handleError(r)) return;
+                closeStep(); await loadList();
+                banner(to === 'reject' ? 'Payout request rejected.' : 'Disbursement recorded.', 'ok');
+            }), ' ');
         }
         bar.append(button(to ? 'Cancel' : 'Close', '', closeStep));
         td.append(bar);

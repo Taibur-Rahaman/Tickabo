@@ -7,6 +7,7 @@ use App\Modules\Identity\Models\Organizer;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * Task 13 (Phase 4, minimal): an organizer's payout REQUEST (OD-029). A record with a status, nothing more:
@@ -21,13 +22,20 @@ class PayoutRequest extends Model
 
     public const STATUS_PROCESSING = 'processing';
 
+    public const STATUS_PARTIAL = 'partial';
+
     public const STATUS_SENT = 'sent';
 
-    public const STATUSES = [self::STATUS_PENDING, self::STATUS_PROCESSING, self::STATUS_SENT];
+    public const STATUS_REJECTED = 'rejected';
+
+    public const STATUSES = [self::STATUS_PENDING, self::STATUS_PROCESSING, self::STATUS_PARTIAL, self::STATUS_SENT, self::STATUS_REJECTED];
+
+    /** Statuses whose undisbursed remainder still reserves balance. */
+    public const RESERVED_STATUSES = [self::STATUS_PENDING, self::STATUS_PROCESSING, self::STATUS_PARTIAL];
 
     protected $fillable = [
         'organizer_id', 'event_id', 'amount_minor', 'currency', 'method', 'details',
-        'status', 'requested_at', 'processed_at', 'sent_at', 'processed_by',
+        'status', 'requested_at', 'processed_at', 'sent_at', 'processed_by', 'admin_note', 'rejected_at',
     ];
 
     /** `details` holds an account / wallet number: never part of a serialized model. */
@@ -40,6 +48,7 @@ class PayoutRequest extends Model
             'requested_at' => 'datetime',
             'processed_at' => 'datetime',
             'sent_at' => 'datetime',
+            'rejected_at' => 'datetime',
         ];
     }
 
@@ -51,5 +60,10 @@ class PayoutRequest extends Model
     public function event(): BelongsTo
     {
         return $this->belongsTo(Event::class);
+    }
+
+    public function disbursements(): HasMany
+    {
+        return $this->hasMany(PayoutDisbursement::class)->orderBy('disbursed_at')->orderBy('id');
     }
 }
